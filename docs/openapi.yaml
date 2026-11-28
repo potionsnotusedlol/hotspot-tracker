@@ -170,7 +170,7 @@ paths:
                         district: "Тверской"
                         location: { lat: 55.7648, lon: 37.6055 }
                         status: ACTIVE
-                        nearestStop: { name: "Станция говновары", type: [METRO], distanceM: 180 }
+                        nearestStop: { name: "Станция говновары", types: [METRO], distanceM: 180 }
                         peakLoad: 42.5
                         loadLevel: MEDIUM
                       - id: 1002
@@ -180,7 +180,7 @@ paths:
                         district: "Тверской"
                         location: { lat: 55.7612, lon: 37.6098 }
                         status: ACTIVE
-                        nearestStop: { name: "Остановка сердца", type: [BUS, ELECTRIC_BUS], distanceM: 95 }
+                        nearestStop: { name: "Остановка сердца", types: [BUS, ELECTRIC_BUS], distanceM: 95 }
                         peakLoad: 77.1
                         loadLevel: HIGH
                     page: 0
@@ -242,7 +242,7 @@ paths:
                     district: "Тверской"
                     location: {lat: 55.7648, lon: 37.6055}
                     status: ACTIVE
-                    nearestStop: {name: "Станция говновары", type: [METRO, MCC], distanceM: 180}
+                    nearestStop: {name: "Станция говновары", types: [METRO, MCC], distanceM: 180}
                     peakLoad: 42.5
                     loadLevel: MEDIUM
         '400':
@@ -259,19 +259,31 @@ paths:
   /api/v1/access-points/{id}/nearest-stops:
     get:
       tags: [access-points]
-      operationId: getNearestStop
+      operationId: getNearestStops
       summary: Get nearest public transportation stops for selected access point.
       description: |
         **Who can call:** only authorized users. No token results in 401 response code.
 
         Gives information of the nearby transport infrastructure of an access point, like distance and what stpos of which kind are the nearest.
+
+        Can be filtered by `transportType`, `distanceTo` and `limitPerType`. Filters are combined using *AND* operation.
+
+        | Filter | Constraints/Default | Action | Example Result |
+        |---|---|---|---|
+        | `limitPerType` | 1-10/3 | Filters all the available stops to be ≤ this value | 3 metro, bus and tram stations |
+        | `distanceTo` | 10-1500/300 | Filters all the available stops to be within this radius to the point | All the stops within the radius of 400m |
+        | `distanceTo` + `limitPerType` | check rows 1, 2 | Filters by maximum distance with constraints to stations for each type | 2 bus and 1 tram station within 500m reach |
+        | `transportType` | BUS, MCC, METRO... | Filters all the stations to just selected types | Metro and bus stations |
+        | `transportType` + `limitPerType` | check rows 1, 4 | Limits by type and maximal count of selected type stops | Just 3 nearest bus stops |
+        | `transportType` + `distanceTo` | check rows 2, 4 | Filters to stops of selected types within given distance in meters | Metro exits and MCD exits within 1000m |
+        | `transportType` + `distanceTo` + `limitPerType` | check rows 1, 2, 4 | Applies all these filters to narrow down even more specific field | Just 3 tram and metro stops within 600m |
       parameters:
         - name: id
           required: true
           in: path
           description: Access point ID from internal database.
           schema: {type: integer, format: int64}
-        - name: transportType
+        - name: transportTypes
           in: query
           description: Nearest stops of selected transport types.
           explode: false
@@ -279,7 +291,7 @@ paths:
         - name: distanceTo
           in: query
           description: Maximum distance in meters from a stop to the point
-          schema: {type: integer, minimum: 10, maximum: 1000, default: 30}
+          schema: {type: integer, minimum: 10, maximum: 1500, default: 300}
         - name: limitPerType
           in: query
           description: How many stops are displayed for each transport type (up to)
@@ -298,20 +310,16 @@ paths:
                 user:
                   summary: Response for any registered user of any role.
                   value:
-                    - name: 'Дербеневская наб.'
-                      type: [BUS]
-                      routes: ['А913', 'А984', 'Ас932']
-                      distanceM: 360
-                    - name: 'Поликлиника'
-                      type: [BUS]
-                      routes: ['A913', 'Ac932']
-                      distanceM: 269
                     - name: 'Дербеневская наб., 7'
-                      type: [BUS]
+                      types: [BUS]
                       routes: ['А913', 'А984', 'Ас932']
                       distanceM: 255
+                    - name: 'Поликлиника'
+                      types: [BUS]
+                      routes: ['A913', 'Ac932']
+                      distanceM: 269
                     - name: 'Дербеневская наб., 7' # same bus stop on the other side of the road
-                      type: [BUS]
+                      types: [BUS]
                       routes: ['А913', 'А984', 'Ас932']
                       distanceM: 277
                 empty:
@@ -365,7 +373,11 @@ components:
       required: [name, type, distanceM]
       properties:
         name: { type: string }
-        type: {type: array, items: {$ref: '#/components/schemas/TransportType'}}
+        types:
+          type: array
+          items: {$ref: '#/components/schemas/TransportType'}
+          minItems: 1
+          uniqueItems: true
         routes: {type: array, items: {type: string}}
         distanceM:
           type: integer
@@ -386,7 +398,7 @@ components:
         nearestStop:
           allOf:
             - $ref: '#/components/schemas/NearestStop'
-          description: For USER and greater. Field is absent for GUEST.
+          description: For USER and greater, null if no stop found. Field is absent for GUEST.
         peakLoad:
           type: number
           x-min-role: USER
@@ -400,15 +412,15 @@ components:
 
     PageOfAccessPoints:
       type: object
-      required: [content, page, size, totalElements, totalPages]
+      required: [content, size]
       properties:
         content:
           type: array
           items: { $ref: '#/components/schemas/AccessPoint' }
-        page: { type: integer, minimum: 0 }
+        page: { type: [integer, 'null'], minimum: 0 }
         size: { type: integer, minimum: 1 }
-        totalElements: { type: integer, format: int64, minimum: 0 }
-        totalPages: { type: integer, minimum: 0 }
+        totalElements: { type: [integer, 'null'], format: int64, minimum: 0 }
+        totalPages: { type: [integer, 'null'], minimum: 0 }
         nextCursor:
           type: [string, 'null']
           description: Cursor for next page. null if no other pages left.
@@ -459,9 +471,9 @@ components:
                 title: Id is invalid.
                 status: 400
                 detail: Id is formatted wrongly.
-                instance: /api/v1/access-points/{id}
+                instance: /api/v1/access-points/sorok-pyat'
                 errors:
-                  - {field: id, message: "access point not found"}
+                  - {field: id, message: "must be an integer"}
 
     Unauthorized:
       description: |
@@ -506,7 +518,7 @@ components:
             instance: /api/v1/admin/imports
 
     NotFound:
-      description: No content found on the server for given filters (or it's carefully hidden from unauthorized users)
+      description: No such resource on the server (or it's carefully hidden from unauthorized users)
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
@@ -515,7 +527,7 @@ components:
             title: Not found
             status: 404
             detail: No such resource on the server
-            instance: /api/v1/access-points/9348573963236346346236457367 # this is not supposed to exist
+            instance: /api/v1/access-points/999999999 # this may not exist
 
     TooManyRequests:
       description: Request count limit is exceeded.
