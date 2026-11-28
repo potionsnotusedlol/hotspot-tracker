@@ -170,7 +170,7 @@ paths:
                         district: "Тверской"
                         location: { lat: 55.7648, lon: 37.6055 }
                         status: ACTIVE
-                        nearestStop: { name: "Станция говновары", type: METRO, distanceM: 180 }
+                        nearestStop: { name: "Станция говновары", type: [METRO], distanceM: 180 }
                         peakLoad: 42.5
                         loadLevel: MEDIUM
                       - id: 1002
@@ -180,7 +180,7 @@ paths:
                         district: "Тверской"
                         location: { lat: 55.7612, lon: 37.6098 }
                         status: ACTIVE
-                        nearestStop: { name: "Остановка сердца", type: BUS, distanceM: 95 }
+                        nearestStop: { name: "Остановка сердца", type: [BUS, ELECTRIC_BUS], distanceM: 95 }
                         peakLoad: 77.1
                         loadLevel: HIGH
                     page: 0
@@ -242,9 +242,81 @@ paths:
                     district: "Тверской"
                     location: {lat: 55.7648, lon: 37.6055}
                     status: ACTIVE
-                    nearestStop: {name: "Станция говновары", type: METRO, distanceM: 180}
+                    nearestStop: {name: "Станция говновары", type: [METRO, MCC], distanceM: 180}
                     peakLoad: 42.5
                     loadLevel: MEDIUM
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    
+  /api/v1/access-points/{id}/nearest-stops:
+    get:
+      tags: [access-points]
+      operationId: getNearestStop
+      summary: Get nearest public transportation stops for selected access point.
+      description: |
+        **Who can call:** only authorized users. No token results in 401 response code.
+
+        Gives information of the nearby transport infrastructure of an access point, like distance and what stpos of which kind are the nearest.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          description: Access point ID from internal database.
+          schema: {type: integer, format: int64}
+        - name: transportType
+          in: query
+          description: Nearest stops of selected transport types.
+          explode: false
+          schema: {type: array, maxItems: 6, items: {$ref: '#/components/schemas/TransportType'}}
+        - name: distanceTo
+          in: query
+          description: Maximum distance in meters from a stop to the point
+          schema: {type: integer, minimum: 10, maximum: 1000, default: 30}
+        - name: limitPerType
+          in: query
+          description: How many stops are displayed for each transport type (up to)
+          schema: {type: integer, minimum: 1, maximum: 10, default: 3}
+        - name: includeRoutes
+          in: query
+          description: Add route numbers to the stops displayed (OFF by default, re-send the request if the user pressed the button to turn it on)
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: Successful nearest stops fetch
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/NearestStop'}}
+              examples:
+                user:
+                  summary: Response for any registered user of any role.
+                  value:
+                    - name: 'Дербеневская наб.'
+                      type: [BUS]
+                      routes: ['А913', 'А984', 'Ас932']
+                      distanceM: 360
+                    - name: 'Поликлиника'
+                      type: [BUS]
+                      routes: ['A913', 'Ac932']
+                      distanceM: 269
+                    - name: 'Дербеневская наб., 7'
+                      type: [BUS]
+                      routes: ['А913', 'А984', 'Ас932']
+                      distanceM: 255
+                    - name: 'Дербеневская наб., 7' # same bus stop on the other side of the road
+                      type: [BUS]
+                      routes: ['А913', 'А984', 'Ас932']
+                      distanceM: 277
+                empty:
+                  summary: No stops met the filter requirements. Shall produce no error code.
+                  value: []
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -293,7 +365,8 @@ components:
       required: [name, type, distanceM]
       properties:
         name: { type: string }
-        type: { $ref: '#/components/schemas/TransportType' }
+        type: {type: array, items: {$ref: '#/components/schemas/TransportType'}}
+        routes: {type: array, items: {type: string}}
         distanceM:
           type: integer
           minimum: 0
