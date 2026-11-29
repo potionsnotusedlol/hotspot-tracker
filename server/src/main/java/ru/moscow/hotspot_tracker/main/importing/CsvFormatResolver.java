@@ -15,17 +15,13 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Контракт FR-IMP-02: выбор кодировки и разделителя перед запуском CSV-ридера.
- * Выбирает формат по явным настройкам либо ограниченной выборке файла.
+ * Selects the charset and delimiter before CSV reading for FR-IMP-02.
  *
- * <p>Каждая настройка задаётся независимо: явная кодировка с автоматическим
- * разделителем, автоматическая кодировка с явным разделителем, обе автоматически
- * или обе явно. Автоматическое определение является ограниченной эвристикой,
- * а не гарантией правильного распознавания произвольного файла.
+ * <p>Each setting can be supplied explicitly or selected automatically.
+ * Automatic detection uses a bounded sample and is heuristic.
  *
- * <p>Результат передаётся в {@link CsvRecordReader#read} как charset и delimiter.
- * Компонент не импортирует данные, не удаляет заголовки и последнюю пустую колонку,
- * не запускает обработчики записей и не проверяет предметные значения.
+ * <p>Pass the selected values to {@link CsvRecordReader#read}. The resolver
+ * leaves record processing, header handling, and domain validation to the caller.
  */
 public final class CsvFormatResolver {
 
@@ -33,34 +29,32 @@ public final class CsvFormatResolver {
     private static final char[] DELIMITERS = {';', ',', '\t', '|'};
 
     /**
-     * Настройки выбора формата и ограничения исследования файла.
+     * Configures format selection and the limits of the file sample.
      *
-     * <p>Пустой Optional означает автоматический выбор. Сам Optional не может
-     * быть null. Допустимы только UTF-8 и Windows-1251; сравнение Charset выполняется
-     * по эквивалентности кодировок, а не по написанию их алиасов.
+     * <p>An empty {@link Optional} requests automatic selection. The charset
+     * must be UTF-8 or Windows-1251, including equivalent aliases.
      *
-     * @param charset явная кодировка либо автоматический выбор
-     * @param delimiter явный разделитель либо автоматический выбор;
-     *                  двойная кавычка, CR и LF запрещены;
-     *                  явный разделитель может отличаться от автоматических кандидатов
-     * @param maxProbeBytes максимальное число читаемых байтов префикса файла,
-     *                      не менее 4; лимит включает BOM и все буферы опережающего чтения
-     * @param maxSampleRecords максимальное число полных непустых логических записей
-     *                         для определения разделителя, не менее 2
+     * @param charset explicit charset or an empty optional for automatic selection
+     * @param delimiter explicit delimiter or an empty optional for automatic selection.
+     *                  Explicit delimiters may differ from the automatic candidates.
+     *                  A double quote, CR, or LF is invalid.
+     * @param maxProbeBytes maximum number of prefix bytes to read, at least 4,
+     *                      including the BOM and any read-ahead
+     * @param maxSampleRecords maximum number of complete, nonblank logical records
+     *                         to inspect per delimiter candidate, at least 2
      */
     public record Options(Optional<Charset> charset, Optional<Character> delimiter,
                           int maxProbeBytes, int maxSampleRecords) {
 
         /**
-         * Создаёт настройки; проверка должна выполняться до открытия файла.
+         * Validates and creates options without accessing a file.
          *
-         * @param charset явная кодировка либо автоматический выбор
-         * @param delimiter явный разделитель либо автоматический выбор
-         * @param maxProbeBytes предел чтения префикса в байтах
-         * @param maxSampleRecords предел числа исследуемых записей
-         * @throws NullPointerException если любой Optional равен null
-         * @throws IllegalArgumentException если кодировка не поддерживается,
-         *         разделитель запрещён или ограничения некорректны
+         * @param charset explicit charset or an empty optional for automatic selection
+         * @param delimiter explicit delimiter or an empty optional for automatic selection
+         * @param maxProbeBytes byte limit for the file prefix
+         * @param maxSampleRecords record limit for delimiter detection
+         * @throws NullPointerException if either optional is {@code null}
+         * @throws IllegalArgumentException if the charset, delimiter, or a limit is invalid
          */
         public Options {
             Objects.requireNonNull(charset, "charset");
@@ -80,60 +74,74 @@ public final class CsvFormatResolver {
     }
 
     /**
-     * Готовый формат. Происхождение значений позволяет показать выбор пользователю.
+     * Holds the selected CSV format and the basis for each selection.
      *
-     * @param charset поддерживаемая кодировка, не null
-     * @param delimiter допустимый разделитель
-     * @param charsetSource основание выбора кодировки, не null
-     * @param delimiterSource основание выбора разделителя, не null
+     * @param charset selected UTF-8 or Windows-1251 charset
+     * @param delimiter selected field separator
+     * @param charsetSource basis for selecting the charset
+     * @param delimiterSource basis for selecting the delimiter
      */
     public record Format(Charset charset, char delimiter,
                          SelectionSource charsetSource, SelectionSource delimiterSource) {
     }
 
-    /** Основание выбора отдельного параметра формата. */
+    /** Identifies how an individual format setting was selected. */
     public enum SelectionSource {
-        /** Значение явно указано вызывающим кодом. */
+        /** The caller supplied the setting. */
         EXPLICIT,
-        /** UTF-8 определена по начальному BOM. Только для кодировки. */
+        /** A leading UTF-8 BOM determined the charset. Applies only to charset selection. */
         BOM,
-        /** Значение выбрано по ограниченному префиксу файла. */
+        /** The setting was selected from a bounded file prefix. */
         SAMPLE
     }
 
-    /** Причина, по которой формат нельзя выбрать автоматически. */
+    /** Identifies why format resolution failed. */
     public enum FailureReason {
-        /** Обнаружен BOM неподдерживаемой кодировки, например UTF-16 или UTF-32. */
+        /** The file begins with an unsupported BOM, such as UTF-16 or UTF-32. */
         UNSUPPORTED_BOM,
-        /** UTF-8 BOM противоречит явно заданной Windows-1251. */
+        /** A UTF-8 BOM conflicts with an explicit Windows-1251 charset. */
         BOM_CONFLICT,
-        /** Исследуемый префикс нельзя строго декодировать выбранной кодировкой. */
+        /** The sampled prefix cannot be decoded strictly with the chosen charset. */
         INVALID_ENCODING,
-        /** Меньше двух полных непустых записей либо нет подходящего разделителя. */
+        /** The sample has fewer than two complete nonblank records or no suitable delimiter. */
         INSUFFICIENT_SAMPLE,
-        /** Подходят несколько разделителей; требуется явный выбор. */
+        /** More than one delimiter fits the sample and requires an explicit choice. */
         AMBIGUOUS_DELIMITER
     }
 
     /**
-     * Диагностическая ошибка выбора формата, отличная от ошибки доступа к файлу.
-     * Сообщение должно содержать путь, причину и рекомендацию явно задать формат
-     * или увеличить выборку, если это применимо. Причина декодирования сохраняется
-     * в cause. Ошибка не содержит весь исследованный текст.
+     * Reports a format resolution failure separately from file access failures.
+     *
+     * <p>The message includes the path, reason, and guidance for resolving the
+     * failure. A decoding failure retains its cause. The exception does not
+     * retain the sampled CSV content.
      */
     public static final class FormatResolutionException extends IOException {
         private static final long serialVersionUID = 1L;
+
+        /**
+         * Machine-readable reason for the failure.
+         *
+         * @serial the format resolution failure category
+         */
         private final FailureReason reason;
+
+        /**
+         * Physical line associated with the failure.
+         *
+         * @serial one-based physical line, or 0 when no specific line applies
+         */
         private final long sourceLine;
 
         /**
-         * Создаёт диагностическое исключение.
+         * Creates a diagnostic exception for a failed format selection.
          *
-         * @param path путь файла, не null
-         * @param reason причина отказа, не null
-         * @param sourceLine строка первого недекодируемого участка с 1 для
-         *                   INVALID_ENCODING; 0, если конкретная строка неприменима
-         * @param cause исходная ошибка декодирования либо null
+         * @param path path to the CSV file
+         * @param reason reason format selection failed
+         * @param sourceLine one-based physical line of the first undecodable input
+         *                   for {@link FailureReason#INVALID_ENCODING}, or 0 if inapplicable
+         * @param cause original decoding failure, or {@code null} when there is none
+         * @throws NullPointerException if the path or reason is {@code null}
          */
         public FormatResolutionException(Path path, FailureReason reason,
                                          long sourceLine, Throwable cause) {
@@ -143,18 +151,19 @@ public final class CsvFormatResolver {
         }
 
         /**
-         * Возвращает машиночитаемую причину отказа.
+         * Returns the machine-readable failure reason.
          *
-         * @return причина, не null
+         * @return the failure reason
          */
         public FailureReason reason() {
             return reason;
         }
 
         /**
-         * Возвращает физическую строку диагностики.
+         * Returns the physical line associated with the failure.
          *
-         * @return строка с 1 либо 0, если строка неприменима; CRLF считается одним переводом
+         * @return the one-based physical line, counting CRLF as one line break,
+         *         or 0 if no specific line applies
          */
         public long sourceLine() {
             return sourceLine;
@@ -162,69 +171,63 @@ public final class CsvFormatResolver {
     }
 
     /**
-     * Выбирает формат по явным настройкам и, при необходимости, префиксу файла.
+     * Resolves a CSV format from explicit settings and, when needed, a file prefix.
      *
-     * <p>Если оба параметра заданы явно, возвращает их с источником EXPLICIT,
-     * не открывая файл. Проверка наличия файла, BOM и декодирования в этом режиме
-     * остаётся этапу чтения; успешный выбор формата не означает корректность файла.
+     * <p>If both settings are explicit, returns them with source
+     * {@link SelectionSource#EXPLICIT} without opening the file. File existence,
+     * BOM compatibility, and decoding are checked later when the file is read.
      *
-     * <p>Если хотя бы один параметр автоматический, файл открывается и закрывается
-     * внутри вызова при любом исходе. Исследуется не более maxProbeBytes байтов
-     * от начала файла, включая опережающее чтение декодера. Память ограничена этим
-     * размером и фиксированными буферами; весь файл и все записи не накапливаются.
-     * Даже незакрытая кавычка не позволяет выйти за предел исследования.
-     * Начальный BOM проверяется до выбора кодировки: UTF-16/32 отклоняются,
-     * UTF-8 BOM выбирает UTF-8 либо конфликтует с явно указанной Windows-1251.
-     * Если UTF-8 задана явно, её источник остаётся EXPLICIT даже при наличии BOM.
+     * <p>If either setting is automatic, opens the file within this call and
+     * closes it on success or failure. The sample is bounded by
+     * {@link Options#maxProbeBytes()}, including any read-ahead. Memory is bounded
+     * by the sample size and working buffers. An unclosed quote cannot extend
+     * the sample beyond the byte limit.
      *
-     * <p>Без BOM автоматический выбор сначала строго проверяет UTF-8; если проверка
-     * успешна, выбирается UTF-8, включая ASCII-выборку. Иначе строго проверяется
-     * Windows-1251; при неуспехе обеих проверок возвращается INVALID_ENCODING
-     * с диагностикой Windows-1251. Подстановка повреждённых символов запрещена.
-     * Если кодировка задана явно, альтернативная не подбирается при ошибке.
-     * Незавершённая последовательность на искусственной границе выборки не является
-     * ошибкой: её байты исключаются из анализа, но учитываются в maxProbeBytes.
-     * На фактическом EOF такая последовательность является ошибкой.
+     * <p>Charset selection. UTF-16 and UTF-32 BOMs are rejected. A UTF-8 BOM selects
+     * UTF-8 when the charset is automatic and conflicts with explicit Windows-1251.
+     * Explicit UTF-8 retains its explicit source even when a BOM is present.
+     * With no BOM, automatic selection tries strict UTF-8 first, including for
+     * ASCII, then strict Windows-1251. If both fail, the reported decoding error
+     * is for Windows-1251. An explicit charset has no fallback. Decoding uses no
+     * replacement characters. An incomplete byte sequence at the sampling limit
+     * is ignored for detection and still counts against the byte budget. At
+     * actual EOF, an incomplete sequence is an error.
      *
-     * <p>Проверяется весь прочитанный префикс, поэтому достижение maxSampleRecords
-     * не отменяет ошибки декодирования оставшихся байтов префикса. При валидном
-     * UTF-8 неверная исходная кодировка всё равно возможна; анализ ограниченного
-     * префикса не доказывает правильность кодировки оставшейся части файла.
-     * Для нестандартных или смешанных данных требуется явная настройка/исправление файла.
+     * <p>The entire sampled prefix is decoded even if the delimiter record
+     * limit is reached earlier. A valid UTF-8 sample provides evidence only about
+     * that prefix. Mixed or unusual inputs may require an explicit setting or
+     * correction of the source file.
      *
-     * <p>Автоматические кандидаты разделителя: точка с запятой, запятая, табуляция
-     * и вертикальная черта. Для каждого используется один и тот же декодированный
-     * префикс и правила кавычек/переводов строк CsvRecordReader. Пустые физические
-     * строки вне кавычек игнорируются. Анализируются первые maxSampleRecords полных
-     * непустых логических записей для данного кандидата. Запись на фактическом EOF
-     * считается полной без перевода строки, если кавычки закрыты. Незавершённая
-     * запись на границе выборки не учитывается, чтение за лимит не продолжается.
+     * <p>Delimiter selection. The candidates are semicolon, comma, tab, and
+     * vertical bar. Each is evaluated against the same decoded prefix using CSV
+     * quoting and line-break rules. The resolver skips blank physical lines
+     * outside quotes and examines up to {@link Options#maxSampleRecords()}
+     * complete nonblank logical records. A record at actual EOF can be complete
+     * without a line break if its quotes are closed. A partial record at the
+     * sample boundary is excluded.
      *
-     * <p>Кандидат подходит, если исследованы минимум две записи, все они имеют
-     * одинаковое число полей больше одного и в анализируемой части нет ошибок CSV.
-     * Некорректная запись исключает кандидата; восстановление строк здесь не
-     * выполняется. Заголовки data.mos.ru участвуют как обычные записи, последняя
-     * пустая колонка после разделителя учитывается. Разделители внутри кавычек
-     * не учитываются как границы полей. Изменяющееся число колонок допустимо для
-     * ридера, но не даёт оснований автоматически выбрать разделитель.
+     * <p>A candidate must produce at least two records with the same field count,
+     * greater than one, and valid CSV syntax in the analyzed portion. Headers
+     * from data.mos.ru count as ordinary records, including any trailing empty
+     * field. Delimiters within quotes do not split fields. Syntax errors in a
+     * complete record disqualify the candidate without recovery. The resolver
+     * selects one eligible candidate with source {@link SelectionSource#SAMPLE}. Multiple candidates cause
+     * {@link FailureReason#AMBIGUOUS_DELIMITER}, and none causes
+     * {@link FailureReason#INSUFFICIENT_SAMPLE}. Empty, single-record, and
+     * single-column inputs need an explicit delimiter. The resolver does not
+     * validate CSV structure for an explicit delimiter. Charset errors take
+     * precedence over delimiter errors.
      *
-     * <p>При одном подходящем кандидате выбирается он с источником SAMPLE;
-     * при нескольких — AMBIGUOUS_DELIMITER, при отсутствии — INSUFFICIENT_SAMPLE.
-     * Одноколоночный, пустой файл или файл с одной записью требует явного разделителя.
-     * Если разделитель задан явно, его соответствие структуре не проверяется.
-     * Сначала разрешается кодировка, затем разделитель: ошибка кодировки имеет приоритет.
+     * <p>The CSV reader later opens the file from the start and validates the
+     * remaining bytes. The caller must keep the file unchanged between these calls.
      *
-     * <p>Метод не сохраняет открытый поток. Ридер впоследствии заново открывает
-     * файл с начала; вызывающий код должен обеспечить неизменность файла между
-     * определением формата и импортом. Проверка остальных байтов выполняется ридером.
-     *
-     * @param path путь CSV-файла, не null
-     * @param options настройки выбора, не null
-     * @return выбранные параметры с основаниями выбора, не null
-     * @throws NullPointerException если path или options равен null
-     * @throws FormatResolutionException если автоматический выбор невозможен,
-     *         BOM конфликтует с настройкой или префикс не декодируется
-     * @throws IOException при ошибке открытия, чтения или закрытия файла
+     * @param path path to the CSV file
+     * @param options independent selection settings and sample limits
+     * @return the selected charset and delimiter with the source of each value
+     * @throws NullPointerException if the path or options is {@code null}
+     * @throws FormatResolutionException if detection is inconclusive, the BOM is
+     *         unsupported or conflicts with the charset, or the sample cannot be decoded
+     * @throws IOException if opening, reading, or closing the file fails
      */
     public Format resolve(Path path, Options options) throws IOException {
         Objects.requireNonNull(path, "path");
@@ -248,7 +251,7 @@ public final class CsvFormatResolver {
         }
     }
 
-    /** Читает префикс без опережающего чтения за байтовый лимит. */
+    /** Reads a file prefix without reading past the byte limit. */
     private static ByteBuffer readSample(SeekableByteChannel channel, int limit) throws IOException {
         ByteBuffer bytes = ByteBuffer.allocate((int) Math.min(channel.size(), limit));
         while (bytes.hasRemaining() && channel.read(bytes) != -1) {
@@ -257,7 +260,7 @@ public final class CsvFormatResolver {
         return bytes.flip();
     }
 
-    /** Возвращает длину UTF-8 BOM; UTF-16/32 отвергаются до декодирования. */
+    /** Returns the UTF-8 BOM length and rejects UTF-16 or UTF-32 BOMs. */
     private static int detectBom(Path path, ByteBuffer bytes) throws FormatResolutionException {
         int size = bytes.remaining();
         if (size >= 2) {
@@ -273,7 +276,7 @@ public final class CsvFormatResolver {
                 && (bytes.get(1) & 255) == 187 && (bytes.get(2) & 255) == 191 ? 3 : 0;
     }
 
-    /** Выбирает кодировку; ошибка явно заданной кодировки не запускает подбор другой. */
+    /** Selects a charset and uses fallback only for automatic selection. */
     private static Charset resolveCharset(Path path, Options options, ByteBuffer bytes,
                                           boolean complete, int bomLength) throws IOException {
         if (bomLength > 0) {
@@ -294,7 +297,7 @@ public final class CsvFormatResolver {
         }
     }
 
-    /** Декодирует весь префикс; неполный символ допустим только на границе выборки. */
+    /** Decodes the prefix and tolerates incomplete input only at the sampling limit. */
     private static String decodeSample(Path path, ByteBuffer sample, Charset charset,
                                        boolean complete, int bomLength) throws FormatResolutionException {
         ByteBuffer bytes = sample.asReadOnlyBuffer();
@@ -321,7 +324,7 @@ public final class CsvFormatResolver {
         return chars.flip().toString();
     }
 
-    /** Выбирает ровно одного кандидата, без произвольного разрешения неоднозначности. */
+    /** Selects a delimiter only when exactly one candidate qualifies. */
     private static char resolveDelimiter(Path path, String text, boolean complete, int limit)
             throws FormatResolutionException {
         int matches = 0;
@@ -339,11 +342,12 @@ public final class CsvFormatResolver {
         return selected;
     }
 
-    /** Проверяет синтаксис и число полей первых полных непустых записей кандидата. */
+    /** Checks the syntax and field counts of the first complete nonblank records. */
     private static boolean evaluateDelimiter(String text, boolean complete, int limit, char delimiter) {
         // 0 — начало поля, 1 — обычное поле, 2 — внутри кавычек, 3 — после кавычки.
         int state = 0, fields = 1, expected = 0, records = 0;
         boolean started = false;
+        boolean malformed = false;
         for (int i = 0; i <= text.length(); i++) {
             boolean eof = i == text.length();
             if (eof && !complete) break;
@@ -352,25 +356,26 @@ public final class CsvFormatResolver {
             if (eof && state == 2) return false;
             if (newline && state != 2) {
                 if (started) {
-                    if (fields <= 1 || (expected != 0 && fields != expected)) return false;
+                    if (malformed || fields <= 1 || (expected != 0 && fields != expected)) return false;
                     expected = fields;
                     if (++records == limit) return true;
                 }
                 state = 0;
                 fields = 1;
                 started = false;
-            } else {
+            } else if (!malformed) {
                 started = true;
                 if (state == 2) {
                     if (c == '"') state = 3;
                 } else if (c == delimiter) {
                     fields++;
                     state = 0;
+                } else if ((state == 1 && c == '"') || (state == 3 && c != '"')) {
+                    // Reject only at a record boundary. A byte-limited tail is excluded.
+                    malformed = true;
                 } else if (c == '"') {
-                    if (state == 1) return false;
                     state = 2;
                 } else {
-                    if (state == 3) return false;
                     state = 1;
                 }
             }
@@ -379,7 +384,7 @@ public final class CsvFormatResolver {
         return records >= 2;
     }
 
-    /** Формирует сообщение без включения содержимого CSV. */
+    /** Builds a diagnostic message without including sampled CSV content. */
     private static String buildErrorMessage(Path path, FailureReason reason, long line) {
         Objects.requireNonNull(path, "path");
         Objects.requireNonNull(reason, "reason");
