@@ -2,6 +2,9 @@ openapi: 3.1.0
 info:
   title: "Moscow city Wi-Fi API"
   version: 0.1.0
+  contact:
+    name: This Wi-Fi thing devs
+    url: https://github.com/potionsnotusedlol/hotspot-tracker
   description: |
     Draft contract for endpoint catalog.
 
