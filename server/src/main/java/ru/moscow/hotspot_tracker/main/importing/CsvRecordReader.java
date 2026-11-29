@@ -16,213 +16,202 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Потоковый CSV-ридер для FR-IMP-01/05/08.
+ * Streams CSV records for FR-IMP-01, FR-IMP-05, and FR-IMP-08.
  *
- * <p>Читатель не накапливает файл, принятые записи или ошибки. Размер текущего
- * поля и всей записи ограничивается параметрами вызова. Обработчики вызываются
- * синхронно; если они сохраняют данные, за расход памяти отвечает вызывающий код.
+ * <p>The reader does not accumulate the file, accepted records, or rejections.
+ * The caller sets limits on the current field and record. Handlers run
+ * synchronously, and the caller controls the memory used by any data they retain.
  *
- * <p>Кодировка и разделитель задаются явно (в том числе UTF-8 и Windows-1251).
- * Их определение, маппинг колонок, предметная валидация и сохранение в БД находятся
- * за пределами читателя.
+ * <p>The caller supplies the charset (including UTF-8 or Windows-1251) and
+ * delimiter. Format detection, column mapping, domain validation, and database
+ * writes are handled outside this reader.
  *
- * <p>Формат data.mos.ru: завершающий разделитель сохраняет последнее пустое поле;
- * обе строки заголовка (английские коды и русские подписи) передаются как обычные
- * записи. Вызывающий код распознаёт заголовки и удаляет техническую последнюю
- * колонку по схеме набора данных. Читатель не удаляет её автоматически, поскольку
- * пустая последняя колонка может быть значением данных.
+ * <p>For data.mos.ru CSV files, a trailing delimiter produces a final empty field.
+ * Both header rows (English codes and Russian labels) are delivered as ordinary
+ * records. The caller identifies the headers and removes the final column if the
+ * dataset schema marks it as technical. A final empty field can also be data.
  *
- * <p>Пределы выбираются конфигурацией импорта с учётом схемы данных, доступной
- * памяти и числа параллельных импортов. Значения по умолчанию и безопасный бюджет
- * памяти этот API не задаёт: положительный, но чрезмерно большой лимит сам по себе
- * не гарантирует отсутствие OOM. Пределы должны учитывать накладные расходы
- * объектов, копирование значений и буферы исходного текста для отчёта об ошибках.
+ * <p>Choose limits based on the dataset schema, available memory, and the number
+ * of concurrent imports. This API sets no defaults or safe heap budget. Positive
+ * limits can still exhaust the heap if they are too large. Allow for object
+ * overhead, copies of field values, and buffers used for rejection reports.
  *
- * <p>Чтение и декодирование буферизованы; одной буферизации
- * недостаточно для подтверждения скорости посимвольного чтения. NFR-PERF-04 требует
- * импорта 10⁶ строк за не более 10 минут на целевом стенде. Это критерий приёмки
- * всей цепочки импорта, а не результат измерения этого компонента. Перед приёмкой
- * необходимы замеры времени и пиковой памяти, включая файл с незакрытой кавычкой.
+ * <p>Input and decoding are buffered. NFR-PERF-04 sets a target of one million
+ * rows within ten minutes for the full import pipeline on the target environment.
+ * Measure runtime and peak memory before acceptance, including with an unclosed
+ * quoted field.
  */
 public final class CsvRecordReader {
 
     /**
-     * Принятая логическая запись с неизменяемым снимком значений колонок.
+     * An accepted logical record with an immutable snapshot of its field values.
      *
-     * <p>Внешние кавычки удаляются, удвоенные кавычки декодируются в одну,
-     * пробелы сохраняются, переводы строк внутри поля заменяются на LF.
+     * <p>Enclosing quotes are removed, doubled quotes decode to one quote, spaces
+     * are preserved, and line breaks within fields are normalized to LF.
      *
-     * @param number номер попытки чтения непустой логической записи с 1;
-     *               отклонённые записи тоже занимают номер, поэтому возможны пропуски;
-     *               заголовки учитываются, пропущенные пустые строки — нет
-     * @param sourceLine физическая строка начала записи с 1; LF, CRLF и CR
-     *                   считаются одним переводом строки каждый, включая строки внутри кавычек
-     * @param fields значения в исходном порядке, без {@code null}; пустое поле — пустая строка
+     * @param number one-based attempt number for a nonblank logical record.
+     *               Rejections also consume numbers, so accepted records can have gaps.
+     *               Header records count, while skipped blank lines do not.
+     * @param sourceLine one-based physical line on which the record starts.
+     *                   LF, CRLF, and CR each count as one line break, including inside quotes.
+     * @param fields field values in source order, with no {@code null} elements.
+     *               An empty field is represented by an empty string.
      */
     public record Record(long number, long sourceLine, List<String> fields) {
 
         /**
-         * Создаёт запись с защитной неизменяемой копией списка полей.
+         * Creates a record with a defensive, immutable copy of the fields.
          *
-         * @param number номер попытки чтения записи
-         * @param sourceLine физическая строка начала записи
-         * @param fields исходный список значений
-         * @throws NullPointerException если список или его элемент равен {@code null}
+         * @param number record attempt number
+         * @param sourceLine physical line on which the record starts
+         * @param fields original field values
+         * @throws NullPointerException if the list or any element is {@code null}
          */
         public Record {
             fields = List.copyOf(fields);
         }
     }
 
-    /** Причина отклонения логической записи. */
+    /** The reason a logical record was rejected. */
     public enum RejectionReason {
-        /** Кавычка в поле без кавычек или посторонний символ после закрывающей кавычки. */
+        /** A quote appeared in an unquoted field or an unexpected character followed a closing quote. */
         INVALID_QUOTE,
-        /** Поле в кавычках не закрыто до конца файла. */
+        /** A quoted field remained open at end of file. */
         UNCLOSED_QUOTE,
-        /** Превышен предел длины декодированного поля. */
+        /** A decoded field exceeded its length limit. */
         FIELD_TOO_LONG,
-        /** Превышен предел длины исходной записи. */
+        /** The source record exceeded its length limit. */
         RECORD_TOO_LONG
     }
 
     /**
-     * Описание отклонённой записи без накопления её исходного текста.
+     * Describes a rejected record without retaining all of its source text.
      *
-     * @param number номер попытки чтения по тем же правилам, что у {@link Record}
-     * @param sourceLine физическая строка начала отклонённой записи
-     * @param errorLine физическая строка обнаружения ошибки; при незакрытой кавычке — строка EOF
-     * @param reason причина отклонения, не {@code null}
+     * @param number record attempt number, counted as for {@link Record}
+     * @param sourceLine physical line on which the rejected record starts
+     * @param errorLine physical line where the error was detected, or the line at
+     *                  end of file for an unclosed quote
+     * @param reason rejection reason, never {@code null} for a reader-generated rejection
      */
     public record RejectedRecord(long number, long sourceLine, long errorLine, RejectionReason reason) {
     }
 
-    /** Синхронный обработчик принятых записей, включая заголовки. */
+    /** Handles accepted records, including headers, synchronously. */
     @FunctionalInterface
     public interface RecordHandler {
 
         /**
-         * Обрабатывает запись ровно один раз, в порядке чтения файла.
+         * Processes one accepted record. The reader delivers each accepted record
+         * once, in file order.
          *
-         * @param record принятая запись, не {@code null}
-         * @throws IOException если необходимо прекратить импорт
+         * @param record accepted record, never {@code null}
+         * @throws IOException if the import must stop
          */
         void accept(Record record) throws IOException;
     }
 
     /**
-     * Синхронный обработчик отклонений в порядке чтения файла.
-     * Позволяет потоково записывать отклонённый текст в файл отчёта FR-IMP-08.
+     * Handles rejections synchronously in file order.
+     *
+     * <p>The handler can stream rejected text into the FR-IMP-08 import report.
      */
     @FunctionalInterface
     public interface RejectionHandler {
 
         /**
-         * Сообщает об одной отклонённой записи; в обработчик принятых она не передаётся.
+         * Handles one rejected record, which is delivered only to this handler.
          *
-         * <p>Поток содержит исходный декодированный CSV-текст от начала попытки
-         * чтения до границы восстановления включительно: с кавычками, разделителями
-         * и исходными CR/LF, без начального BOM файла. При EOF завершающий перевод
-         * строки не добавляется. После повреждения многострочного CSV этот участок
-         * может включать несколько строк данных; это не гарантия границ исходной записи.
+         * <p>The stream contains decoded source text from the start of the attempted
+         * record through the recovery boundary, including quotes, delimiters, and
+         * original CR and LF characters. It omits the file's initial BOM and adds
+         * no line break at end of file. In damaged multiline CSV, the rejected
+         * region can span several lines and may extend beyond the original record.
          *
-         * <p>Поток ограничен текущим отклонённым участком: его EOF не означает конец
-         * файла. Доступен только во время вызова; сохранять ссылку и читать позже
-         * нельзя. Его закрытие не закрывает исходный файл. После нормального возврата
-         * обработчика читатель дочитывает оставшийся участок без накопления и
-         * делает поток недействительным. Обработчик может читать частями или вовсе
-         * не читать текст. Реализация не должна собирать весь участок в строку:
-         * сохранённый ограниченный префикс дополняется потоковым чтением остатка.
+         * <p>End of stream marks the end of this rejected region. The stream is
+         * valid only during this call. Closing it leaves the source file open.
+         * The handler can read all, some, or none of the text. On normal return,
+         * the reader consumes any unread text without accumulating it and
+         * invalidates the stream. It retains only a bounded prefix and streams
+         * the remaining text from the input.
          *
-         * <p>Ошибка декодирования/ввода-вывода при чтении участка или его дочитывании
-         * фатальна; уже записанный отчёт может оказаться частичным. Экспорт и
-         * пометка такого отчёта как незавершённого — ответственность вызывающего кода.
+         * <p>A decoding or I/O error while reading or draining the rejected region
+         * aborts the read. The caller is responsible for marking and exporting
+         * any partial report.
          *
-         * @param rejection описание ошибки, не {@code null}
-         * @param rejectedText поток отклонённого текста, не {@code null};
-         *                     точность исходных байтов не гарантируется
-         * @throws IOException если необходимо прекратить импорт
+         * @param rejection error details, never {@code null}
+         * @param rejectedText decoded rejection text, never {@code null}.
+         *                     It does not guarantee byte-for-byte fidelity.
+         * @throws IOException if the import must stop
          */
         void accept(RejectedRecord rejection, Reader rejectedText) throws IOException;
     }
 
     /**
-     * Потоково читает CSV, передавая принятые записи и отклонения разным обработчикам.
+     * Streams a CSV file to separate handlers for accepted records and rejections.
      *
-     * <p>Правила CSV:
+     * <p>CSV parsing rules
      * <ul>
-     *   <li>Начальный BOM U+FEFF пропускается. LF, CRLF и CR поддерживаются.</li>
-     *   <li>Пустые физические строки вне поля в кавычках пропускаются, включая
-     *       строки в конце файла. Строка из пробелов, строка с разделителем и
-     *       явно заданное пустое поле в кавычках являются записями.</li>
-     *   <li>Внутри двойных кавычек разрешены разделитель и переводы строк;
-     *       две двойные кавычки обозначают одну. Кавычка внутри поля без кавычек
-     *       и посторонний символ после закрывающей кавычки запрещены.</li>
-     *   <li>Пустые поля, включая поле после завершающего разделителя, сохраняются.
-     *       Количество колонок не проверяется, пробелы не обрезаются.</li>
-     *   <li>Последняя запись обрабатывается и без завершающего перевода строки.
-     *       Пустой файл или файл только с BOM/пустыми строками даёт результат 0.</li>
+     *   <li>A leading U+FEFF BOM is skipped. LF, CRLF, and CR are supported.</li>
+     *   <li>Blank physical lines outside quoted fields are skipped, including at
+     *       the end of the file. A line containing spaces, a delimiter, or an
+     *       explicit empty quoted field is a record.</li>
+     *   <li>Quoted fields can contain delimiters and line breaks. A doubled quote
+     *       represents one quote. Quotes in unquoted fields and unexpected
+     *       characters after a closing quote are rejected.</li>
+     *   <li>Empty fields are preserved, including after a trailing delimiter.
+     *       Spaces are preserved and column counts are not validated.</li>
+     *   <li>The final record may omit its terminating line break. Empty files and
+     *       files containing only a BOM or blank lines return zero.</li>
      * </ul>
      *
-     * <p>Ограничения проверяются до увеличения буферов сверх заданных пределов.
-     * Длина поля измеряется в UTF-16 code units после декодирования CSV:
-     * удвоенная кавычка и нормализованный перевод строки занимают по одной единице.
-     * Длина записи измеряется в UTF-16 code units исходного CSV после нормализации
-     * переводов строк, включая кавычки, разделители и внутренние LF, но без BOM
-     * и завершающего перевода строки. Отдельный предел записи ограничивает также
-     * число маленьких или пустых полей. Внутренняя память ограничена размером
-     * записи и фиксированными буферами ввода, независимо от размера файла.
-     * Равенство длины пределу допустимо; отклонение происходит при попытке его
-     * превысить. Причина определяется на первом ошибочном символе. Если на нём
-     * одновременно нарушены несколько условий, приоритет следующий:
-     * RECORD_TOO_LONG, FIELD_TOO_LONG, INVALID_QUOTE. UNCLOSED_QUOTE используется
-     * только при EOF, если запись ещё не была отклонена. На этапе восстановления
-     * дополнительные ошибки CSV не создают новых отклонений.
+     * <p>Limits and memory. Field length is measured in UTF-16 code units after
+     * CSV decoding. A doubled quote and a normalized line break each count as one.
+     * Record length is measured in UTF-16 code units of the source CSV after line
+     * break normalization, including quotes, delimiters, and internal LF characters,
+     * and excluding the initial BOM and terminating line break. The record limit
+     * also bounds the number of small or empty fields. Internal memory is bounded
+     * by the current record and fixed input buffers, independent of file size.
+     * The reader checks limits before adding to its parsing buffers. A length equal
+     * to its limit is allowed.
      *
-     * <p>Ошибка кавычек или превышение любого предела отклоняет текущую запись
-     * ровно один раз. Ограниченный исходный префикс и остаток доступны через
-     * поток обработчика отклонений. После обработки буферы освобождаются;
-     * непрочитанный остаток пропускается без накопления
-     * до ближайшего физического перевода строки независимо от кавычек, затем чтение
-     * продолжается с новой строки. Если ошибку обнаружили на переводе строки,
-     * он уже является границей восстановления. При EOF чтение завершается.
-     * Незакрытая кавычка на EOF тоже сообщается как отклонение.
+     * <p>Rejection and recovery. The first offending character determines the reason.
+     * At that character, the order of precedence is {@link RejectionReason#RECORD_TOO_LONG},
+     * {@link RejectionReason#FIELD_TOO_LONG}, then {@link RejectionReason#INVALID_QUOTE}.
+     * An open quote at end of file produces {@link RejectionReason#UNCLOSED_QUOTE}
+     * if the record has yet to be rejected. Each failed attempt produces one
+     * rejection. After the handler returns, the reader skips any unread rejected
+     * text without accumulating it through the next physical line break, regardless
+     * of quoting. A line break on which the error is found serves as the recovery
+     * boundary. Reading resumes on the next line or ends at EOF. Additional syntax
+     * errors during recovery produce no extra rejections.
      *
-     * <p>После повреждения многострочного CSV границу логической записи нельзя
-     * гарантированно восстановить: часть строк может попасть в отклонённую запись,
-     * а оставшиеся фрагменты — стать отдельными попытками чтения. Ограничения
-     * предотвращают накопление всего файла даже при незакрытой кавычке, но не
-     * гарантируют сохранение каждой последующей корректной записи: до обнаружения
-     * ошибки она может быть поглощена повреждённым полем.
+     * <p>Recovery from damaged multiline CSV can consume otherwise valid lines
+     * before the error is detected. Remaining fragments may be treated as
+     * separate attempts. The limits bound buffering even if a quote never closes.
      *
-     * <p>Ошибки декодирования фатальны: недопустимые байты не заменяются символом
-     * подстановки. Выбрасывается IOException с путём, кодировкой и физической
-     * строкой первого недекодируемого участка, с исходным исключением в cause.
-     * Буферизация не должна смещать диагностическую строку вперёд.
-     * Декодер сначала отдаёт корректный префикс буфера, затем сообщает ошибку;
-     * строка определяется по уже обработанным символам.
+     * <p>Failures and resources. Malformed or unmappable bytes cause an
+     * {@link IOException} with the path, charset, physical line of the decoding
+     * failure, and original exception as its cause. The decoder exposes valid
+     * characters before reporting the failure. The line is based on processed
+     * characters. I/O failures and exceptions from either handler stop reading.
+     * Handler exceptions are propagated unchanged. The file is closed on success
+     * and on failure. Calls already made to handlers are not rolled back.
      *
-     * <p>Ошибки ввода-вывода и исключения любого обработчика прекращают чтение.
-     * Исключение обработчика передаётся без подмены. Файл закрывается при любом
-     * исходе; ранее выполненные обработчики не откатываются.
-     *
-     * @param path путь к CSV-файлу, не {@code null}
-     * @param charset кодировка, не {@code null}
-     * @param delimiter разделитель; двойная кавычка, CR и LF запрещены
-     * @param maxFieldLength положительный предел длины одного декодированного поля
-     * @param maxRecordLength положительный предел длины исходной записи,
-     *                        не меньше {@code maxFieldLength}
-     * @param handler обработчик принятых записей, не {@code null}
-     * @param rejectionHandler обработчик отклонений, не {@code null}
-     * @return число записей, для которых {@code handler} нормально завершился,
-     *         включая заголовки; отклонения и пропущенные пустые строки не учитываются.
-     *         Это не последнее значение {@code number} и не число сохранённых в БД
-     *         объектов. При исключении итоговое число не возвращается; статистику
-     *         частичного импорта вызывающий код ведёт в обработчиках
-     * @throws NullPointerException если любой ссылочный аргумент равен {@code null}
-     * @throws IllegalArgumentException если разделитель запрещён или пределы некорректны
-     * @throws IOException при ошибке файла, декодирования или обработчика;
-     *                     ошибки структуры CSV сообщаются через {@code rejectionHandler}
+     * @param path path to the CSV file, not {@code null}
+     * @param charset character encoding, not {@code null}
+     * @param delimiter field separator. A double quote, CR, or LF is invalid.
+     * @param maxFieldLength positive limit on the length of a decoded field
+     * @param maxRecordLength positive limit on the length of a source record,
+     *                        at least {@code maxFieldLength}
+     * @param handler accepted-record handler, not {@code null}
+     * @param rejectionHandler rejection handler, not {@code null}
+     * @return number of records for which {@code handler} returned normally,
+     *         including headers and excluding rejections and skipped blank lines.
+     *         On failure, the caller can track partial progress in the handlers.
+     * @throws NullPointerException if any reference argument is {@code null}
+     * @throws IllegalArgumentException if the delimiter or either limit is invalid
+     * @throws IOException if file access, decoding, or a handler fails.
+     *                     CSV syntax errors are reported to {@code rejectionHandler}.
      */
     public long read(Path path, Charset charset, char delimiter,
                      int maxFieldLength, int maxRecordLength,
@@ -292,7 +281,7 @@ public final class CsvRecordReader {
         return accepted;
     }
 
-    /** Проверяет настройки до открытия файла и вызова обработчиков. */
+    /** Validates settings before opening the file or calling a handler. */
     private static void validateArguments(Path path, Charset charset, char delimiter,
                                           int fieldLimit, int recordLimit,
                                           RecordHandler handler, RejectionHandler rejectionHandler) {
@@ -308,7 +297,7 @@ public final class CsvRecordReader {
         }
     }
 
-    /** Проверяет первый ошибочный символ, соблюдая приоритет причин из контракта. */
+    /** Checks the first offending character using the documented precedence. */
     private static RejectionReason checkLimits(long recordLength, int fieldLength, boolean append,
                                                boolean invalidQuote, int fieldLimit, int recordLimit) {
         if (recordLength >= recordLimit) return RejectionReason.RECORD_TOO_LONG;
@@ -316,13 +305,13 @@ public final class CsvRecordReader {
         return invalidQuote ? RejectionReason.INVALID_QUOTE : null;
     }
 
-    /** Завершает поле, включая пустое, и переиспользует его ограниченный буфер. */
+    /** Finishes the field, including an empty one, and reuses its bounded buffer. */
     private static void finishField(List<String> fields, StringBuilder field) {
         fields.add(field.toString());
         field.setLength(0);
     }
 
-    /** Выдаёт временный поток ошибки и дочитывает остаток после нормального возврата. */
+    /** Exposes the rejected text and drains any remainder after the handler returns. */
     private static void handleRejectedRecord(RejectedTextReader input, CharSequence prefix,
                                               boolean boundaryReached, RejectedRecord rejection,
                                               RejectionHandler handler) throws IOException {
@@ -337,11 +326,12 @@ public final class CsvRecordReader {
     }
 
     /**
-     * Внутренний ввод и временное представление отклонённого участка.
-     * Корневой экземпляр декодирует фиксированными буферами и считает строки.
-     * Представление отдаёт сохранённый префикс и остаток до физического переноса;
-     * его закрытие не закрывает файл. Отдельный экземпляр на отклонение исключает
-     * повторное использование сохранённой обработчиком ссылки.
+     * Decodes CSV input or exposes a temporary view of rejected text.
+     *
+     * <p>The root reader decodes with fixed-size buffers and counts lines.
+     * Each rejection view exposes the retained prefix and streams through the
+     * next physical line break. Closing the view leaves the source file open.
+     * Each rejected region gets its own view so a retained reference cannot be reused.
      */
     private static final class RejectedTextReader extends Reader {
         private final RejectedTextReader source;
@@ -367,7 +357,7 @@ public final class CsvRecordReader {
         private String tail = "";
         private int tailPosition;
 
-        /** Создаёт буферизованный ввод; ресурсом файла владеет метод read(). */
+        /** Creates buffered input for a file owned by the outer read method. */
         private RejectedTextReader(InputStream stream, Path path, Charset charset) {
             this.source = null;
             this.stream = stream;
@@ -380,7 +370,7 @@ public final class CsvRecordReader {
             chars.limit(0);
         }
 
-        /** Создаёт ограниченное представление без копирования исходного префикса. */
+        /** Creates a bounded view without copying the retained source prefix. */
         private RejectedTextReader(RejectedTextReader source, CharSequence prefix, boolean boundaryReached) {
             this.source = source;
             this.prefix = prefix;
@@ -392,7 +382,7 @@ public final class CsvRecordReader {
             this.chars = null;
         }
 
-        /** Возвращает нормализованный символ, сохраняя исходный CR/LF для отчёта. */
+        /** Returns a normalized character and retains original line endings for reporting. */
         private int nextUnit() throws IOException {
             unitLine = line;
             int c = pending >= 0 ? pending : nextDecodedChar();
@@ -413,7 +403,7 @@ public final class CsvRecordReader {
             return c;
         }
 
-        /** Отдаёт корректные символы перед ошибкой, чтобы её строка не зависела от буфера. */
+        /** Returns valid characters before a deferred decoding error so its line is accurate. */
         private int nextDecodedChar() throws IOException {
             while (!chars.hasRemaining()) {
                 if (decodingError != null) {
@@ -448,7 +438,7 @@ public final class CsvRecordReader {
             return chars.get();
         }
 
-        /** Читает исходный текст участка; EOF здесь не означает EOF исходного файла. */
+        /** Reads source text through the end of the rejected region. */
         @Override
         public int read(char[] buffer, int offset, int length) throws IOException {
             Objects.checkFromIndexSize(offset, length, buffer.length);
@@ -463,7 +453,7 @@ public final class CsvRecordReader {
             return count == 0 ? -1 : count;
         }
 
-        /** Читает префикс и потоковый остаток без накопления повреждённой записи. */
+        /** Reads the prefix and streams the remainder of the rejected region. */
         private int readRejectedChar() throws IOException {
             if (prefixPosition < prefix.length()) return prefix.charAt(prefixPosition++);
             if (tailPosition < tail.length()) return tail.charAt(tailPosition++);
@@ -476,7 +466,7 @@ public final class CsvRecordReader {
             return tail.charAt(0);
         }
 
-        /** Пропускает непрочитанное даже после закрытия представления обработчиком. */
+        /** Drains unread text even if the handler closed the view. */
         private void drain() throws IOException {
             prefixPosition = prefix.length();
             while (readRejectedChar() != -1) {
@@ -484,7 +474,7 @@ public final class CsvRecordReader {
             }
         }
 
-        /** Закрывает только представление, не исходный файл. */
+        /** Closes the view while leaving the source file open. */
         @Override
         public void close() {
             closed = true;
