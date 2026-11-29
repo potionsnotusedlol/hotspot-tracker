@@ -9,6 +9,12 @@ info:
 
     Calculation of load (peakLoad, loadLevel). An estimate from a model, not measured traffic.
 
+    **Distances:** All distances are in meters, straight-line (geodesic), rounded to an integer.
+    Distances are NOT walking distance or travel time: a river or a railway can make the real
+    path much longer. Clients must show "напрямик" next to the distance.
+
+    Max distance is inclusive (up to): `[0, distanceTo]`.
+
 servers:
   - url: http://localhost:8080
     description: Local servers
@@ -32,11 +38,11 @@ paths:
       description: |
         **Who can call:** anyone. Token is not required.
 
-        | Content | Access for GUEST | Acess for USER/ANALYST/ADMIN |
+        | Content | Access for GUEST | Access for USER/ANALYST/ADMIN |
         |---|---|---|
         | Basic point info (name, address, administrative area, district, coordinates, status) | yes | yes |
-        | `nearestStop`, `peakLoad`, `loadLevel`, fields in response | no (no fields) | yes |
-        | `transportType`, `distanceFrom/To`, `loadFrom/To` filters | no, 401 | yes |
+        | `nearestStop`, `peakLoad`, `loadLevel` fields in response | no (no fields) | yes |
+        | `transportType`, `distanceTo`, `loadFrom/To` filters | no, 401 | yes |
         | `nearestStopDistance`, `peakLoad` sorting | no, 401 | yes |
         | `page` max number | 4 [may be more] | no restrictions |
         | `cursor` parameter (keyset-pagination) | no, 401 (page limit bypassed otherwise) | yes |
@@ -56,14 +62,14 @@ paths:
           GUEST:
             maxPage: 4
             maxSize: 20
-            deniedParameters: [cursor, transportType, distanceFrom, distanceTo, loadFrom, loadTo]
+            deniedParameters: [cursor, transportType, distanceTo, loadFrom, loadTo]
             deniedSortFields: [nearestStopDistance, peakLoad]
             hiddenResponseFields: [nearestStop, peakLoad, loadLevel]
       parameters:
         - name: page
           in: query
           description: Page number, 0-based.
-          schema: {type: integer, minimum: 0, default: 0}
+          schema: {type: integer, minimum: 0}
         - name: size
           in: query
           description: Page size. 20 and less for GUEST.
@@ -84,6 +90,7 @@ paths:
           schema:
             type: array
             maxItems: 3
+            uniqueItems: true
             default: ["name,asc"]
             items:
               type: string
@@ -91,7 +98,7 @@ paths:
         - name: q
           in: query
           description: Name and address search (non-exact, trigrams).
-          schema: { type: string, minLength: 2, maxLength: 100 }
+          schema: { type: string, minLength: 3, maxLength: 100 }
         - name: admArea
           in: query
           description: Administrative area (code from reference book). [Code format might be clarified in datasets]
@@ -109,15 +116,10 @@ paths:
           x-min-role: USER
           description: Nearest stop kind. For USER and greater.
           schema: { $ref: '#/components/schemas/TransportType' }
-        - name: distanceFrom
-          in: query
-          x-min-role: USER
-          description: Distance to nearest public transportation stop, greater than or equal to (meters). For USER and greater.
-          schema: { type: integer, minimum: 0, maximum: 50000 }
         - name: distanceTo
           in: query
           x-min-role: USER
-          description: Distance to nearest public transportation stop, less than or equal to (meters). For USER and greater.
+          description: Distance to nearest public transportation stop (or the one selected with `transportType`), less than or equal to (meters). For USER and greater.
           schema: { type: integer, minimum: 0, maximum: 50000 }
         - name: loadFrom
           in: query
@@ -142,17 +144,17 @@ paths:
                     content:
                       - id: 1001
                         name: "Point by the park entrance"
-                        address: "ул. Молодой залупы, 1"
+                        address: "ул. Крымский Вал, 9с9"
                         admArea: "ЦАО"
-                        district: "Тверской"
-                        location: { lat: 55.7648, lon: 37.6055 }
+                        district: "Якиманка"
+                        location: { lat: 55.731513, lon: 37.603104 }
                         status: ACTIVE
                       - id: 1002
-                        name: "Point in the square"
-                        address: "пл. Говновротская, 3"
+                        name: "Point on the square"
+                        address: "пл. Манежная, 1с2"
                         admArea: "ЦАО"
                         district: "Тверской"
-                        location: { lat: 55.7612, lon: 37.6098 }
+                        location: { lat: 55.755804, lon: 37.614608 }
                         status: ACTIVE
                     page: 0
                     size: 20
@@ -165,22 +167,22 @@ paths:
                     content:
                       - id: 1001
                         name: "Point by the park entrance"
-                        address: "ул. Молодой залупы, 1"
+                        address: "ул. Крымский Вал, 9с9"
                         admArea: "ЦАО"
-                        district: "Тверской"
-                        location: { lat: 55.7648, lon: 37.6055 }
+                        district: "Якиманка"
+                        location: { lat: 55.731513, lon: 37.603104 }
                         status: ACTIVE
-                        nearestStop: { name: "Станция говновары", types: [METRO], distanceM: 180 }
+                        nearestStop: { id: 1234, name: "Парк Горького", types: [BUS, ELECTRIC_BUS], distanceM: 130 }
                         peakLoad: 42.5
                         loadLevel: MEDIUM
                       - id: 1002
                         name: "Point on the square"
-                        address: "пл. Говноротская, 3"
+                        address: "пл. Манежная, 1с2"
                         admArea: "ЦАО"
                         district: "Тверской"
-                        location: { lat: 55.7612, lon: 37.6098 }
+                        location: { lat: 55.755804, lon: 37.614608 }
                         status: ACTIVE
-                        nearestStop: { name: "Остановка сердца", types: [BUS, ELECTRIC_BUS], distanceM: 95 }
+                        nearestStop: {id: 1235,  name: "Манежная площадь", types: [BUS, ELECTRIC_BUS], distanceM: 200 }
                         peakLoad: 77.1
                         loadLevel: HIGH
                     page: 0
@@ -210,11 +212,7 @@ paths:
         - {}
         - bearerAuth: []
       parameters:
-        - name: id
-          required: true
-          in: path
-          description: Access point ID from internal database.
-          schema: {type: integer, format: int64}
+        - {$ref: '#/components/parameters/id'}
       responses:
         '200':
           description: Point found and information is available.
@@ -227,22 +225,22 @@ paths:
                   value:
                     id: 1001
                     name: "Point by the park entrance"
-                    address: "ул. Молодой залупы, 1"
+                    address: "ул. Крымский Вал, 9с9"
                     admArea: "ЦАО"
-                    district: "Тверской"
-                    location: {lat: 55.7648, lon: 37.6055}
+                    district: "Якиманка"
+                    location: { lat: 55.731513, lon: 37.603104 }
                     status: ACTIVE
                 user:
                   summary: Response to authorized user, no fields are absent.
                   value:
                     id: 1001
                     name: "Point by the park entrance"
-                    address: "ул. Молодой залупы, 1"
+                    address: "ул. Крымский Вал, 9с9"
                     admArea: "ЦАО"
-                    district: "Тверской"
-                    location: {lat: 55.7648, lon: 37.6055}
+                    district: "Якиманка"
+                    location: { lat: 55.731513, lon: 37.603104 }
                     status: ACTIVE
-                    nearestStop: {name: "Станция говновары", types: [METRO, MCC], distanceM: 180}
+                    nearestStop: { id: 1234, name: "Парк Горького", types: [BUS, ELECTRIC_BUS], distanceM: 130 }
                     peakLoad: 42.5
                     loadLevel: MEDIUM
         '400':
@@ -260,34 +258,31 @@ paths:
     get:
       tags: [access-points]
       operationId: getNearestStops
+      x-access: {minRole: USER}
       summary: Get nearest public transportation stops for selected access point.
       description: |
         **Who can call:** only authorized users. No token results in 401 response code.
 
-        Gives information of the nearby transport infrastructure of an access point, like distance and what stpos of which kind are the nearest.
+        Gives information of the nearby transport infrastructure of an access point, like distance and what stops of which kind are the nearest.
 
-        Can be filtered by `transportType`, `distanceTo` and `limitPerType`. Filters are combined using *AND* operation.
+        Can be filtered by `transportTypes`, `distanceTo` and `limitPerType`. Filters are combined using *AND* operation.
 
         | Filter | Constraints/Default | Action | Example Result |
         |---|---|---|---|
         | `limitPerType` | 1-10/3 | Filters all the available stops to be ≤ this value | 3 metro, bus and tram stations |
-        | `distanceTo` | 10-1500/300 | Filters all the available stops to be within this radius to the point | All the stops within the radius of 400m |
+        | `distanceTo` | 10-1500/300 | Filters all the available (or selected types if `transportTypes` is present) stops to be within this radius to the point | All the stops within the radius of 400m |
         | `distanceTo` + `limitPerType` | check rows 1, 2 | Filters by maximum distance with constraints to stations for each type | 2 bus and 1 tram station within 500m reach |
-        | `transportType` | BUS, MCC, METRO... | Filters all the stations to just selected types | Metro and bus stations |
-        | `transportType` + `limitPerType` | check rows 1, 4 | Limits by type and maximal count of selected type stops | Just 3 nearest bus stops |
-        | `transportType` + `distanceTo` | check rows 2, 4 | Filters to stops of selected types within given distance in meters | Metro exits and MCD exits within 1000m |
-        | `transportType` + `distanceTo` + `limitPerType` | check rows 1, 2, 4 | Applies all these filters to narrow down even more specific field | Just 3 tram and metro stops within 600m |
+        | `transportTypes` | BUS, MCC, METRO... | Filters all the stations to just selected types | Metro and bus stations |
+        | `transportTypes` + `limitPerType` | check rows 1, 4 | Limits by type and maximal count of selected type stops | Just 3 nearest bus stops |
+        | `transportTypes` + `distanceTo` | check rows 2, 4 | Filters to stops of selected types within given distance in meters | Metro exits and MCD exits within 1000m |
+        | `transportTypes` + `distanceTo` + `limitPerType` | check rows 1, 2, 4 | Applies all these filters to narrow down even more specific field | Just 3 tram and metro stops within 600m |
       parameters:
-        - name: id
-          required: true
-          in: path
-          description: Access point ID from internal database.
-          schema: {type: integer, format: int64}
+        - {$ref: '#/components/parameters/id'}
         - name: transportTypes
           in: query
           description: Nearest stops of selected transport types.
           explode: false
-          schema: {type: array, maxItems: 6, items: {$ref: '#/components/schemas/TransportType'}}
+          schema: {type: array, minItems: 1, maxItems: 6, uniqueItems: true, items: {$ref: '#/components/schemas/TransportType'}}
         - name: distanceTo
           in: query
           description: Maximum distance in meters from a stop to the point
@@ -310,17 +305,20 @@ paths:
                 user:
                   summary: Response for any registered user of any role.
                   value:
-                    - name: 'Дербеневская наб., 7'
+                    - id: 1234
+                      name: 'Дербеневская наб., 7'
                       types: [BUS]
-                      routes: ['А913', 'А984', 'Ас932']
+                      routes: ['A913', 'A984', 'Ac932']
                       distanceM: 255
-                    - name: 'Поликлиника'
+                    - id: 1235
+                      name: 'Поликлиника'
                       types: [BUS]
                       routes: ['A913', 'Ac932']
                       distanceM: 269
-                    - name: 'Дербеневская наб., 7' # same bus stop on the other side of the road
+                    - id: 1245
+                      name: 'Дербеневская наб., 7' # same bus stop on the other side of the road
                       types: [BUS]
-                      routes: ['А913', 'А984', 'Ас932']
+                      routes: ['A913', 'A984', 'Ac932']
                       distanceM: 277
                 empty:
                   summary: No stops met the filter requirements. Shall produce no error code.
@@ -370,8 +368,9 @@ components:
     NearestStop:
       type: object
       x-min-role: USER
-      required: [name, type, distanceM]
+      required: [id, name, types, distanceM]
       properties:
+        id: {type: integer}
         name: { type: string }
         types:
           type: array
@@ -396,23 +395,27 @@ components:
         location: { $ref: '#/components/schemas/GeoPoint' }
         status: { $ref: '#/components/schemas/AccessPointStatus' }
         nearestStop:
-          allOf:
+          oneOf:
             - $ref: '#/components/schemas/NearestStop'
+            - type: 'null'
           description: For USER and greater, null if no stop found. Field is absent for GUEST.
         peakLoad:
-          type: number
+          oneOf:
+            - type: number
+            - type: 'null'
           x-min-role: USER
           description: |
             Calculated peak load on weekdays, per./point. Evaluation, not measured traffic.
-            For USER and greater. Field is absent for GUEST.
+            For USER and greater, null if no data provided. Field is absent for GUEST.
         loadLevel:
-          allOf:
+          oneOf:
             - $ref: '#/components/schemas/LoadLevel'
-          description: For USER and greater. Field is absent for GUEST.
+            - type: 'null'
+          description: For USER and greater, null if no data provided. Field is absent for GUEST.
 
     PageOfAccessPoints:
       type: object
-      required: [content, size]
+      required: [content, page, size, totalElements, totalPages, nextCursor]
       properties:
         content:
           type: array
@@ -423,14 +426,27 @@ components:
         totalPages: { type: [integer, 'null'], minimum: 0 }
         nextCursor:
           type: [string, 'null']
-          description: Cursor for next page. null if no other pages left.
+          description: Cursor for next page. null if no other pages left or if GUEST tries to access it.
     
     Problem:
       type: object
-      description: Error format RFC 9457 (Problem Details).
+      description: |
+        Error format RFC 9457 (Problem Details).
+
+        Types are:
+        
+        * `validation-error` when request params did not pass the validation
+        * `invalid-id` when ID is of wrong type
+        * `login-required` when trying to access USER+ fields unauthorized
+        * `token-invalid` when token expired
+        * `forbidden` when a registered user is trying to access data that requires higher level of access
+        * `not-found` when a resource does not exist
+        * `rate-limit` when too many requests are coming from the same client
+        * `internal` when there is a server error
       required: [type, title, status]
       properties: 
-        type: { type: string, description: Stable type ID. }
+        type: { type: string, description: Stable type ID., format: uri-reference }
+        traceId: {type: string, minimum: 1}
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
@@ -471,7 +487,7 @@ components:
                 title: Id is invalid.
                 status: 400
                 detail: Id is formatted wrongly.
-                instance: /api/v1/access-points/sorok-pyat'
+                instance: /api/v1/access-points/sorok-pyatiy
                 errors:
                   - {field: id, message: "must be an integer"}
 
@@ -484,6 +500,7 @@ components:
         WWW-Authenticate:
           schema: { type: string }
           description: Authentication scheme (Bearer).
+          example: 'Bearer realm="wifi-moscow", error="invalid_token"'
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -555,3 +572,11 @@ components:
             title: Internal error
             status: 500
             instance: /api/v1/access-points
+  parameters:
+    id:
+      name: id
+      required: true
+      in: path
+      description: Access point ID from internal database.
+      schema: {type: integer, format: int64, minimum: 1}
+
