@@ -333,6 +333,121 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/access-points/{id}/load:
+    get:
+      tags: [access-points]
+      operationId: getLoad
+      summary: Hourly load profile of an access point.
+      description: |
+        **Who can call:** only authorized users. Token required.
+
+        Load profile can be differed by *day type* (WEEKDAY/WEEKEND).
+        
+        Estimated from the load model, not actual traffic measurement. Hours are Moscow local times;
+        `hour: 9` means interval 9:00-9:59.
+      x-access: {minRole: USER}
+      parameters:
+        - {$ref: '#/components/parameters/id'}
+        - name: dayType
+          in: query
+          description: Type of day for profile difference. Default is `WEEKDAY`.
+          schema: {$ref: '#/components/schemas/DayType'}
+      responses:
+        '200':
+          description: Load profile, always 24 hours.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoadProfile'}
+              examples:
+                user:
+                  summary: response for an authorized user that selected weekdays.
+                  value:
+                    dayType: WEEKDAY
+                    hours:
+                      - hour: 0
+                        load: 97.6
+                        level: MEDIUM
+                      - hour: 1
+                        load: 98.82
+                        level: HIGH
+                      - hour: 2
+                        load: 48.39
+                        level: HIGH
+                      - hour: 3
+                        load: 40.98
+                        level: MEDIUM
+                      - hour: 4
+                        load: 23.84
+                        level: LOW
+                      - hour: 5
+                        load: 74.67
+                        level: LOW
+                      - hour: 6
+                        load: 8.78
+                        level: MEDIUM
+                      - hour: 7
+                        load: 30.11
+                        level: MEDIUM
+                      - hour: 8
+                        load: 77.34
+                        level: MEDIUM
+                      - hour: 9
+                        load: 29.88
+                        level: HIGH
+                      - hour: 10
+                        load: 74.58
+                        level: MEDIUM
+                      - hour: 11
+                        load: 89.92
+                        level: HIGH
+                      - hour: 12
+                        load: 3.65
+                        level: LOW
+                      - hour: 13
+                        load: 24.2
+                        level: LOW
+                      - hour: 14
+                        load: 5.33
+                        level: LOW
+                      - hour: 15
+                        load: 52.98
+                        level: HIGH
+                      - hour: 16
+                        load: 29.82
+                        level: MEDIUM
+                      - hour: 17
+                        load: 83.94
+                        level: LOW
+                      - hour: 18
+                        load: 48.8
+                        level: MEDIUM
+                      - hour: 19
+                        load: 87.73
+                        level: LOW
+                      - hour: 20
+                        load: 34.93
+                        level: HIGH
+                      - hour: 21
+                        load: 29.08
+                        level: HIGH
+                      - hour: 22
+                        load: 85.95
+                        level: MEDIUM
+                      - hour: 23
+                        load: 29.91
+                        level: HIGH
+                    modelVersion: '0.1.0'
+                    calculatedAt: '2026-11-30T01:24:00+03:00'
+        '400':
+          {$ref: '#/components/responses/BadRequest'}
+        '401':
+          {$ref: '#/components/responses/Unauthorized'}
+        '404':
+          {$ref: '#/components/responses/NotFound'}
+        '429':
+          {$ref: '#/components/responses/TooManyRequests'}
+        '500':
+          {$ref: '#/components/responses/InternalError'}
 
 components:
   securitySchemes:
@@ -405,13 +520,20 @@ components:
             - type: 'null'
           x-min-role: USER
           description: |
-            Calculated peak load on weekdays, per./point. Evaluation, not measured traffic.
-            For USER and greater, null if no data provided. Field is absent for GUEST.
+            Estimated people per point at the busiest hour of the WEEKDAY profile
+            (the maximum of `hours[].load` from `GET /access-points/{id}/load`).
+
+            Estimate, not measured traffic.
+
+            For USER and greater, null if the load is not calculated. Field is absent for GUEST.
         loadLevel:
           oneOf:
             - $ref: '#/components/schemas/LoadLevel'
             - type: 'null'
-          description: For USER and greater, null if no data provided. Field is absent for GUEST.
+          description: |
+              Level of `peakLoad` on the shared scale. For USER and greater, null if not calculated.
+
+              Field is absent for GUEST.
 
     PageOfAccessPoints:
       type: object
@@ -446,7 +568,7 @@ components:
       required: [type, title, status]
       properties: 
         type: { type: string, description: Stable type ID., format: uri-reference }
-        traceId: {type: string, minimum: 1}
+        traceId: {type: string}
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
@@ -462,6 +584,43 @@ components:
       properties: 
         field: { type: string }
         message: { type: string }
+
+    DayType:
+      type: string
+      enum: [WEEKDAY, WEEKEND]
+      default: WEEKDAY
+      description: Weekday or weekend profile of the load model.
+    
+    LoadProfile:
+      type: object
+      required: [dayType, hours]
+      properties: 
+        dayType: {$ref: '#/components/schemas/DayType'}
+        hours:
+          type: array
+          minItems: 24
+          maxItems: 24
+          items: {$ref: '#/components/schemas/HourLoad'}
+        modelVersion:
+          type: [string, 'null']
+          description: Version of the model parameters used.
+        calculatedAt:
+          type: [string, 'null']
+          format: date-time
+    
+    HourLoad:
+      type: object
+      required: [hour, load, level]
+      properties:
+        hour: {type: integer, minimum: 0, maximum: 23}
+        load:
+          type: [number, 'null']
+          minimum: 0
+          description: Estimated people per point. null if not calculated.
+        level:
+          oneOf:
+            - $ref: '#/components/schemas/LoadLevel'
+            - type: 'null'
 
   responses:
     BadRequest:
@@ -579,4 +738,3 @@ components:
       in: path
       description: Access point ID from internal database.
       schema: {type: integer, format: int64, minimum: 1}
-
