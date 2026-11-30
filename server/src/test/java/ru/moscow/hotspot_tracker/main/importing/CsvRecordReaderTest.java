@@ -39,8 +39,7 @@ class CsvRecordReaderTest {
     private final CsvRecordReader reader = new CsvRecordReader();
 
     /** A rejection together with the rejected text the handler read from the stream. */
-    private record Rejected(RejectedRecord rejection, String text) {
-    }
+    private record Rejected(RejectedRecord rejection, String text) {}
 
     /** Everything one read call produced: the return value and handler calls in order. */
     private record Result(long count, List<Object> events) {
@@ -53,7 +52,10 @@ class CsvRecordReaderTest {
         }
 
         List<Rejected> rejections() {
-            return events.stream().filter(Rejected.class::isInstance).map(Rejected.class::cast).toList();
+            return events.stream()
+                    .filter(Rejected.class::isInstance)
+                    .map(Rejected.class::cast)
+                    .toList();
         }
     }
 
@@ -61,7 +63,8 @@ class CsvRecordReaderTest {
         return new CsvRecordReader.Record(number, sourceLine, List.of(fields));
     }
 
-    private static Rejected rejected(long number, long sourceLine, long errorLine, RejectionReason reason, String text) {
+    private static Rejected rejected(
+            long number, long sourceLine, long errorLine, RejectionReason reason, String text) {
         return new Rejected(new RejectedRecord(number, sourceLine, errorLine, reason), text);
     }
 
@@ -102,15 +105,27 @@ class CsvRecordReaderTest {
     private Result read(Path path, Charset charset, char delimiter, int maxFieldLength, int maxRecordLength)
             throws IOException {
         List<Object> events = new ArrayList<>();
-        long count = reader.read(path, charset, delimiter, maxFieldLength, maxRecordLength, events::add,
+        long count = reader.read(
+                path,
+                charset,
+                delimiter,
+                maxFieldLength,
+                maxRecordLength,
+                events::add,
                 (rejection, text) -> events.add(new Rejected(rejection, readAll(text))));
         return new Result(count, events);
     }
 
     private long readIgnoringOutput(Path path, char delimiter, int maxFieldLength, int maxRecordLength)
             throws IOException {
-        return reader.read(path, StandardCharsets.UTF_8, delimiter, maxFieldLength, maxRecordLength,
-                record -> { }, (rejection, text) -> { });
+        return reader.read(
+                path,
+                StandardCharsets.UTF_8,
+                delimiter,
+                maxFieldLength,
+                maxRecordLength,
+                record -> {},
+                (rejection, text) -> {});
     }
 
     @Nested
@@ -119,17 +134,17 @@ class CsvRecordReaderTest {
         @Test
         void nullArgumentsAreRejected() throws IOException {
             Path path = file("a\n");
-            CsvRecordReader.RecordHandler onRecord = record -> { };
-            CsvRecordReader.RejectionHandler onRejection = (rejection, text) -> { };
+            CsvRecordReader.RecordHandler onRecord = record -> {};
+            CsvRecordReader.RejectionHandler onRejection = (rejection, text) -> {};
 
-            assertThatNullPointerException().isThrownBy(() -> reader.read(
-                    null, StandardCharsets.UTF_8, ',', 10, 10, onRecord, onRejection));
-            assertThatNullPointerException().isThrownBy(() -> reader.read(
-                    path, null, ',', 10, 10, onRecord, onRejection));
-            assertThatNullPointerException().isThrownBy(() -> reader.read(
-                    path, StandardCharsets.UTF_8, ',', 10, 10, null, onRejection));
-            assertThatNullPointerException().isThrownBy(() -> reader.read(
-                    path, StandardCharsets.UTF_8, ',', 10, 10, onRecord, null));
+            assertThatNullPointerException()
+                    .isThrownBy(() -> reader.read(null, StandardCharsets.UTF_8, ',', 10, 10, onRecord, onRejection));
+            assertThatNullPointerException()
+                    .isThrownBy(() -> reader.read(path, null, ',', 10, 10, onRecord, onRejection));
+            assertThatNullPointerException()
+                    .isThrownBy(() -> reader.read(path, StandardCharsets.UTF_8, ',', 10, 10, null, onRejection));
+            assertThatNullPointerException()
+                    .isThrownBy(() -> reader.read(path, StandardCharsets.UTF_8, ',', 10, 10, onRecord, null));
         }
 
         @ParameterizedTest
@@ -213,8 +228,8 @@ class CsvRecordReaderTest {
 
         @Test
         void supportsMixedLineEndings() throws IOException {
-            assertThat(read("a\nb\r\nc\rd").records()).containsExactly(
-                    record(1, 1, "a"), record(2, 2, "b"), record(3, 3, "c"), record(4, 4, "d"));
+            assertThat(read("a\nb\r\nc\rd").records())
+                    .containsExactly(record(1, 1, "a"), record(2, 2, "b"), record(3, 3, "c"), record(4, 4, "d"));
         }
 
         @Test
@@ -286,8 +301,8 @@ class CsvRecordReaderTest {
 
         @Test
         void columnCountIsNotChecked() throws IOException {
-            assertThat(read("a,b\nc\nd,e,f\n").records()).containsExactly(
-                    record(1, 1, "a", "b"), record(2, 2, "c"), record(3, 3, "d", "e", "f"));
+            assertThat(read("a,b\nc\nd,e,f\n").records())
+                    .containsExactly(record(1, 1, "a", "b"), record(2, 2, "c"), record(3, 3, "d", "e", "f"));
         }
 
         @Test
@@ -330,10 +345,11 @@ class CsvRecordReaderTest {
 
             Result result = read(content, ';');
 
-            assertThat(result.records()).containsExactly(
-                    record(1, 1, "id", "Name", ""),
-                    record(2, 2, "\u041A\u043E\u0434", "\u0418\u043C\u044F", ""),
-                    record(3, 3, "1", "Point; A", ""));
+            assertThat(result.records())
+                    .containsExactly(
+                            record(1, 1, "id", "Name", ""),
+                            record(2, 2, "\u041A\u043E\u0434", "\u0418\u043C\u044F", ""),
+                            record(3, 3, "1", "Point; A", ""));
             assertThat(result.count()).isEqualTo(3);
         }
 
@@ -359,10 +375,11 @@ class CsvRecordReaderTest {
         void recordsAndRejectionsArriveInFileOrderAndRejectionsTakeANumber() throws IOException {
             Result result = read("id,name\n\n1,a\"b\n2,ok\n");
 
-            assertThat(result.events()).containsExactly(
-                    record(1, 1, "id", "name"),
-                    rejected(2, 3, 3, RejectionReason.INVALID_QUOTE, "1,a\"b\n"),
-                    record(3, 4, "2", "ok"));
+            assertThat(result.events())
+                    .containsExactly(
+                            record(1, 1, "id", "name"),
+                            rejected(2, 3, 3, RejectionReason.INVALID_QUOTE, "1,a\"b\n"),
+                            record(3, 4, "2", "ok"));
         }
 
         @Test
@@ -381,28 +398,27 @@ class CsvRecordReaderTest {
 
         @Test
         void fieldOverTheLimitIsRejected() throws IOException {
-            assertThat(read("abcd\nok\n", 3, NO_LIMIT).events()).containsExactly(
-                    rejected(1, 1, 1, RejectionReason.FIELD_TOO_LONG, "abcd\n"),
-                    record(2, 2, "ok"));
+            assertThat(read("abcd\nok\n", 3, NO_LIMIT).events())
+                    .containsExactly(rejected(1, 1, 1, RejectionReason.FIELD_TOO_LONG, "abcd\n"), record(2, 2, "ok"));
         }
 
         @Test
         void quotedFieldOverTheLimitIsRejected() throws IOException {
-            assertThat(read("\"abcd\"\nok\n", 3, NO_LIMIT).events()).containsExactly(
-                    rejected(1, 1, 1, RejectionReason.FIELD_TOO_LONG, "\"abcd\"\n"),
-                    record(2, 2, "ok"));
+            assertThat(read("\"abcd\"\nok\n", 3, NO_LIMIT).events())
+                    .containsExactly(
+                            rejected(1, 1, 1, RejectionReason.FIELD_TOO_LONG, "\"abcd\"\n"), record(2, 2, "ok"));
         }
 
         @Test
         void fieldLimitAppliesToEachFieldSeparately() throws IOException {
-            assertThat(read("abc,def,ghi\n", 3, NO_LIMIT).records())
-                    .containsExactly(record(1, 1, "abc", "def", "ghi"));
+            assertThat(read("abc,def,ghi\n", 3, NO_LIMIT).records()).containsExactly(record(1, 1, "abc", "def", "ghi"));
         }
 
         @Test
         void doubledQuoteCountsAsOneInFieldLength() throws IOException {
             assertThat(read("\"a\"\"b\"\n", 3, NO_LIMIT).records()).containsExactly(record(1, 1, "a\"b"));
-            assertThat(read("\"a\"\"b\"\n", 2, NO_LIMIT).rejections()).extracting(r -> r.rejection().reason())
+            assertThat(read("\"a\"\"b\"\n", 2, NO_LIMIT).rejections())
+                    .extracting(r -> r.rejection().reason())
                     .containsExactly(RejectionReason.FIELD_TOO_LONG);
         }
 
@@ -414,7 +430,8 @@ class CsvRecordReaderTest {
         @Test
         void fieldLengthIsMeasuredInUtf16CodeUnits() throws IOException {
             assertThat(read("\uD83D\uDE00\n", 2, NO_LIMIT).records()).containsExactly(record(1, 1, "\uD83D\uDE00"));
-            assertThat(read("\uD83D\uDE00\n", 1, NO_LIMIT).rejections()).extracting(r -> r.rejection().reason())
+            assertThat(read("\uD83D\uDE00\n", 1, NO_LIMIT).rejections())
+                    .extracting(r -> r.rejection().reason())
                     .containsExactly(RejectionReason.FIELD_TOO_LONG);
         }
 
@@ -425,15 +442,16 @@ class CsvRecordReaderTest {
 
         @Test
         void recordLengthIncludesQuotesAndDelimiters() throws IOException {
-            assertThat(read("\"a\",b\nok\n", 2, 4).events()).containsExactly(
-                    rejected(1, 1, 1, RejectionReason.RECORD_TOO_LONG, "\"a\",b\n"),
-                    record(2, 2, "ok"));
+            assertThat(read("\"a\",b\nok\n", 2, 4).events())
+                    .containsExactly(
+                            rejected(1, 1, 1, RejectionReason.RECORD_TOO_LONG, "\"a\",b\n"), record(2, 2, "ok"));
         }
 
         @Test
         void recordLengthCountsNormalizedLineBreaksInsideQuotes() throws IOException {
             assertThat(read("\"a\r\nb\"\n", 3, 5).records()).containsExactly(record(1, 1, "a\nb"));
-            assertThat(read("\"a\r\nb\"\n", 3, 4).rejections()).extracting(r -> r.rejection().reason())
+            assertThat(read("\"a\r\nb\"\n", 3, 4).rejections())
+                    .extracting(r -> r.rejection().reason())
                     .containsExactly(RejectionReason.RECORD_TOO_LONG);
         }
 
@@ -445,42 +463,48 @@ class CsvRecordReaderTest {
         @Test
         void recordLimitAlsoBoundsTheNumberOfEmptyFields() throws IOException {
             assertThat(read(",,,,,\n", 1, 5).records()).containsExactly(record(1, 1, "", "", "", "", "", ""));
-            assertThat(read(",,,,,\n", 1, 4).rejections()).extracting(r -> r.rejection().reason())
+            assertThat(read(",,,,,\n", 1, 4).rejections())
+                    .extracting(r -> r.rejection().reason())
                     .containsExactly(RejectionReason.RECORD_TOO_LONG);
         }
 
         @Test
         void recordLimitHasPriorityOverFieldLimit() throws IOException {
-            assertThat(read("abcd\n", 3, 3).rejections()).extracting(r -> r.rejection().reason())
+            assertThat(read("abcd\n", 3, 3).rejections())
+                    .extracting(r -> r.rejection().reason())
                     .containsExactly(RejectionReason.RECORD_TOO_LONG);
         }
 
         @Test
         void recordLimitHasPriorityOverInvalidQuote() throws IOException {
-            assertThat(read("abc\"\n", 3, 3).rejections()).extracting(r -> r.rejection().reason())
+            assertThat(read("abc\"\n", 3, 3).rejections())
+                    .extracting(r -> r.rejection().reason())
                     .containsExactly(RejectionReason.RECORD_TOO_LONG);
         }
 
         @Test
         void reasonIsTakenFromTheFirstBadCharacter() throws IOException {
-            assertThat(read("ab\"\n", 1, NO_LIMIT).rejections()).extracting(r -> r.rejection().reason())
+            assertThat(read("ab\"\n", 1, NO_LIMIT).rejections())
+                    .extracting(r -> r.rejection().reason())
                     .containsExactly(RejectionReason.FIELD_TOO_LONG);
-            assertThat(read("a\"bcd\n", 2, NO_LIMIT).rejections()).extracting(r -> r.rejection().reason())
+            assertThat(read("a\"bcd\n", 2, NO_LIMIT).rejections())
+                    .extracting(r -> r.rejection().reason())
                     .containsExactly(RejectionReason.INVALID_QUOTE);
         }
 
         @Test
         void limitsAlwaysWinOverUnclosedQuote() throws IOException {
-            assertThat(read("\"abcd", 3, NO_LIMIT).events()).containsExactly(
-                    rejected(1, 1, 1, RejectionReason.FIELD_TOO_LONG, "\"abcd"));
+            assertThat(read("\"abcd", 3, NO_LIMIT).events())
+                    .containsExactly(rejected(1, 1, 1, RejectionReason.FIELD_TOO_LONG, "\"abcd"));
         }
 
         @Test
         void limitKeepsLinesAfterUnclosedQuote() throws IOException {
-            assertThat(read("1,\"aaaaaa\n2,ok\n3,ok\n", 4, NO_LIMIT).events()).containsExactly(
-                    rejected(1, 1, 1, RejectionReason.FIELD_TOO_LONG, "1,\"aaaaaa\n"),
-                    record(2, 2, "2", "ok"),
-                    record(3, 3, "3", "ok"));
+            assertThat(read("1,\"aaaaaa\n2,ok\n3,ok\n", 4, NO_LIMIT).events())
+                    .containsExactly(
+                            rejected(1, 1, 1, RejectionReason.FIELD_TOO_LONG, "1,\"aaaaaa\n"),
+                            record(2, 2, "2", "ok"),
+                            record(3, 3, "3", "ok"));
         }
     }
 
@@ -491,32 +515,34 @@ class CsvRecordReaderTest {
         void quoteInsideUnquotedFieldIsRejected() throws IOException {
             Result result = read("1,a\"b\n2,ok\n");
 
-            assertThat(result.events()).containsExactly(
-                    rejected(1, 1, 1, RejectionReason.INVALID_QUOTE, "1,a\"b\n"),
-                    record(2, 2, "2", "ok"));
+            assertThat(result.events())
+                    .containsExactly(
+                            rejected(1, 1, 1, RejectionReason.INVALID_QUOTE, "1,a\"b\n"), record(2, 2, "2", "ok"));
             assertThat(result.count()).isEqualTo(1);
         }
 
         @Test
         void quoteAfterSpaceIsInsideUnquotedField() throws IOException {
-            assertThat(read(" \"a\"\n").rejections()).extracting(r -> r.rejection().reason())
+            assertThat(read(" \"a\"\n").rejections())
+                    .extracting(r -> r.rejection().reason())
                     .containsExactly(RejectionReason.INVALID_QUOTE);
         }
 
         @ParameterizedTest
         @ValueSource(strings = {"\"a\"b,c\n", "\"a\" ,c\n"})
         void characterAfterClosingQuoteIsRejected(String content) throws IOException {
-            assertThat(read(content).events()).containsExactly(
-                    rejected(1, 1, 1, RejectionReason.INVALID_QUOTE, content));
+            assertThat(read(content).events())
+                    .containsExactly(rejected(1, 1, 1, RejectionReason.INVALID_QUOTE, content));
         }
 
         @Test
         void unclosedQuoteIsReportedAtEndOfFile() throws IOException {
             Result result = read("id,name\n1,\"unclosed\nvalue");
 
-            assertThat(result.events()).containsExactly(
-                    record(1, 1, "id", "name"),
-                    rejected(2, 2, 3, RejectionReason.UNCLOSED_QUOTE, "1,\"unclosed\nvalue"));
+            assertThat(result.events())
+                    .containsExactly(
+                            record(1, 1, "id", "name"),
+                            rejected(2, 2, 3, RejectionReason.UNCLOSED_QUOTE, "1,\"unclosed\nvalue"));
             assertThat(result.count()).isEqualTo(1);
         }
 
@@ -524,30 +550,30 @@ class CsvRecordReaderTest {
         void unclosedQuoteWithoutLimitsAbsorbsFollowingLines() throws IOException {
             Result result = read("1,\"x\n2,ok\n3,ok");
 
-            assertThat(result.events()).containsExactly(
-                    rejected(1, 1, 3, RejectionReason.UNCLOSED_QUOTE, "1,\"x\n2,ok\n3,ok"));
+            assertThat(result.events())
+                    .containsExactly(rejected(1, 1, 3, RejectionReason.UNCLOSED_QUOTE, "1,\"x\n2,ok\n3,ok"));
             assertThat(result.count()).isZero();
         }
 
         @Test
         void errorLineIsTheLineWhereTheErrorWasFound() throws IOException {
-            assertThat(read("\"a\nb\"c,d\nok\n").events()).containsExactly(
-                    rejected(1, 1, 2, RejectionReason.INVALID_QUOTE, "\"a\nb\"c,d\n"),
-                    record(2, 3, "ok"));
+            assertThat(read("\"a\nb\"c,d\nok\n").events())
+                    .containsExactly(
+                            rejected(1, 1, 2, RejectionReason.INVALID_QUOTE, "\"a\nb\"c,d\n"), record(2, 3, "ok"));
         }
 
         @Test
         void recoveryStopsAtTheNextLineBreakRegardlessOfQuotes() throws IOException {
-            assertThat(read("a\"b,\"c\nnext\n").events()).containsExactly(
-                    rejected(1, 1, 1, RejectionReason.INVALID_QUOTE, "a\"b,\"c\n"),
-                    record(2, 2, "next"));
+            assertThat(read("a\"b,\"c\nnext\n").events())
+                    .containsExactly(
+                            rejected(1, 1, 1, RejectionReason.INVALID_QUOTE, "a\"b,\"c\n"), record(2, 2, "next"));
         }
 
         @Test
         void furtherErrorsDuringRecoveryDoNotCreateRejections() throws IOException {
-            assertThat(read("a\"b\"c\"d\"\nnext\n").events()).containsExactly(
-                    rejected(1, 1, 1, RejectionReason.INVALID_QUOTE, "a\"b\"c\"d\"\n"),
-                    record(2, 2, "next"));
+            assertThat(read("a\"b\"c\"d\"\nnext\n").events())
+                    .containsExactly(
+                            rejected(1, 1, 1, RejectionReason.INVALID_QUOTE, "a\"b\"c\"d\"\n"), record(2, 2, "next"));
         }
 
         @Test
@@ -555,9 +581,12 @@ class CsvRecordReaderTest {
             Result result = read("\"abc\ndef\"\nz\n", 3, NO_LIMIT);
 
             assertThat(result.rejections()).extracting(Rejected::text).containsExactly("\"abc\n", "def\"\n");
-            assertThat(result.rejections()).extracting(r -> r.rejection().reason())
+            assertThat(result.rejections())
+                    .extracting(r -> r.rejection().reason())
                     .containsExactly(RejectionReason.FIELD_TOO_LONG, RejectionReason.INVALID_QUOTE);
-            assertThat(result.rejections()).extracting(r -> r.rejection().sourceLine()).containsExactly(1L, 2L);
+            assertThat(result.rejections())
+                    .extracting(r -> r.rejection().sourceLine())
+                    .containsExactly(1L, 2L);
             assertThat(result.records()).containsExactly(record(3, 3, "z"));
         }
 
@@ -565,9 +594,8 @@ class CsvRecordReaderTest {
         void errorOnLastLineEndsTheRead() throws IOException {
             Result result = read("ok\na\"b");
 
-            assertThat(result.events()).containsExactly(
-                    record(1, 1, "ok"),
-                    rejected(2, 2, 2, RejectionReason.INVALID_QUOTE, "a\"b"));
+            assertThat(result.events())
+                    .containsExactly(record(1, 1, "ok"), rejected(2, 2, 2, RejectionReason.INVALID_QUOTE, "a\"b"));
             assertThat(result.count()).isEqualTo(1);
         }
     }
@@ -577,7 +605,8 @@ class CsvRecordReaderTest {
 
         @Test
         void keepsSourceTextIncludingQuotesDelimitersAndCrLf() throws IOException {
-            assertThat(read("1;\"x\";a\"b;c\r\nnext\r\n", ';').rejections()).extracting(Rejected::text)
+            assertThat(read("1;\"x\";a\"b;c\r\nnext\r\n", ';').rejections())
+                    .extracting(Rejected::text)
                     .containsExactly("1;\"x\";a\"b;c\r\n");
         }
 
@@ -591,13 +620,16 @@ class CsvRecordReaderTest {
 
         @Test
         void keepsOriginalLineBreaksInsideDamagedRecord() throws IOException {
-            assertThat(read("\"a\r\nb\rc\"d\n").rejections()).extracting(Rejected::text)
+            assertThat(read("\"a\r\nb\rc\"d\n").rejections())
+                    .extracting(Rejected::text)
                     .containsExactly("\"a\r\nb\rc\"d\n");
         }
 
         @Test
         void excludesBom() throws IOException {
-            assertThat(read("\uFEFFa\"b\n").rejections()).extracting(Rejected::text).containsExactly("a\"b\n");
+            assertThat(read("\uFEFFa\"b\n").rejections())
+                    .extracting(Rejected::text)
+                    .containsExactly("a\"b\n");
         }
 
         @Test
@@ -619,8 +651,14 @@ class CsvRecordReaderTest {
         void handlerMayIgnoreTheText() throws IOException {
             List<CsvRecordReader.Record> records = new ArrayList<>();
 
-            long count = reader.read(file("a\"b,c\nnext\n"), StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT,
-                    records::add, (rejection, text) -> { });
+            long count = reader.read(
+                    file("a\"b,c\nnext\n"),
+                    StandardCharsets.UTF_8,
+                    ',',
+                    NO_LIMIT,
+                    NO_LIMIT,
+                    records::add,
+                    (rejection, text) -> {});
 
             assertThat(records).containsExactly(record(2, 2, "next"));
             assertThat(count).isEqualTo(1);
@@ -631,7 +669,13 @@ class CsvRecordReaderTest {
             List<CsvRecordReader.Record> records = new ArrayList<>();
             StringBuilder prefix = new StringBuilder();
 
-            reader.read(file("a\"bcdef\nnext\n"), StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT, records::add,
+            reader.read(
+                    file("a\"bcdef\nnext\n"),
+                    StandardCharsets.UTF_8,
+                    ',',
+                    NO_LIMIT,
+                    NO_LIMIT,
+                    records::add,
                     (rejection, text) -> {
                         char[] part = new char[3];
                         prefix.append(part, 0, text.read(part));
@@ -643,17 +687,24 @@ class CsvRecordReaderTest {
 
         @Test
         void endOfTextIsNotEndOfFile() throws IOException {
-            assertThat(read("a\"\nb\"\nnext\n").events()).containsExactly(
-                    rejected(1, 1, 1, RejectionReason.INVALID_QUOTE, "a\"\n"),
-                    rejected(2, 2, 2, RejectionReason.INVALID_QUOTE, "b\"\n"),
-                    record(3, 3, "next"));
+            assertThat(read("a\"\nb\"\nnext\n").events())
+                    .containsExactly(
+                            rejected(1, 1, 1, RejectionReason.INVALID_QUOTE, "a\"\n"),
+                            rejected(2, 2, 2, RejectionReason.INVALID_QUOTE, "b\"\n"),
+                            record(3, 3, "next"));
         }
 
         @Test
         void closingTheTextDoesNotCloseTheFile() throws IOException {
             List<CsvRecordReader.Record> records = new ArrayList<>();
 
-            reader.read(file("a\"b\nnext\n"), StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT, records::add,
+            reader.read(
+                    file("a\"b\nnext\n"),
+                    StandardCharsets.UTF_8,
+                    ',',
+                    NO_LIMIT,
+                    NO_LIMIT,
+                    records::add,
                     (rejection, text) -> text.close());
 
             assertThat(records).containsExactly(record(2, 2, "next"));
@@ -663,7 +714,13 @@ class CsvRecordReaderTest {
         void textIsNotAvailableAfterTheHandlerReturns() throws IOException {
             Reader[] saved = new Reader[1];
 
-            reader.read(file("a\"b\nnext\n"), StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT, record -> { },
+            reader.read(
+                    file("a\"b\nnext\n"),
+                    StandardCharsets.UTF_8,
+                    ',',
+                    NO_LIMIT,
+                    NO_LIMIT,
+                    record -> {},
                     (rejection, text) -> saved[0] = text);
 
             // The contract only says the stream becomes invalid: it must not give out file data.
@@ -684,8 +741,14 @@ class CsvRecordReaderTest {
         void missingFileFailsWithoutCallingHandlers() {
             List<Object> events = new ArrayList<>();
 
-            assertThatThrownBy(() -> reader.read(directory.resolve("missing.csv"), StandardCharsets.UTF_8, ',',
-                    NO_LIMIT, NO_LIMIT, events::add, (rejection, text) -> events.add(rejection)))
+            assertThatThrownBy(() -> reader.read(
+                            directory.resolve("missing.csv"),
+                            StandardCharsets.UTF_8,
+                            ',',
+                            NO_LIMIT,
+                            NO_LIMIT,
+                            events::add,
+                            (rejection, text) -> events.add(rejection)))
                     .isInstanceOf(IOException.class);
             assertThat(events).isEmpty();
         }
@@ -696,12 +759,17 @@ class CsvRecordReaderTest {
             List<CsvRecordReader.Record> seen = new ArrayList<>();
             Path path = file("a\nb\n");
 
-            assertThatThrownBy(() -> reader.read(path, StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT,
-                    record -> {
-                        seen.add(record);
-                        throw failure;
-                    },
-                    (rejection, text) -> { }))
+            assertThatThrownBy(() -> reader.read(
+                            path,
+                            StandardCharsets.UTF_8,
+                            ',',
+                            NO_LIMIT,
+                            NO_LIMIT,
+                            record -> {
+                                seen.add(record);
+                                throw failure;
+                            },
+                            (rejection, text) -> {}))
                     .isSameAs(failure);
             assertThat(seen).containsExactly(record(1, 1, "a"));
         }
@@ -711,11 +779,16 @@ class CsvRecordReaderTest {
             IllegalStateException failure = new IllegalStateException("stop");
             Path path = file("a\nb\n");
 
-            assertThatThrownBy(() -> reader.read(path, StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT,
-                    record -> {
-                        throw failure;
-                    },
-                    (rejection, text) -> { }))
+            assertThatThrownBy(() -> reader.read(
+                            path,
+                            StandardCharsets.UTF_8,
+                            ',',
+                            NO_LIMIT,
+                            NO_LIMIT,
+                            record -> {
+                                throw failure;
+                            },
+                            (rejection, text) -> {}))
                     .isSameAs(failure);
         }
 
@@ -725,10 +798,10 @@ class CsvRecordReaderTest {
             List<CsvRecordReader.Record> seen = new ArrayList<>();
             Path path = file("a\"b\nnext\n");
 
-            assertThatThrownBy(() -> reader.read(path, StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT, seen::add,
-                    (rejection, text) -> {
-                        throw failure;
-                    }))
+            assertThatThrownBy(() -> reader.read(
+                            path, StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT, seen::add, (rejection, text) -> {
+                                throw failure;
+                            }))
                     .isSameAs(failure);
             assertThat(seen).isEmpty();
         }
@@ -748,11 +821,16 @@ class CsvRecordReaderTest {
         void fileIsClosedAfterHandlerFailure() throws IOException {
             Path path = file("a\nb\n");
 
-            assertThatThrownBy(() -> reader.read(path, StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT,
-                    record -> {
-                        throw new IOException("stop");
-                    },
-                    (rejection, text) -> { }))
+            assertThatThrownBy(() -> reader.read(
+                            path,
+                            StandardCharsets.UTF_8,
+                            ',',
+                            NO_LIMIT,
+                            NO_LIMIT,
+                            record -> {
+                                throw new IOException("stop");
+                            },
+                            (rejection, text) -> {}))
                     .isInstanceOf(IOException.class);
 
             Files.delete(path);
@@ -778,9 +856,10 @@ class CsvRecordReaderTest {
             Path path = file(bytes("a\nb\nc", 0xFF, "d\ne\n"));
             List<CsvRecordReader.Record> seen = new ArrayList<>();
 
-            IOException failure = catchThrowableOfType(IOException.class,
-                    () -> reader.read(path, StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT, seen::add,
-                            (rejection, text) -> { }));
+            IOException failure = catchThrowableOfType(
+                    IOException.class,
+                    () -> reader.read(
+                            path, StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT, seen::add, (rejection, text) -> {}));
 
             assertDiagnostics(failure, path, StandardCharsets.UTF_8, 3);
             assertThat(seen).allSatisfy(record -> assertThat(record.fields()).noneMatch(f -> f.contains("\uFFFD")));
@@ -797,9 +876,10 @@ class CsvRecordReaderTest {
             Path path = file(bytes("x\ra,b\r", 0xFF, "c\r"));
             List<CsvRecordReader.Record> seen = new ArrayList<>();
 
-            IOException failure = catchThrowableOfType(IOException.class,
-                    () -> reader.read(path, StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT, seen::add,
-                            (rejection, text) -> { }));
+            IOException failure = catchThrowableOfType(
+                    IOException.class,
+                    () -> reader.read(
+                            path, StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT, seen::add, (rejection, text) -> {}));
 
             assertDiagnostics(failure, path, StandardCharsets.UTF_8, 3);
             assertThat(seen).containsExactly(record(1, 1, "x"), record(2, 2, "a", "b"));
@@ -810,8 +890,8 @@ class CsvRecordReaderTest {
             int lines = 100_000;
             Path path = file(bytes("line\n".repeat(lines), 0xFF, "\nafter\n"));
 
-            IOException failure = catchThrowableOfType(IOException.class,
-                    () -> readIgnoringOutput(path, ',', NO_LIMIT, NO_LIMIT));
+            IOException failure =
+                    catchThrowableOfType(IOException.class, () -> readIgnoringOutput(path, ',', NO_LIMIT, NO_LIMIT));
 
             assertDiagnostics(failure, path, StandardCharsets.UTF_8, lines + 1L);
         }
@@ -820,9 +900,10 @@ class CsvRecordReaderTest {
         void unmappableWindows1251ByteIsFatal() throws IOException {
             Path path = file(bytes("a\n", 0x98, "\nb\n"));
 
-            IOException failure = catchThrowableOfType(IOException.class,
-                    () -> reader.read(path, WINDOWS_1251, ',', NO_LIMIT, NO_LIMIT, record -> { },
-                            (rejection, text) -> { }));
+            IOException failure = catchThrowableOfType(
+                    IOException.class,
+                    () -> reader.read(
+                            path, WINDOWS_1251, ',', NO_LIMIT, NO_LIMIT, record -> {}, (rejection, text) -> {}));
 
             assertDiagnostics(failure, path, WINDOWS_1251, 2);
         }
@@ -832,9 +913,10 @@ class CsvRecordReaderTest {
             Path path = file(bytes("a\"b", 0xFF, "\nnext\n"));
             List<CsvRecordReader.Record> seen = new ArrayList<>();
 
-            IOException failure = catchThrowableOfType(IOException.class,
-                    () -> reader.read(path, StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT, seen::add,
-                            (rejection, text) -> { }));
+            IOException failure = catchThrowableOfType(
+                    IOException.class,
+                    () -> reader.read(
+                            path, StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT, seen::add, (rejection, text) -> {}));
 
             assertThat(failure).hasCauseInstanceOf(CharacterCodingException.class);
             assertThat(seen).isEmpty();
