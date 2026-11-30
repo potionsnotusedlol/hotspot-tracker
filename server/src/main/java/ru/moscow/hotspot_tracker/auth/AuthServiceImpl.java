@@ -5,7 +5,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.moscow.hotspot_tracker.auth.dto.AuthResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LoginRequest;
+import ru.moscow.hotspot_tracker.auth.dto.LogoutRequest;
+import ru.moscow.hotspot_tracker.auth.dto.RefreshRequest;
 import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
+import ru.moscow.hotspot_tracker.auth.dto.TokenResponse;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 import ru.moscow.hotspot_tracker.user.AppUser;
@@ -40,10 +43,20 @@ public class AuthServiceImpl implements AuthService {
 
     private final AppUserRepository users;
     private final PasswordHasher passwordHasher;
+    private final RefreshTokenService refreshTokens;
+    private final JwtService jwtService;
+    private final JwtProperties jwtProperties;
 
-    public AuthServiceImpl(AppUserRepository users, PasswordHasher passwordHasher) {
+    public AuthServiceImpl(AppUserRepository users,
+                           PasswordHasher passwordHasher,
+                           RefreshTokenService refreshTokens,
+                           JwtService jwtService,
+                           JwtProperties jwtProperties) {
         this.users = users;
         this.passwordHasher = passwordHasher;
+        this.refreshTokens = refreshTokens;
+        this.jwtService = jwtService;
+        this.jwtProperties = jwtProperties;
     }
 
     /**
@@ -99,6 +112,45 @@ public class AuthServiceImpl implements AuthService {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
         }
         return toResponse(user);
+    }
+
+    /**
+     * Ротирует refresh-токен и выпускает новую пару токенов.
+     *
+     * <p>Старый refresh-токен становится недействительным. Если его
+     * предъявят повторно, сервис refresh-токенов отзовёт всю цепочку.
+     */
+    @Override
+    public TokenResponse refresh(RefreshRequest request) {
+        String rawRefreshToken = request == null ? null : request.refreshToken();
+        RefreshTokenService.RotatedToken rotated = refreshTokens.rotate(rawRefreshToken);
+
+        AppUser user = users.findById(rotated.userId())
+                .orElseThrow(() -> new ApiException(401, ErrorCode.INVALID_REFRESH_TOKEN,
+                        "Refresh token is invalid."));
+        if (!user.isEnabled()) {
+            throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
+        }
+
+        AuthenticatedUser principal = new AuthenticatedUser(
+                user.getId(), user.getEmail(), user.getRole(), user.getTokenVersion());
+        String accessToken = jwtService.issueAccessToken(principal);
+
+        return new TokenResponse(
+                accessToken,
+                rotated.rawToken(),
+                "Bearer",
+                jwtProperties.getAccessTtl().toSeconds(),
+                jwtProperties.getRefreshTtl().toSeconds());
+    }
+
+    /**
+     * Отзывает цепочку refresh-токена. Повторный вызов и неизвестный
+     * токен не являются ошибкой, поэтому logout идемпотентен.
+     */
+    @Override
+    public void logout(LogoutRequest request) {
+        refreshTokens.revokeFamily(request == null ? null : request.refreshToken());
     }
 
     /** Обрезает пробелы по краям и проверяет длину и формат адреса. */
