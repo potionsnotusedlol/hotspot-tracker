@@ -1,6 +1,8 @@
 package ru.moscow.hotspot_tracker.auth;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -43,4 +45,10 @@ public interface AuthController {
      */
     @PostMapping("/logout")
     ResponseEntity<Void> logout(@RequestBody LogoutRequest body);
+
+    /**
+     * Возвращает профиль текущего пользователя (FR-AUTH-04).
+     */
+    @GetMapping("/me")
+    ResponseEntity<AuthResponse> me(@AuthenticationPrincipal AuthenticatedUser user);
 }

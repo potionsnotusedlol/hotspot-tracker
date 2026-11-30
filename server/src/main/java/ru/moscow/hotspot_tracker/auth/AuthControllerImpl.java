@@ -2,6 +2,9 @@ package ru.moscow.hotspot_tracker.auth;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -12,6 +15,8 @@ import ru.moscow.hotspot_tracker.auth.dto.LogoutRequest;
 import ru.moscow.hotspot_tracker.auth.dto.RefreshRequest;
 import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
 import ru.moscow.hotspot_tracker.auth.dto.TokenResponse;
+import ru.moscow.hotspot_tracker.common.error.ApiException;
+import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 
 /**
  * HTTP-реализация регистрации и входа (FR-AUTH-01).
@@ -64,5 +69,18 @@ public class AuthControllerImpl implements AuthController {
     public ResponseEntity<Void> logout(@RequestBody LogoutRequest body) {
         authService.logout(body);
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Возвращает профиль текущего пользователя из access-токена.
+     */
+    @Override
+    @GetMapping("/me")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<AuthResponse> me(@AuthenticationPrincipal AuthenticatedUser user) {
+        if (user == null) {
+            throw new ApiException(401, ErrorCode.UNAUTHORIZED, "Authentication is required.");
+        }
+        return ResponseEntity.ok(new AuthResponse(user.id(), user.email(), user.role()));
     }
 }
