@@ -5,6 +5,7 @@ import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.Assertions;
 
 /** Helpers to generate files in memory. */
 final class Fixtures {
@@ -53,6 +54,15 @@ final class Fixtures {
     static List<List<String>> data(Dataset dataset, String text) {
         List<List<String>> records = TestCsv.parse(text, dataset.defaultDelimiter());
         return records.subList(dataset.header().size(), records.size());
+    }
+
+    /** A number from a generated file; fails the test, naming the value and the row, if it is not a number. */
+    static double number(String value, List<String> row) {
+        try {
+            return Double.parseDouble(value);
+        } catch (NumberFormatException e) {
+            return Assertions.fail("not a number: '" + value + "' in " + row, e);
+        }
     }
 
     static boolean inMoscowRegion(String lat, String lon) {

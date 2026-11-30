@@ -36,7 +36,7 @@ class DirtTest {
     @EnumSource(Dataset.class)
     void outsideMoscowIsAroundSaintPetersburg(Dataset dataset) {
         for (List<String> row : rows(dataset, Dirt.OUTSIDE_MOSCOW)) {
-            assertTrue(Double.parseDouble(lat(dataset, row)) > 59, row.toString());
+            assertTrue(Fixtures.number(lat(dataset, row), row) > 59, row.toString());
         }
     }
 

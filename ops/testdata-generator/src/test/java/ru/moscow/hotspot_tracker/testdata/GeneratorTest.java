@@ -145,8 +145,8 @@ class GeneratorTest {
             assertTrue(row.get(houses.column("population")).matches("\\d{1,3}( \\d{3})*|\u2014|"), row.toString());
             assertTrue(row.get(houses.column("maintenance_year")).matches("\\d{4}|1|\u2014|\u0434\u043e 1945|"));
             assertTrue(row.get(houses.column("communal_service_id")).matches("\\d+\\.0"));
-            Double.parseDouble(row.get(houses.column("latitude")));
-            Double.parseDouble(row.get(houses.column("longitude")));
+            Fixtures.number(row.get(houses.column("latitude")), row);
+            Fixtures.number(row.get(houses.column("longitude")), row);
         }
     }
 
