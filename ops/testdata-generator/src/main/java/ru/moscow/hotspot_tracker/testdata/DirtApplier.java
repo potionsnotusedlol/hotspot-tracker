@@ -12,7 +12,14 @@ final class DirtApplier {
 
     private final Values values;
     private final double rate;
+
+    /**
+     * Kinds to choose from, in declaration order. The order of {@code Options.dirt()} must not be used: an
+     * immutable set iterates in an order that changes from one JVM run to another, and then the same seed would
+     * break the rows in different ways.
+     */
     private final List<Dirt> kinds;
+
     private final int id;
     private final int latitude;
     private final int longitude;
@@ -24,7 +31,7 @@ final class DirtApplier {
     DirtApplier(Dataset dataset, Options options, Values values) {
         this.values = values;
         this.rate = options.dirtyRate();
-        this.kinds = List.copyOf(options.dirt());
+        this.kinds = options.dirt().stream().sorted().toList();
         Dataset.Columns columns = dataset.columns();
         this.id = dataset.column(columns.id());
         this.latitude = dataset.column(columns.latitude());
