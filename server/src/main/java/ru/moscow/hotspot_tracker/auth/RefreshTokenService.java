@@ -4,33 +4,42 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Rotation and revocation of refresh tokens (FR-AUTH-02).
+ * Ротация и отзыв refresh-токенов (FR-AUTH-02).
  */
 public interface RefreshTokenService {
 
     /**
-     * Creates a new token family and the first refresh token for the user.
+     * Создаёт новую цепочку и первый refresh-токен пользователя.
      */
     String issue(UUID userId);
 
     /**
-     * Validates the presented token, marks it as used and returns a new token
-     * in the same family. Reuse of a used token revokes the whole family.
+     * Проверяет предъявленный токен, помечает его использованным
+     * и возвращает новый токен той же цепочки.
+     *
+     * <p>Повторное использование уже потраченного токена отзывает
+     * всю цепочку и даёт ошибку {@code refresh_token_reused}.
      */
-    String rotate(String rawRefreshToken);
+    RotatedToken rotate(String rawRefreshToken);
 
     /**
-     * Revokes the whole family of the presented token.
+     * Отзывает всю цепочку предъявленного токена.
      */
     void revokeFamily(String rawRefreshToken);
 
     /**
-     * Revokes every family of the user.
+     * Отзывает все цепочки пользователя.
      */
     void revokeAllForUser(UUID userId);
 
     /**
-     * Deletes expired tokens.
+     * Удаляет истёкшие токены.
      */
     void deleteExpired(Instant now);
+
+    /**
+     * Результат ротации: новое значение refresh-токена и его владелец.
+     */
+    record RotatedToken(String rawToken, UUID userId, Instant expiresAt) {
+    }
 }
