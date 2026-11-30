@@ -19,6 +19,7 @@ import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -32,9 +33,9 @@ import java.util.UUID;
 public class NimbusJwtService implements JwtService {
 
     private static final String CLAIM_EMAIL = "email";
-    private static final String CLAIM_ROLE = "role";
-    private static final String CLAIM_TOKEN_VERSION = "token_version";
-    private static final String CLAIM_TOKEN_TYPE = "token_type";
+    private static final String CLAIM_ROLES = "roles";
+    private static final String CLAIM_VERSION = "ver";
+    private static final String CLAIM_TOKEN_TYPE = "typ";
     private static final String ACCESS_TOKEN_TYPE = "access";
 
     private final JwtKeyProvider keys;
@@ -61,8 +62,8 @@ public class NimbusJwtService implements JwtService {
                 .expirationTime(Date.from(now.plus(properties.getAccessTtl())))
                 .jwtID(UUID.randomUUID().toString())
                 .claim(CLAIM_EMAIL, user.email())
-                .claim(CLAIM_ROLE, user.role().name())
-                .claim(CLAIM_TOKEN_VERSION, user.tokenVersion())
+                .claim(CLAIM_ROLES, List.of(user.role().name()))
+                .claim(CLAIM_VERSION, user.tokenVersion())
                 .claim(CLAIM_TOKEN_TYPE, ACCESS_TOKEN_TYPE)
                 .build();
 
@@ -108,18 +109,18 @@ public class NimbusJwtService implements JwtService {
                 throw invalidToken();
             }
 
-            Long tokenVersion = claims.getLongClaim(CLAIM_TOKEN_VERSION);
+            Long tokenVersion = claims.getLongClaim(CLAIM_VERSION);
             String email = claims.getStringClaim(CLAIM_EMAIL);
-            String role = claims.getStringClaim(CLAIM_ROLE);
+            List<String> roles = claims.getStringListClaim(CLAIM_ROLES);
             String subject = claims.getSubject();
-            if (tokenVersion == null || email == null || role == null || subject == null) {
+            if (tokenVersion == null || email == null || roles == null || roles.isEmpty() || subject == null) {
                 throw invalidToken();
             }
 
             return new AuthenticatedUser(
                     UUID.fromString(subject),
                     email,
-                    Role.valueOf(role),
+                    Role.valueOf(roles.get(0)),
                     tokenVersion);
         } catch (ApiException ex) {
             throw ex;
