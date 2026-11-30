@@ -136,6 +136,7 @@ public class NimbusJwtService implements JwtService {
     @Override
     public boolean verifyTokenVersion(AuthenticatedUser user) {
         return users.findById(user.id())
+                .filter(AppUser::isEnabled)
                 .map(AppUser::getTokenVersion)
                 .map(current -> current == user.tokenVersion())
                 .orElse(false);
