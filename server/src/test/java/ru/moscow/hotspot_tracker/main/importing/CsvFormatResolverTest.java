@@ -455,6 +455,21 @@ class CsvFormatResolverTest {
             assertThat(resolver.resolve(path, autoWith(complete.length() + 3, SAMPLE)).delimiter()).isEqualTo(';');
         }
 
+        /**
+         * Only complete records are inspected, so a CSV error in the record cut by the probe limit must not exclude
+         * the candidate. The same record read in full does exclude it.
+         */
+        @Test
+        void csvErrorInTheRecordCutByTheProbeIsIgnored() throws IOException {
+            String complete = "a;b\nc;d\n";
+            String broken = "e;f\"g;h\n";
+            Path path = file(complete + broken);
+
+            assertThat(resolver.resolve(path, autoWith(complete.length() + 6, SAMPLE)).delimiter()).isEqualTo(';');
+            assertThat(failure(path, autoWith(complete.length() + broken.length(), SAMPLE)).reason())
+                    .isEqualTo(FailureReason.INSUFFICIENT_SAMPLE);
+        }
+
         @Test
         void tooSmallProbeGivesInsufficientSample() throws IOException {
             Path path = file("a;b\nc;d\n");
