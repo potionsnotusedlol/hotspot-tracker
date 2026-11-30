@@ -93,8 +93,7 @@ public final class CsvRecordReader {
      *                  end of file for an unclosed quote
      * @param reason rejection reason, never {@code null} for a reader-generated rejection
      */
-    public record RejectedRecord(long number, long sourceLine, long errorLine, RejectionReason reason) {
-    }
+    public record RejectedRecord(long number, long sourceLine, long errorLine, RejectionReason reason) {}
 
     /** Handles accepted records, including headers, synchronously. */
     @FunctionalInterface
@@ -213,14 +212,20 @@ public final class CsvRecordReader {
      * @throws IOException if file access, decoding, or a handler fails.
      *                     CSV syntax errors are reported to {@code rejectionHandler}.
      */
-    public long read(Path path, Charset charset, char delimiter,
-                     int maxFieldLength, int maxRecordLength,
-                     RecordHandler handler, RejectionHandler rejectionHandler) throws IOException {
+    public long read(
+            Path path,
+            Charset charset,
+            char delimiter,
+            int maxFieldLength,
+            int maxRecordLength,
+            RecordHandler handler,
+            RejectionHandler rejectionHandler)
+            throws IOException {
         validateArguments(path, charset, delimiter, maxFieldLength, maxRecordLength, handler, rejectionHandler);
         long accepted = 0;
         long number = 0;
-        try (InputStream stream = Files.newInputStream(path)) {
-            RejectedTextReader input = new RejectedTextReader(stream, path, charset);
+        try (InputStream stream = Files.newInputStream(path);
+                RejectedTextReader input = new RejectedTextReader(stream, path, charset)) {
             int c = input.nextUnit();
             if (c == '\uFEFF') c = input.nextUnit();
             while (c != -1) {
@@ -233,14 +238,18 @@ public final class CsvRecordReader {
                 List<String> fields = new ArrayList<>();
                 StringBuilder field = new StringBuilder();
                 StringBuilder raw = new StringBuilder();
-                // 0 — начало поля, 1 — обычное поле, 2 — внутри кавычек, 3 — после кавычки.
+                // 0 = start of field, 1 = unquoted field, 2 = inside quotes, 3 = after a closing quote.
                 int state = 0;
                 long recordLength = 0;
                 while (true) {
                     if (c == -1 || (c == '\n' && state != 2)) {
                         if (c == -1 && state == 2) {
-                            handleRejectedRecord(input, raw, true, new RejectedRecord(number, sourceLine,
-                                    input.line, RejectionReason.UNCLOSED_QUOTE), rejectionHandler);
+                            handleRejectedRecord(
+                                    input,
+                                    raw,
+                                    true,
+                                    new RejectedRecord(number, sourceLine, input.line, RejectionReason.UNCLOSED_QUOTE),
+                                    rejectionHandler);
                         } else {
                             finishField(fields, field);
                             handler.accept(new Record(number, sourceLine, fields));
@@ -248,17 +257,19 @@ public final class CsvRecordReader {
                         }
                         break;
                     }
-                    boolean append = state == 2 ? c != '"'
-                            : state == 3 ? c == '"' : c != delimiter && c != '"';
-                    boolean invalidQuote = (state == 1 && c == '"')
-                            || (state == 3 && c != '"' && c != delimiter);
-                    RejectionReason reason = checkLimits(recordLength, field.length(), append,
-                            invalidQuote, maxFieldLength, maxRecordLength);
+                    boolean append = state == 2 ? c != '"' : state == 3 ? c == '"' : c != delimiter && c != '"';
+                    boolean invalidQuote = (state == 1 && c == '"') || (state == 3 && c != '"' && c != delimiter);
+                    RejectionReason reason = checkLimits(
+                            recordLength, field.length(), append, invalidQuote, maxFieldLength, maxRecordLength);
                     // Retain only a bounded prefix, including the first character that triggers rejection.
                     raw.append(input.unitText);
                     if (reason != null) {
-                        handleRejectedRecord(input, raw, c == '\n',
-                                new RejectedRecord(number, sourceLine, input.unitLine, reason), rejectionHandler);
+                        handleRejectedRecord(
+                                input,
+                                raw,
+                                c == '\n',
+                                new RejectedRecord(number, sourceLine, input.unitLine, reason),
+                                rejectionHandler);
                         break;
                     }
                     recordLength++;
@@ -282,9 +293,14 @@ public final class CsvRecordReader {
     }
 
     /** Validates settings before opening the file or calling a handler. */
-    private static void validateArguments(Path path, Charset charset, char delimiter,
-                                          int fieldLimit, int recordLimit,
-                                          RecordHandler handler, RejectionHandler rejectionHandler) {
+    private static void validateArguments(
+            Path path,
+            Charset charset,
+            char delimiter,
+            int fieldLimit,
+            int recordLimit,
+            RecordHandler handler,
+            RejectionHandler rejectionHandler) {
         Objects.requireNonNull(path, "path");
         Objects.requireNonNull(charset, "charset");
         Objects.requireNonNull(handler, "handler");
@@ -298,8 +314,8 @@ public final class CsvRecordReader {
     }
 
     /** Checks the first offending character using the documented precedence. */
-    private static RejectionReason checkLimits(long recordLength, int fieldLength, boolean append,
-                                               boolean invalidQuote, int fieldLimit, int recordLimit) {
+    private static RejectionReason checkLimits(
+            long recordLength, int fieldLength, boolean append, boolean invalidQuote, int fieldLimit, int recordLimit) {
         if (recordLength >= recordLimit) return RejectionReason.RECORD_TOO_LONG;
         if (append && fieldLength >= fieldLimit) return RejectionReason.FIELD_TOO_LONG;
         return invalidQuote ? RejectionReason.INVALID_QUOTE : null;
@@ -312,9 +328,13 @@ public final class CsvRecordReader {
     }
 
     /** Exposes the rejected text and drains any remainder after the handler returns. */
-    private static void handleRejectedRecord(RejectedTextReader input, CharSequence prefix,
-                                              boolean boundaryReached, RejectedRecord rejection,
-                                              RejectionHandler handler) throws IOException {
+    private static void handleRejectedRecord(
+            RejectedTextReader input,
+            CharSequence prefix,
+            boolean boundaryReached,
+            RejectedRecord rejection,
+            RejectionHandler handler)
+            throws IOException {
         RejectedTextReader text = new RejectedTextReader(input, prefix, boundaryReached);
         try {
             handler.accept(rejection, text);
@@ -345,7 +365,6 @@ public final class CsvRecordReader {
         private boolean eof;
         private boolean decodedEnd;
         private boolean flushed;
-        private int pending = -1;
         private long line = 1;
         private long unitLine = 1;
         private String unitText = "";
@@ -362,7 +381,8 @@ public final class CsvRecordReader {
             this.source = null;
             this.stream = stream;
             this.path = path;
-            this.decoder = charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            this.decoder = charset.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT);
             this.bytes = ByteBuffer.allocate(8192);
             this.chars = CharBuffer.allocate(4096);
@@ -385,17 +405,19 @@ public final class CsvRecordReader {
         /** Returns a normalized character and retains original line endings for reporting. */
         private int nextUnit() throws IOException {
             unitLine = line;
-            int c = pending >= 0 ? pending : nextDecodedChar();
-            pending = -1;
+            int c = nextDecodedChar();
             if (c == -1) {
                 unitText = "";
                 return -1;
             }
             if (c == '\r') {
                 line++;
-                int next = nextDecodedChar();
-                unitText = next == '\n' ? "\r\n" : "\r";
-                if (next != '\n') pending = next;
+                // Return the CR even if looking for an LF discovers a decoding failure.
+                unitText = "\r";
+                if (hasDecodedChars() && chars.get(chars.position()) == '\n') {
+                    chars.get();
+                    unitText = "\r\n";
+                }
                 return '\n';
             }
             unitText = String.valueOf((char) c);
@@ -405,16 +427,21 @@ public final class CsvRecordReader {
 
         /** Returns valid characters before a deferred decoding error so its line is accurate. */
         private int nextDecodedChar() throws IOException {
-            while (!chars.hasRemaining()) {
-                if (decodingError != null) {
-                    try {
-                        decodingError.throwException();
-                    } catch (java.nio.charset.CharacterCodingException cause) {
-                        throw new IOException(path + ": invalid " + decoder.charset().name()
-                                + " at line " + line, cause);
-                    }
+            if (hasDecodedChars()) return chars.get();
+            if (decodingError != null) {
+                try {
+                    decodingError.throwException();
+                } catch (java.nio.charset.CharacterCodingException cause) {
+                    throw new IOException(
+                            path + ": invalid " + decoder.charset().name() + " at line " + line, cause);
                 }
-                if (flushed) return -1;
+            }
+            return -1;
+        }
+
+        /** Fills the character buffer and leaves any decoding error pending. */
+        private boolean hasDecodedChars() throws IOException {
+            while (!chars.hasRemaining() && decodingError == null && !flushed) {
                 if (needInput && !eof) {
                     bytes.compact();
                     int count = stream.read(bytes.array(), bytes.position(), bytes.remaining());
@@ -435,7 +462,7 @@ public final class CsvRecordReader {
                 if (result.isError()) decodingError = result;
                 chars.flip();
             }
-            return chars.get();
+            return chars.hasRemaining();
         }
 
         /** Reads source text through the end of the rejected region. */
@@ -448,15 +475,24 @@ public final class CsvRecordReader {
             while (count < length) {
                 int c = readRejectedChar();
                 if (c == -1) break;
-                buffer[offset + count++] = (char) c;
+                buffer[offset + count] = (char) c;
+                count++;
             }
             return count == 0 ? -1 : count;
         }
 
         /** Reads the prefix and streams the remainder of the rejected region. */
         private int readRejectedChar() throws IOException {
-            if (prefixPosition < prefix.length()) return prefix.charAt(prefixPosition++);
-            if (tailPosition < tail.length()) return tail.charAt(tailPosition++);
+            if (prefixPosition < prefix.length()) {
+                char c = prefix.charAt(prefixPosition);
+                prefixPosition++;
+                return c;
+            }
+            if (tailPosition < tail.length()) {
+                char c = tail.charAt(tailPosition);
+                tailPosition++;
+                return c;
+            }
             if (boundaryReached) return -1;
             int c = source.nextUnit();
             boundaryReached = c == -1 || c == '\n';
