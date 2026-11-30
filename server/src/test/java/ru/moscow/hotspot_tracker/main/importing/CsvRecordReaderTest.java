@@ -787,6 +787,24 @@ class CsvRecordReaderTest {
             assertThat(seen).extracting(CsvRecordReader.Record::fields).doesNotContain(List.of("e"));
         }
 
+        /**
+         * A lone CR ends a record, but the reader has to see the next character to tell CR from CRLF. When that
+         * character can't be decoded, the records before it are still valid text ("the decoder exposes valid
+         * characters before reporting the failure"), so they reach the handler before the failure.
+         */
+        @Test
+        void recordsEndedByLoneCrAreDeliveredBeforeTheDecodingFailure() throws IOException {
+            Path path = file(bytes("x\ra,b\r", 0xFF, "c\r"));
+            List<CsvRecordReader.Record> seen = new ArrayList<>();
+
+            IOException failure = catchThrowableOfType(IOException.class,
+                    () -> reader.read(path, StandardCharsets.UTF_8, ',', NO_LIMIT, NO_LIMIT, seen::add,
+                            (rejection, text) -> { }));
+
+            assertDiagnostics(failure, path, StandardCharsets.UTF_8, 3);
+            assertThat(seen).containsExactly(record(1, 1, "x"), record(2, 2, "a", "b"));
+        }
+
         @Test
         void bufferingDoesNotShiftTheReportedLine() throws IOException {
             int lines = 100_000;
