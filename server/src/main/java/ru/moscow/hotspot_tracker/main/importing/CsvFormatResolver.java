@@ -255,7 +255,7 @@ public final class CsvFormatResolver {
     private static ByteBuffer readSample(SeekableByteChannel channel, int limit) throws IOException {
         ByteBuffer bytes = ByteBuffer.allocate((int) Math.min(channel.size(), limit));
         while (bytes.hasRemaining() && channel.read(bytes) != -1) {
-            // Канал записывает только в оставшуюся часть ограниченного буфера.
+            // The channel writes only to the remaining space in the bounded buffer.
         }
         return bytes.flip();
     }
@@ -344,7 +344,7 @@ public final class CsvFormatResolver {
 
     /** Checks the syntax and field counts of the first complete nonblank records. */
     private static boolean evaluateDelimiter(String text, boolean complete, int limit, char delimiter) {
-        // 0 — начало поля, 1 — обычное поле, 2 — внутри кавычек, 3 — после кавычки.
+        // 0 = start of field, 1 = unquoted field, 2 = inside quotes, 3 = after a closing quote.
         int state = 0, fields = 1, expected = 0, records = 0;
         boolean started = false;
         boolean malformed = false;
