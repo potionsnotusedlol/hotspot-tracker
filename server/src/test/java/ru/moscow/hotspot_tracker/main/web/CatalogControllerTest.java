@@ -181,6 +181,26 @@ class CatalogControllerTest extends WebLayerTestSupport {
     }
 
     @Test
+    void statusFilterValueIsEscapedInThePage() throws Exception {
+        mvc.perform(get("/catalog").param("status", "\"><script>alert(2)</script>"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("<script>alert(2)</script>"))))
+                .andExpect(content().string(containsString("&lt;script&gt;alert(2)&lt;/script&gt;")));
+    }
+
+    @Test
+    void statusFilterIsKeptInThePushedAddressAndPageLinks() throws Exception {
+        stubCatalog(0, 20, 45);
+
+        MvcResult result = mvc.perform(get("/catalog/rows").param("status", "ACTIVE"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("nextUrl", containsString("status=ACTIVE")))
+                .andReturn();
+
+        assertThat(result.getResponse().getHeader("HX-Push-Url")).contains("status=ACTIVE");
+    }
+
+    @Test
     void accessPointNamesAreEscapedInTheTable() throws Exception {
         doAnswer(inv -> new PageImpl<>(
                         List.of(point(1, "<img src=x onerror=alert(1)>")), inv.<Pageable>getArgument(1), 1))

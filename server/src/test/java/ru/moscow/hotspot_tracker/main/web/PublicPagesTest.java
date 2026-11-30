@@ -2,6 +2,7 @@ package ru.moscow.hotspot_tracker.main.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -16,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
@@ -174,8 +176,43 @@ class PublicPagesTest extends WebLayerTestSupport {
         mvc.perform(get("/catalog").param("status", "ACTIVE"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("name=\"status\"")));
-        verify(accessPoints).search(
-                eq(new CatalogFilter(null, null, null, null, null, null, null, null, "ACTIVE")), any());
+        verify(accessPoints)
+                .search(eq(new CatalogFilter(null, null, null, null, null, null, null, null, "ACTIVE")), any());
+    }
+
+    @Test
+    void topDistrictNamesAreEscapedInTheTableAndTheChart() throws Exception {
+        when(stats.topDistrictsByLoad(10))
+                .thenReturn(List.of(new DistrictLoad("<b>Okrug</b>", "<img src=x onerror=alert(1)>", 1, 10.0)));
+
+        mvc.perform(get("/stats"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("<img src=x onerror=alert(1)>"))))
+                .andExpect(content().string(not(containsString("<b>Okrug</b>"))))
+                .andExpect(content().string(containsString("&lt;img src=x onerror=alert(1)&gt;")));
+    }
+
+    @Test
+    void statsWithoutTopDistrictsStillRender() throws Exception {
+        when(stats.topDistrictsByLoad(10)).thenReturn(List.of());
+
+        mvc.perform(get("/stats"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("topDistrictLabels", ""))
+                .andExpect(model().attribute("topDistrictValues", ""));
+    }
+
+    /** The chart reads the values as numbers, so they keep a dot whatever the default locale of the server is. */
+    @Test
+    void topDistrictValuesUseADotUnderARussianLocale() throws Exception {
+        when(stats.topDistrictsByLoad(10)).thenReturn(List.of(new DistrictLoad("A", "D1", 3, 1234.56)));
+        Locale previous = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("ru-RU"));
+        try {
+            mvc.perform(get("/stats")).andExpect(model().attribute("topDistrictValues", "1234.6"));
+        } finally {
+            Locale.setDefault(previous);
+        }
     }
 
     private CatalogFilter mapFilter() {

@@ -3,6 +3,8 @@ package ru.moscow.hotspot_tracker.main;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.emptyString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -95,7 +97,10 @@ class WebApplicationIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").exists());
         mvc.perform(get("/stats").param("okrug", PLACEHOLDER_OKRUG).param("transportType", "BUS"))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("top-districts-title")))
+                .andExpect(model().attribute("topDistrictValues", not(emptyString())));
+        mvc.perform(get("/catalog").param("status", "ACTIVE")).andExpect(status().isOk());
     }
 
     @Test
