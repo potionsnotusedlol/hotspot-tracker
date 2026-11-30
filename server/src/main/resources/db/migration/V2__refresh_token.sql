@@ -1,6 +1,10 @@
 -- FR-AUTH-02: refresh tokens with rotation and revocation.
 -- Only the SHA-256 hash of the token value is stored.
 
+-- Access tokens carry the user's token version. Bumping it revokes
+-- every access token issued before the change.
+ALTER TABLE app_user ADD COLUMN token_version bigint NOT NULL DEFAULT 0;
+
 CREATE TABLE refresh_token (
     id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id      uuid        NOT NULL REFERENCES app_user (id) ON DELETE CASCADE,
