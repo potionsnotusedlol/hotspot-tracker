@@ -16,12 +16,12 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 
 /**
- * RSA-ключи для подписи access-токенов (FR-AUTH-02).
+ * RSA keys for signing access tokens (FR-AUTH-02).
  *
- * <p>Если ключи не заданы в конфигурации, приложение генерирует временную
- * пару на время работы. Это удобно для разработки, но после перезапуска
- * ранее выданные токены станут недействительными, поэтому на стенде
- * ключи нужно передавать через конфигурацию.
+ * <p>If no keys are configured, the application generates a temporary
+ * pair at runtime. This is convenient for development, but after a restart
+ * previously issued tokens become invalid, so keys must be supplied through
+ * configuration in the staging environment.
  */
 @Component
 public class RsaJwtKeyProvider implements JwtKeyProvider {
@@ -61,7 +61,7 @@ public class RsaJwtKeyProvider implements JwtKeyProvider {
         return publicKey;
     }
 
-    /** Читает закрытый ключ из PEM с телом PKCS#8. */
+    /** Reads a private key from PEM with a PKCS#8 body. */
     private static PrivateKey readPrivateKey(String pem) {
         try {
             byte[] der = decodePem(pem);
@@ -71,7 +71,7 @@ public class RsaJwtKeyProvider implements JwtKeyProvider {
         }
     }
 
-    /** Читает открытый ключ из PEM с телом X.509 SubjectPublicKeyInfo. */
+    /** Reads a public key from PEM with an X.509 SubjectPublicKeyInfo body. */
     private static PublicKey readPublicKey(String pem) {
         try {
             byte[] der = decodePem(pem);
@@ -81,7 +81,7 @@ public class RsaJwtKeyProvider implements JwtKeyProvider {
         }
     }
 
-    /** Убирает PEM-заголовки и пробелы, оставляя только Base64-тело. */
+    /** Strips PEM headers and whitespace, leaving only the Base64 body. */
     private static byte[] decodePem(String pem) {
         String base64 = pem
                 .replaceAll("-----[^-]+-----", "")
@@ -89,7 +89,7 @@ public class RsaJwtKeyProvider implements JwtKeyProvider {
         return Base64.getDecoder().decode(base64);
     }
 
-    /** Создаёт временную пару RSA-2048. */
+    /** Generates a temporary RSA-2048 pair. */
     private static KeyPair generateKeyPair() {
         try {
             KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");

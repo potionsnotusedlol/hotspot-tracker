@@ -10,10 +10,10 @@ import java.util.Base64;
 import java.util.HexFormat;
 
 /**
- * Генерация непрозрачных refresh-токенов (FR-AUTH-02).
+ * Generation of opaque refresh tokens (FR-AUTH-02).
  *
- * <p>Клиент получает случайные 256 бит в base64url. В базе хранится только
- * SHA-256 от значения, поэтому утечка таблицы не даёт готовых токенов.
+ * <p>The client receives random 256 bits in base64url. Only the SHA-256 of
+ * the value is stored in the database, so a table leak does not yield usable tokens.
  */
 @Component
 public class SecureTokenGenerator implements TokenGenerator {

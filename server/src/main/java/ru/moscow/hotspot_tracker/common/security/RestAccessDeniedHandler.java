@@ -10,7 +10,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Ответ 403, когда роль пользователя не подходит для endpoint (FR-AUTH-04).
+ * 403 response when the user's role does not fit the endpoint (FR-AUTH-04).
  */
 @Component
 public class RestAccessDeniedHandler implements AccessDeniedHandler {

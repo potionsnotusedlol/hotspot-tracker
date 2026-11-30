@@ -6,11 +6,11 @@ import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 
 /**
- * Точка входа приложения.
+ * Application entry point.
  *
- * <p>Класс лежит в подпакете {@code main}, поэтому стандартное сканирование
- * ограничилось бы только им. Явно расширяем его на весь корневой пакет:
- * иначе бины auth, user и common не попадут в контекст.
+ * <p>The class lives in the {@code main} subpackage, so the default scan
+ * would be limited to it. We explicitly widen it to the whole root package:
+ * otherwise the auth, user and common beans would not enter the context.
  */
 @SpringBootApplication(scanBasePackages = "ru.moscow.hotspot_tracker")
 @EntityScan(basePackages = "ru.moscow.hotspot_tracker")

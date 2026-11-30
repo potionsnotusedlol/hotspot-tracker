@@ -9,11 +9,11 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Реализация ротации refresh-токенов (FR-AUTH-02).
+ * Refresh token rotation implementation (FR-AUTH-02).
  *
- * <p>Каждый refresh создаёт новый токен в той же цепочке, а старый
- * помечается использованным. Если старый токен предъявят повторно,
- * это признак кражи: вся цепочка отзывается.
+ * <p>Each refresh creates a new token in the same chain, while the old one
+ * is marked as used. If the old token is presented again, that signals theft:
+ * the whole chain is revoked.
  */
 @Service
 public class RefreshTokenServiceImpl implements RefreshTokenService {
@@ -31,7 +31,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
     }
 
     /**
-     * Выпускает первый токен новой цепочки.
+     * Issues the first token of a new chain.
      */
     @Override
     @Transactional
@@ -51,11 +51,11 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
     }
 
     /**
-     * Ротирует токен. При повторном использовании отзывает цепочку
-     * и всё равно выбрасывает ошибку.
+     * Rotates the token. On reuse, revokes the chain
+     * and still throws the error.
      *
-     * <p>{@code noRollbackFor} нужен, чтобы отзыв цепочки сохранился,
-     * несмотря на исключение о повторном использовании.
+     * <p>{@code noRollbackFor} is needed so that the chain revocation is persisted
+     * despite the reuse exception.
      */
     @Override
     @Transactional(noRollbackFor = ApiException.class)
@@ -94,7 +94,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
     }
 
     /**
-     * Отзывает цепочку. Неизвестный или уже отозванный токен не считается ошибкой.
+     * Revokes the chain. An unknown or already revoked token is not an error.
      */
     @Override
     @Transactional
@@ -118,7 +118,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
         tokens.deleteExpired(now);
     }
 
-    /** Пустой токен обрабатывается так же, как неизвестный. */
+    /** An empty token is handled the same way as an unknown one. */
     private static String requireToken(String rawRefreshToken) {
         if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
             throw invalidRefresh();
@@ -126,7 +126,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
         return rawRefreshToken;
     }
 
-    /** Единый ответ на неизвестный, истёкший или отозванный токен. */
+    /** Single response for an unknown, expired or revoked token. */
     private static ApiException invalidRefresh() {
         return new ApiException(401, ErrorCode.INVALID_REFRESH_TOKEN, "Refresh token is invalid.");
     }

@@ -1,18 +1,18 @@
 package ru.moscow.hotspot_tracker.auth;
 
 /**
- * Контракт хэширования паролей (FR-AUTH-01).
- * Алгоритм — Argon2id, параметры задаются конфигурацией.
+ * Password hashing contract (FR-AUTH-01).
+ * The algorithm is Argon2id; parameters are set by configuration.
  */
 public interface PasswordHasher {
 
     /**
-     * Возвращает хэш пароля для сохранения в app_user.password_hash.
+     * Returns the password hash for storage in app_user.password_hash.
      */
     String hash(String rawPassword);
 
     /**
-     * Проверяет пароль против сохранённого хэша.
+     * Checks a password against the stored hash.
      */
     boolean matches(String rawPassword, String passwordHash);
 }

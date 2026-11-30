@@ -16,10 +16,10 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Преобразование исключений в problem+json (FR-AUTH-01).
+ * Exception mapping to problem+json (FR-AUTH-01).
  *
- * <p>Клиенту отдаётся только безопасное описание ошибки.
- * Подробности неожиданных сбоев остаются в логах.
+ * <p>Only a safe error description is returned to the client.
+ * Details of unexpected failures stay in the logs.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
@@ -44,9 +44,9 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
     }
 
     /**
-     * Методная безопасность бросает AccessDeniedException до выхода
-     * из DispatcherServlet, поэтому её нужно обработать здесь, а не
-     * отдавать общим обработчиком как 500.
+     * Method security throws AccessDeniedException before it leaves
+     * the DispatcherServlet, so it must be handled here instead of
+     * being returned by the generic handler as 500.
      */
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ProblemDetails> handleAccessDenied(AccessDeniedException ex,
@@ -56,7 +56,7 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
         return ResponseEntity.status(403).contentType(PROBLEM_JSON).body(body);
     }
 
-    /** Аналогично для запроса без аутентификации. */
+    /** The same applies to an unauthenticated request. */
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<ProblemDetails> handleAuthentication(AuthenticationException ex,
                                                                HttpServletRequest request) {
@@ -74,7 +74,7 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
         return ResponseEntity.internalServerError().contentType(PROBLEM_JSON).body(body);
     }
 
-    /** Собирает тело RFC 9457 с относительными type и instance. */
+    /** Builds an RFC 9457 body with relative type and instance. */
     private static ProblemDetails problem(int status, ErrorCode code, String detail,
                                           Map<String, String> errors, HttpServletRequest request) {
         String slug = code.name().toLowerCase(Locale.ROOT).replace('_', '-');
@@ -89,7 +89,7 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
         );
     }
 
-    /** Человекочитаемый заголовок для известных кодов ошибок. */
+    /** Human-readable title for known error codes. */
     private static String title(ErrorCode code) {
         return switch (code) {
             case VALIDATION_FAILED -> "Validation failed";

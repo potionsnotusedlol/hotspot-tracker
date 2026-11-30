@@ -12,28 +12,28 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Доступ к таблице refresh_token (FR-AUTH-02).
+ * Access to the refresh_token table (FR-AUTH-02).
  *
- * <p>Метод {@link #findByTokenHashForUpdate(String)} блокирует строку
- * на время транзакции: два одновременных refresh с одним токеном
- * не смогут оба пройти ротацию.
+ * <p>The {@link #findByTokenHashForUpdate(String)} method locks the row
+ * for the duration of the transaction: two concurrent refreshes with the
+ * same token cannot both complete rotation.
  */
 public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID> {
 
     /**
-     * Читает токен по хэшу и блокирует строку до конца транзакции.
+     * Reads a token by hash and locks the row until the transaction ends.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from RefreshToken t where t.tokenHash = :tokenHash")
     Optional<RefreshToken> findByTokenHashForUpdate(@Param("tokenHash") String tokenHash);
 
     /**
-     * Читает токен по хэшу без блокировки.
+     * Reads a token by hash without locking.
      */
     Optional<RefreshToken> findByTokenHash(String tokenHash);
 
     /**
-     * Отзывает все ещё не отозванные токены цепочки.
+     * Revokes all not-yet-revoked tokens in the chain.
      */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update RefreshToken t set t.revokedAt = :revokedAt "
@@ -41,7 +41,7 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
     int revokeFamily(@Param("familyId") UUID familyId, @Param("revokedAt") Instant revokedAt);
 
     /**
-     * Отзывает все токены пользователя.
+     * Revokes all tokens of a user.
      */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update RefreshToken t set t.revokedAt = :revokedAt "
@@ -49,7 +49,7 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
     int revokeAllByUser(@Param("userId") UUID userId, @Param("revokedAt") Instant revokedAt);
 
     /**
-     * Удаляет истёкшие токены.
+     * Deletes expired tokens.
      */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("delete from RefreshToken t where t.expiresAt < :now")

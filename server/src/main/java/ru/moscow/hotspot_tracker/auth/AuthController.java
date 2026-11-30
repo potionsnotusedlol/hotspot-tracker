@@ -15,20 +15,20 @@ import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
 import ru.moscow.hotspot_tracker.auth.dto.TokenResponse;
 
 /**
- * HTTP-контракт регистрации и входа (FR-AUTH-01).
- * Ручки refresh и logout добавлены в FR-AUTH-02.
+ * HTTP contract for registration and login (FR-AUTH-01).
+ * Refresh and logout endpoints were added in FR-AUTH-02.
  */
 @RequestMapping("/api/v1/auth")
 public interface AuthController {
 
     /**
-     * Регистрирует пользователя и возвращает 201 с профилем.
+     * Registers a user and returns 201 with the profile.
      */
     @PostMapping("/register")
     ResponseEntity<AuthResponse> register(@RequestBody RegisterRequest body);
 
     /**
-     * Проверяет учётные данные и возвращает 200 с профилем и парой токенов.
+     * Validates the credentials and returns 200 with the profile and a token pair.
      */
     @PostMapping("/login")
     ResponseEntity<LoginResponse> login(@RequestBody LoginRequest body);
@@ -48,7 +48,7 @@ public interface AuthController {
     ResponseEntity<Void> logout(@RequestBody LogoutRequest body);
 
     /**
-     * Возвращает профиль текущего пользователя (FR-AUTH-04).
+     * Returns the profile of the current user (FR-AUTH-04).
      */
     @GetMapping("/me")
     ResponseEntity<AuthResponse> me(@AuthenticationPrincipal AuthenticatedUser user);

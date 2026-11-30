@@ -5,14 +5,14 @@ import ru.moscow.hotspot_tracker.user.Role;
 import java.util.UUID;
 
 /**
- * Ответ на успешный вход (FR-AUTH-01, FR-AUTH-02).
+ * Response to a successful login (FR-AUTH-01, FR-AUTH-02).
  *
- * <p>Клиент получает профиль и сразу готовую пару токенов, поэтому
- * ему не нужен отдельный запрос за сессией. Поля профиля совпадают
- * с {@link AuthResponse}, поэтому существующий клиент читает
- * {@code id}, {@code email} и {@code role} без изменений.
+ * <p>The client receives the profile and a ready token pair at once, so
+ * it does not need a separate request for the session. The profile fields match
+ * {@link AuthResponse}, so an existing client reads
+ * {@code id}, {@code email} and {@code role} without changes.
  *
- * <p>Время жизни указано в секундах.
+ * <p>Lifetimes are given in seconds.
  */
 public record LoginResponse(
         UUID id,

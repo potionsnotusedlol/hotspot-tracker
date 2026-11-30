@@ -23,10 +23,10 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Администрирование пользователей и ролей (FR-AUTH-04).
+ * User and role administration (FR-AUTH-04).
  *
- * <p>Доступ закрыт дважды: правилом URL {@code /api/v1/admin/**}
- * и {@code @PreAuthorize("hasRole('ADMIN')")} на каждом методе.
+ * <p>Access is restricted twice: by the URL rule {@code /api/v1/admin/**}
+ * and by {@code @PreAuthorize("hasRole('ADMIN')")} on every method.
  */
 @RestController
 @RequestMapping("/api/v1/admin/users")
@@ -39,7 +39,7 @@ public class AdminUserController {
     }
 
     /**
-     * Возвращает всех пользователей без хэшей паролей.
+     * Returns all users without password hashes.
      */
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
@@ -50,9 +50,9 @@ public class AdminUserController {
     }
 
     /**
-     * Меняет роль пользователя. Увеличение token_version сразу
-     * отзывает его старые access-токены, чтобы новая роль применялась
-     * без ожидания истечения токена.
+     * Changes the user's role. Incrementing token_version immediately
+     * revokes the user's old access tokens, so the new role takes effect
+     * without waiting for the token to expire.
      */
     @PatchMapping("/{id}/role")
     @PreAuthorize("hasRole('ADMIN')")
@@ -68,7 +68,7 @@ public class AdminUserController {
         return ResponseEntity.ok(toResponse(users.save(user)));
     }
 
-    /** Принимает роль без учёта регистра и отвергает неизвестные значения. */
+    /** Accepts a role regardless of case and rejects unknown values. */
     private static Role parseRole(String rawRole) {
         String value = rawRole == null ? "" : rawRole.trim().toUpperCase(Locale.ROOT);
         try {
@@ -80,7 +80,7 @@ public class AdminUserController {
         }
     }
 
-    /** Профиль без пароля и служебных полей. */
+    /** Profile without the password hash and internal fields. */
     private static AuthResponse toResponse(AppUser user) {
         return new AuthResponse(user.getId(), user.getEmail(), user.getRole());
     }

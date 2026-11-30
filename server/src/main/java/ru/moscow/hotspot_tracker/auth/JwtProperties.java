@@ -6,11 +6,11 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 
 /**
- * Настройки JWT (FR-AUTH-02).
+ * JWT settings (FR-AUTH-02).
  *
- * <p>Значения по умолчанию подходят для локального запуска.
- * В окружении стенда ключи передаются через переменные
- * {@code JWT_PRIVATE_KEY} и {@code JWT_PUBLIC_KEY} в формате PEM.
+ * <p>The defaults are suitable for local runs.
+ * In the staging environment, keys are supplied through the
+ * {@code JWT_PRIVATE_KEY} and {@code JWT_PUBLIC_KEY} variables in PEM format.
  */
 @Component
 @ConfigurationProperties(prefix = "app.jwt")

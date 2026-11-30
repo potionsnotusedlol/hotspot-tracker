@@ -11,16 +11,16 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * Конфигурация безопасности REST API (FR-AUTH-01, FR-AUTH-04).
+ * REST API security configuration (FR-AUTH-01, FR-AUTH-04).
  *
- * <p>Сессии и CSRF не используются: клиент присылает access-токен
- * в заголовке Authorization. {@link JwtAuthenticationFilter} превращает
- * токен в {@code ROLE_<роль>}, после чего работают и URL-правила,
- * и {@code @PreAuthorize}.
+ * <p>Sessions and CSRF are not used: the client sends the access token
+ * in the Authorization header. {@link JwtAuthenticationFilter} turns the
+ * token into {@code ROLE_<role>}, after which both URL rules
+ * and {@code @PreAuthorize} work.
  *
- * <p>Иерархия ролей задана явно: ADMIN входит в ANALYST и USER,
- * ANALYST — в USER, USER — в GUEST. Поэтому для «USER и выше»
- * используется {@code hasAnyRole("USER", "ANALYST", "ADMIN")}.
+ * <p>The role hierarchy is defined explicitly: ADMIN includes ANALYST and USER,
+ * ANALYST includes USER, USER includes GUEST. Therefore "USER and above"
+ * uses {@code hasAnyRole("USER", "ANALYST", "ADMIN")}.
  */
 @Configuration
 @EnableWebSecurity

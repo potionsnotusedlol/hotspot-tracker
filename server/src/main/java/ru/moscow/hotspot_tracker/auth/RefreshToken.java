@@ -12,11 +12,11 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Refresh-токен (FR-AUTH-02).
+ * Refresh token (FR-AUTH-02).
  *
- * <p>В таблице refresh_token лежит только SHA-256 от значения токена.
- * Все токены одной цепочки ротации имеют общий family_id: при повторном
- * использовании старого токена отзывается вся цепочка.
+ * <p>The refresh_token table stores only the SHA-256 of the token value.
+ * All tokens in one rotation chain share the same family_id: when an old
+ * token is reused, the whole chain is revoked.
  */
 @Entity
 @Table(name = "refresh_token")
@@ -53,7 +53,7 @@ public class RefreshToken {
     public RefreshToken() {
     }
 
-    /** Заполняет дату выпуска, если сервис её не задал. */
+    /** Sets the issue date if the service did not provide one. */
     @PrePersist
     void onCreate() {
         if (issuedAt == null) {

@@ -23,11 +23,11 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Выпуск и проверка access-токенов в формате JWT (FR-AUTH-02).
+ * Issuing and validation of access tokens in JWT format (FR-AUTH-02).
  *
- * <p>Токен подписывается RS256 и живёт 15 минут. В нём есть идентификатор
- * пользователя, email, роль и версия токена. Версия позволяет отозвать
- * все ранее выданные access-токены, увеличив значение в app_user.
+ * <p>The token is signed with RS256 and lives for 15 minutes. It carries the
+ * user identifier, email, role and token version. The version allows revoking
+ * all previously issued access tokens by incrementing the value in app_user.
  */
 @Service
 public class NimbusJwtService implements JwtService {
@@ -49,7 +49,7 @@ public class NimbusJwtService implements JwtService {
     }
 
     /**
-     * Подписывает access-токен закрытым ключом.
+     * Signs an access token with the private key.
      */
     @Override
     public String issueAccessToken(AuthenticatedUser user) {
@@ -79,7 +79,7 @@ public class NimbusJwtService implements JwtService {
     }
 
     /**
-     * Проверяет подпись, издателя, аудиторию, срок и тип токена.
+     * Validates the signature, issuer, audience, expiry and token type.
      */
     @Override
     public AuthenticatedUser decode(String accessToken) {
@@ -130,8 +130,8 @@ public class NimbusJwtService implements JwtService {
     }
 
     /**
-     * Сверяет версию токена с текущей версией пользователя.
-     * Несовпадение означает, что все старые access-токены отозваны.
+     * Compares the token version with the user's current version.
+     * A mismatch means all older access tokens have been revoked.
      */
     @Override
     public boolean verifyTokenVersion(AuthenticatedUser user) {
@@ -142,7 +142,7 @@ public class NimbusJwtService implements JwtService {
                 .orElse(false);
     }
 
-    /** Единый ответ на поддельный или повреждённый токен. */
+    /** Single response for a forged or corrupted token. */
     private static ApiException invalidToken() {
         return new ApiException(401, ErrorCode.INVALID_TOKEN, "Access token is invalid.");
     }

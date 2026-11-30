@@ -19,15 +19,15 @@ import java.io.IOException;
 import java.util.List;
 
 /**
- * Восстанавливает пользователя из Bearer access-токена (FR-AUTH-04).
+ * Restores the user from the Bearer access token (FR-AUTH-04).
  *
- * <p>В SecurityContext попадает {@link AuthenticatedUser} и authority
- * {@code ROLE_<роль>}. Так работают и URL-правила, и {@code @PreAuthorize}.
+ * <p>The SecurityContext receives an {@link AuthenticatedUser} and the authority
+ * {@code ROLE_<role>}. This drives both URL rules and {@code @PreAuthorize}.
  *
- * <p>Недействительный токен не обрывает запрос: контекст просто остаётся
- * пустым. Защищённые endpoint ответят 401 через entry point, а публичные
- * (login, refresh, logout) останутся доступны даже с просроченным
- * access-токеном — иначе клиент не смог бы обновить сессию.
+ * <p>An invalid token does not abort the request: the context simply stays
+ * empty. Protected endpoints respond with 401 through the entry point, while public
+ * ones (login, refresh, logout) remain reachable even with an expired
+ * access token — otherwise the client could not refresh the session.
  */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -51,7 +51,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    /** Проверяет токен и наполняет контекст, если он действителен. */
+    /** Validates the token and populates the context if it is valid. */
     private void authenticate(HttpServletRequest request, String accessToken) {
         try {
             AuthenticatedUser user = jwtService.decode(accessToken);

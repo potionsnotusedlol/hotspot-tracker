@@ -1,8 +1,8 @@
 package ru.moscow.hotspot_tracker.auth.dto;
 
 /**
- * Тело запроса регистрации (FR-AUTH-01).
- * email — корректный адрес до 254 символов, password — от 12 до 128 символов.
+ * Registration request body (FR-AUTH-01).
+ * email is a valid address of up to 254 characters, password is 12 to 128 characters.
  */
 public record RegisterRequest(String email, String password) {
 }

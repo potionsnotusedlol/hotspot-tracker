@@ -9,22 +9,22 @@ import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
 import ru.moscow.hotspot_tracker.auth.dto.TokenResponse;
 
 /**
- * Контракт регистрации и входа (FR-AUTH-01).
- * Ротация и отзыв refresh-токенов добавлены в FR-AUTH-02.
+ * Contract for registration and login (FR-AUTH-01).
+ * Refresh token rotation and revocation were added in FR-AUTH-02.
  */
 public interface AuthService {
 
     /**
-     * Проверяет, что email свободен, хэширует пароль Argon2id,
-     * сохраняет пользователя с ролью USER и возвращает профиль.
-     * Ошибки: 409 email_taken, 400 validation_failed.
+     * Ensures the email is free, hashes the password with Argon2id,
+     * saves the user with the USER role and returns the profile.
+     * Errors: 409 email_taken, 400 validation_failed.
      */
     AuthResponse register(RegisterRequest request);
 
     /**
-     * Проверяет email и пароль, возвращает профиль и пару токенов:
-     * короткоживущий access и refresh для ротации.
-     * Ошибки: 401 invalid_credentials, 403 user_disabled.
+     * Validates the email and password and returns the profile and a token pair:
+     * a short-lived access token and a refresh token for rotation.
+     * Errors: 401 invalid_credentials, 403 user_disabled.
      */
     LoginResponse login(LoginRequest request);
 

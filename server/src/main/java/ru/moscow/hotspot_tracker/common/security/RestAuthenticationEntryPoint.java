@@ -10,7 +10,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Ответ 401 для запросов без действующего access-токена (FR-AUTH-04).
+ * 401 response for requests without a valid access token (FR-AUTH-04).
  */
 @Component
 public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {

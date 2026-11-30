@@ -20,10 +20,10 @@ import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 
 /**
- * HTTP-реализация регистрации и входа (FR-AUTH-01).
+ * HTTP implementation of registration and login (FR-AUTH-01).
  *
- * <p>Контракт описан в интерфейсе {@link AuthController};
- * здесь добавлены только аннотации Spring MVC и вызовы сервиса.
+ * <p>The contract is defined in the {@link AuthController} interface;
+ * only Spring MVC annotations and service calls are added here.
  */
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -36,7 +36,7 @@ public class AuthControllerImpl implements AuthController {
     }
 
     /**
-     * Регистрирует пользователя и возвращает 201 с профилем.
+     * Registers a user and returns 201 with the profile.
      */
     @Override
     @PostMapping("/register")
@@ -45,7 +45,7 @@ public class AuthControllerImpl implements AuthController {
     }
 
     /**
-     * Проверяет учётные данные и возвращает 200 с профилем и токенами.
+     * Validates the credentials and returns 200 with the profile and tokens.
      */
     @Override
     @PostMapping("/login")
@@ -54,7 +54,7 @@ public class AuthControllerImpl implements AuthController {
     }
 
     /**
-     * Ротирует refresh-токен и возвращает новую пару токенов.
+     * Rotates the refresh token and returns a new token pair.
      */
     @Override
     @PostMapping("/refresh")
@@ -63,7 +63,7 @@ public class AuthControllerImpl implements AuthController {
     }
 
     /**
-     * Отзывает цепочку refresh-токена и возвращает 204.
+     * Revokes the refresh token chain and returns 204.
      */
     @Override
     @PostMapping("/logout")
@@ -73,7 +73,7 @@ public class AuthControllerImpl implements AuthController {
     }
 
     /**
-     * Возвращает профиль текущего пользователя из access-токена.
+     * Returns the profile of the current user from the access token.
      */
     @Override
     @GetMapping("/me")

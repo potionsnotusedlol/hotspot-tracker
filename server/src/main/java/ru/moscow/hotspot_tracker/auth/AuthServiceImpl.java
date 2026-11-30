@@ -21,10 +21,10 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * Регистрация и вход по email и паролю (FR-AUTH-01).
+ * Registration and login by email and password (FR-AUTH-01).
  *
- * <p>Сервис сам проверяет входные данные, чтобы не зависеть от Bean Validation:
- * ошибки возвращаются как problem+json с кодом {@code validation_failed}.
+ * <p>The service validates input itself to avoid depending on Bean Validation:
+ * errors are returned as problem+json with the {@code validation_failed} code.
  */
 @Service
 public class AuthServiceImpl implements AuthService {
@@ -34,8 +34,8 @@ public class AuthServiceImpl implements AuthService {
     private static final int PASSWORD_MAX_LENGTH = 128;
 
     /**
-     * Достаточно строгая проверка адреса: локальная часть до 64 символов,
-     * домен из меток до 63 символов, обязательная точка и TLD.
+     * Fairly strict address check: a local part of up to 64 characters,
+     * a domain of labels up to 63 characters, a mandatory dot and a TLD.
      */
     private static final Pattern EMAIL_PATTERN = Pattern.compile(
             "^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@"
@@ -61,10 +61,10 @@ public class AuthServiceImpl implements AuthService {
     }
 
     /**
-     * Создаёт пользователя с ролью USER.
+     * Creates a user with the USER role.
      *
-     * <p>Сначала проверяет занятость email, затем полагается на уникальный индекс
-     * как на финальную защиту от одновременных регистраций.
+     * <p>First checks whether the email is taken, then relies on the unique index
+     * as the final protection against concurrent registrations.
      */
     @Override
     @Transactional
@@ -87,16 +87,16 @@ public class AuthServiceImpl implements AuthService {
         try {
             return toResponse(users.saveAndFlush(user));
         } catch (DataIntegrityViolationException ex) {
-            // Гонка двух регистраций: уникальный индекс app_user_email_normalized_uq.
+            // Race between two registrations: the app_user_email_normalized_uq unique index.
             throw emailTaken();
         }
     }
 
     /**
-     * Проверяет пароль и возвращает профиль вместе с парой токенов.
+     * Validates the password and returns the profile together with a token pair.
      *
-     * <p>Неизвестный email и неверный пароль дают одинаковый ответ,
-     * чтобы нельзя было перебором узнать, зарегистрирован ли адрес.
+     * <p>An unknown email and a wrong password produce the same response
+     * so that brute force cannot reveal whether an address is registered.
      */
     @Override
     @Transactional
@@ -128,10 +128,10 @@ public class AuthServiceImpl implements AuthService {
     }
 
     /**
-     * Ротирует refresh-токен и выпускает новую пару токенов.
+     * Rotates the refresh token and issues a new token pair.
      *
-     * <p>Старый refresh-токен становится недействительным. Если его
-     * предъявят повторно, сервис refresh-токенов отзовёт всю цепочку.
+     * <p>The old refresh token becomes invalid. If it is
+     * presented again, the refresh token service revokes the whole chain.
      */
     @Override
     public TokenResponse refresh(RefreshRequest request) {
@@ -157,15 +157,15 @@ public class AuthServiceImpl implements AuthService {
     }
 
     /**
-     * Отзывает цепочку refresh-токена. Повторный вызов и неизвестный
-     * токен не являются ошибкой, поэтому logout идемпотентен.
+     * Revokes the refresh token chain. A repeated call and an unknown
+     * token are not errors, so logout is idempotent.
      */
     @Override
     public void logout(LogoutRequest request) {
         refreshTokens.revokeFamily(request == null ? null : request.refreshToken());
     }
 
-    /** Обрезает пробелы по краям и проверяет длину и формат адреса. */
+    /** Trims surrounding whitespace and checks the length and format of the address. */
     private static String validatedEmail(String rawEmail) {
         String email = rawEmail == null ? "" : rawEmail.trim();
         if (email.isEmpty() || email.length() > EMAIL_MAX_LENGTH || !EMAIL_PATTERN.matcher(email).matches()) {
@@ -176,7 +176,7 @@ public class AuthServiceImpl implements AuthService {
         return email;
     }
 
-    /** Проверяет длину пароля: от 12 до 128 символов включительно. */
+    /** Checks the password length: from 12 to 128 characters inclusive. */
     private static String validatedPassword(String password) {
         if (password == null || password.length() < PASSWORD_MIN_LENGTH || password.length() > PASSWORD_MAX_LENGTH) {
             throw new ApiException(400, ErrorCode.VALIDATION_FAILED,
@@ -186,17 +186,17 @@ public class AuthServiceImpl implements AuthService {
         return password;
     }
 
-    /** Ошибка занятого email без раскрытия самого адреса. */
+    /** Error for a taken email that does not reveal the address itself. */
     private static ApiException emailTaken() {
         return new ApiException(409, ErrorCode.EMAIL_TAKEN, "Email is already registered.");
     }
 
-    /** Преобразует сущность в публичный профиль без хэша пароля. */
+    /** Converts the entity into a public profile without the password hash. */
     private static AuthResponse toResponse(AppUser user) {
         return new AuthResponse(user.getId(), user.getEmail(), user.getRole());
     }
 
-    /** Principal для выпуска access-токена: роль и версия токена из БД. */
+    /** Principal for issuing an access token: role and token version from the database. */
     private static AuthenticatedUser principalOf(AppUser user) {
         return new AuthenticatedUser(
                 user.getId(), user.getEmail(), user.getRole(), user.getTokenVersion());
