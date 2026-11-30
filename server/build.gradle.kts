@@ -2,6 +2,7 @@ plugins {
 	java
 	id("org.springframework.boot") version "4.1.2"
 	id("io.spring.dependency-management") version "1.1.7"
+	jacoco
 }
 
 group = "ru.moscow.hotspot-tracker"
@@ -74,4 +75,13 @@ dependencyManagement {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+	finalizedBy(tasks.jacocoTestReport)
+}
+
+// XML report for SonarQube coverage of new code
+tasks.jacocoTestReport {
+	reports {
+		xml.required = true
+		html.required = false
+	}
 }
