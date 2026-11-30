@@ -14,10 +14,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import ru.moscow.hotspot_tracker.auth.AuthenticatedUser;
 import ru.moscow.hotspot_tracker.auth.JwtService;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
-import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
@@ -25,14 +23,16 @@ import java.util.List;
  *
  * <p>В SecurityContext попадает {@link AuthenticatedUser} и authority
  * {@code ROLE_<роль>}. Так работают и URL-правила, и {@code @PreAuthorize}.
- * Токен с неверной подписью, сроком или версией сразу даёт 401, даже если
- * endpoint публичный: клиент должен обновить токен.
+ *
+ * <p>Недействительный токен не обрывает запрос: контекст просто остаётся
+ * пустым. Защищённые endpoint ответят 401 через entry point, а публичные
+ * (login, refresh, logout) останутся доступны даже с просроченным
+ * access-токеном — иначе клиент не смог бы обновить сессию.
  */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String BEARER_PREFIX = "Bearer ";
-    private static final String PROBLEM_JSON = "application/problem+json";
 
     private final JwtService jwtService;
 
@@ -45,16 +45,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
-        if (header == null || !header.startsWith(BEARER_PREFIX)) {
-            filterChain.doFilter(request, response);
-            return;
+        if (header != null && header.startsWith(BEARER_PREFIX)) {
+            authenticate(request, header.substring(BEARER_PREFIX.length()));
         }
+        filterChain.doFilter(request, response);
+    }
 
-        String accessToken = header.substring(BEARER_PREFIX.length());
+    /** Проверяет токен и наполняет контекст, если он действителен. */
+    private void authenticate(HttpServletRequest request, String accessToken) {
         try {
             AuthenticatedUser user = jwtService.decode(accessToken);
             if (!jwtService.verifyTokenVersion(user)) {
-                throw new ApiException(401, ErrorCode.INVALID_TOKEN, "Access token is invalid.");
+                SecurityContextHolder.clearContext();
+                return;
             }
             if (SecurityContextHolder.getContext().getAuthentication() == null) {
                 var authentication = new UsernamePasswordAuthenticationToken(
@@ -64,20 +67,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             }
-            filterChain.doFilter(request, response);
         } catch (ApiException ex) {
             SecurityContextHolder.clearContext();
-            writeUnauthorized(response, ex.getCode());
         }
-    }
-
-    /** Отдаёт problem+json, чтобы ошибка авторизации совпадала с остальным API. */
-    private static void writeUnauthorized(HttpServletResponse response, ErrorCode code) throws IOException {
-        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-        response.setContentType(PROBLEM_JSON);
-        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.getWriter().write("""
-                {"type":"/problems/token-invalid","title":"Access token is invalid",\
-                "status":401,"code":"%s"}""".formatted(code.name()));
     }
 }
