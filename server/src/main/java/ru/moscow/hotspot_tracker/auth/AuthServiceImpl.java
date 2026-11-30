@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.moscow.hotspot_tracker.auth.dto.AuthResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LoginRequest;
+import ru.moscow.hotspot_tracker.auth.dto.LoginResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LogoutRequest;
 import ru.moscow.hotspot_tracker.auth.dto.RefreshRequest;
 import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
@@ -92,14 +93,14 @@ public class AuthServiceImpl implements AuthService {
     }
 
     /**
-     * Проверяет пароль и возвращает профиль.
+     * Проверяет пароль и возвращает профиль вместе с парой токенов.
      *
      * <p>Неизвестный email и неверный пароль дают одинаковый ответ,
      * чтобы нельзя было перебором узнать, зарегистрирован ли адрес.
      */
     @Override
-    @Transactional(readOnly = true)
-    public AuthResponse login(LoginRequest request) {
+    @Transactional
+    public LoginResponse login(LoginRequest request) {
         String email = validatedEmail(request == null ? null : request.email());
         String password = validatedPassword(request == null ? null : request.password());
         String normalized = email.toLowerCase(Locale.ROOT);
@@ -111,7 +112,19 @@ public class AuthServiceImpl implements AuthService {
         if (!user.isEnabled()) {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
         }
-        return toResponse(user);
+
+        String refreshToken = refreshTokens.issue(user.getId());
+        String accessToken = jwtService.issueAccessToken(principalOf(user));
+
+        return new LoginResponse(
+                user.getId(),
+                user.getEmail(),
+                user.getRole(),
+                accessToken,
+                refreshToken,
+                "Bearer",
+                jwtProperties.getAccessTtl().toSeconds(),
+                jwtProperties.getRefreshTtl().toSeconds());
     }
 
     /**
@@ -132,8 +145,7 @@ public class AuthServiceImpl implements AuthService {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
         }
 
-        AuthenticatedUser principal = new AuthenticatedUser(
-                user.getId(), user.getEmail(), user.getRole(), user.getTokenVersion());
+        AuthenticatedUser principal = principalOf(user);
         String accessToken = jwtService.issueAccessToken(principal);
 
         return new TokenResponse(
@@ -182,5 +194,11 @@ public class AuthServiceImpl implements AuthService {
     /** Преобразует сущность в публичный профиль без хэша пароля. */
     private static AuthResponse toResponse(AppUser user) {
         return new AuthResponse(user.getId(), user.getEmail(), user.getRole());
+    }
+
+    /** Principal для выпуска access-токена: роль и версия токена из БД. */
+    private static AuthenticatedUser principalOf(AppUser user) {
+        return new AuthenticatedUser(
+                user.getId(), user.getEmail(), user.getRole(), user.getTokenVersion());
     }
 }

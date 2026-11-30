@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import ru.moscow.hotspot_tracker.auth.dto.AuthResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LoginRequest;
+import ru.moscow.hotspot_tracker.auth.dto.LoginResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LogoutRequest;
 import ru.moscow.hotspot_tracker.auth.dto.RefreshRequest;
 import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
@@ -44,11 +45,11 @@ public class AuthControllerImpl implements AuthController {
     }
 
     /**
-     * Проверяет учётные данные и возвращает 200 с профилем.
+     * Проверяет учётные данные и возвращает 200 с профилем и токенами.
      */
     @Override
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(@RequestBody LoginRequest body) {
+    public ResponseEntity<LoginResponse> login(@RequestBody LoginRequest body) {
         return ResponseEntity.ok(authService.login(body));
     }
 

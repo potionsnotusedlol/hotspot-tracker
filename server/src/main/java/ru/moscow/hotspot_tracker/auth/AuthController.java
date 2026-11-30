@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import ru.moscow.hotspot_tracker.auth.dto.AuthResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LoginRequest;
+import ru.moscow.hotspot_tracker.auth.dto.LoginResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LogoutRequest;
 import ru.moscow.hotspot_tracker.auth.dto.RefreshRequest;
 import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
@@ -27,10 +28,10 @@ public interface AuthController {
     ResponseEntity<AuthResponse> register(@RequestBody RegisterRequest body);
 
     /**
-     * Проверяет учётные данные и возвращает 200 с профилем.
+     * Проверяет учётные данные и возвращает 200 с профилем и парой токенов.
      */
     @PostMapping("/login")
-    ResponseEntity<AuthResponse> login(@RequestBody LoginRequest body);
+    ResponseEntity<LoginResponse> login(@RequestBody LoginRequest body);
 
     /**
      * Rotates the refresh token and returns a new token pair.

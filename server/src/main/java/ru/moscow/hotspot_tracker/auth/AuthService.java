@@ -2,6 +2,7 @@ package ru.moscow.hotspot_tracker.auth;
 
 import ru.moscow.hotspot_tracker.auth.dto.AuthResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LoginRequest;
+import ru.moscow.hotspot_tracker.auth.dto.LoginResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LogoutRequest;
 import ru.moscow.hotspot_tracker.auth.dto.RefreshRequest;
 import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
@@ -21,10 +22,11 @@ public interface AuthService {
     AuthResponse register(RegisterRequest request);
 
     /**
-     * Проверяет email и пароль, возвращает профиль пользователя.
+     * Проверяет email и пароль, возвращает профиль и пару токенов:
+     * короткоживущий access и refresh для ротации.
      * Ошибки: 401 invalid_credentials, 403 user_disabled.
      */
-    AuthResponse login(LoginRequest request);
+    LoginResponse login(LoginRequest request);
 
     /**
      * Rotates the refresh token and issues a new access token.
