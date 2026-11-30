@@ -6,6 +6,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -41,6 +43,28 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
         return ResponseEntity.badRequest().contentType(PROBLEM_JSON).body(body);
     }
 
+    /**
+     * Методная безопасность бросает AccessDeniedException до выхода
+     * из DispatcherServlet, поэтому её нужно обработать здесь, а не
+     * отдавать общим обработчиком как 500.
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ProblemDetails> handleAccessDenied(AccessDeniedException ex,
+                                                             HttpServletRequest request) {
+        ProblemDetails body = problem(403, ErrorCode.FORBIDDEN,
+                "Access is denied.", Map.of(), request);
+        return ResponseEntity.status(403).contentType(PROBLEM_JSON).body(body);
+    }
+
+    /** Аналогично для запроса без аутентификации. */
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ProblemDetails> handleAuthentication(AuthenticationException ex,
+                                                               HttpServletRequest request) {
+        ProblemDetails body = problem(401, ErrorCode.UNAUTHORIZED,
+                "Authentication is required.", Map.of(), request);
+        return ResponseEntity.status(401).contentType(PROBLEM_JSON).body(body);
+    }
+
     @Override
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ProblemDetails> handleUnexpected(Exception ex, HttpServletRequest request) {
@@ -74,6 +98,12 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             case EMAIL_TAKEN -> "Email is already registered";
             case USER_DISABLED -> "User is disabled";
             case UNAUTHORIZED -> "Unauthorized";
+            case FORBIDDEN -> "Forbidden";
+            case NOT_FOUND -> "Not found";
+            case INVALID_TOKEN -> "Access token is invalid";
+            case TOKEN_EXPIRED -> "Access token is expired";
+            case INVALID_REFRESH_TOKEN -> "Refresh token is invalid";
+            case REFRESH_TOKEN_REUSED -> "Refresh token was already used";
             case INTERNAL_ERROR -> "Internal server error";
             default -> "Request failed";
         };
