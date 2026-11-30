@@ -29,8 +29,8 @@ final class MetroRows implements RowSource {
         String vestibule = values.chance(0.6)
                 ? " \u0432 " + values.pick(SIDES) + " \u0432\u0435\u0441\u0442\u0438\u0431\u044e\u043b\u044c"
                 : "";
-        String full = values.chance(0.28) ? "" : String.valueOf(values.between(1, 6));
-        String little = values.chance(0.25) ? "" : String.valueOf(values.between(1, 8));
+        int full = values.chance(0.28) ? 0 : values.between(1, 6);
+        int little = values.chance(0.25) ? 0 : values.between(1, 8);
         List<String> row = new ArrayList<>(21);
         row.add(String.valueOf(index + 1));
         row.add(station.name() + ", \u0432\u0445\u043e\u0434-\u0432\u044b\u0445\u043e\u0434 " + values.between(1, 8)
@@ -46,9 +46,9 @@ final class MetroRows implements RowSource {
         row.add(heritage());
         row.add(schedule());
         row.add(schedule());
-        row.add(full);
-        row.add(little);
-        row.add(String.valueOf(count(full) + count(little) + (full.isEmpty() && little.isEmpty() ? 4 : 0)));
+        row.add(count(full));
+        row.add(count(little));
+        row.add(String.valueOf(full + little + (full == 0 && little == 0 ? 4 : 0)));
         row.add("nested data");
         row.add(
                 values.chance(0.996)
@@ -91,7 +91,8 @@ final class MetroRows implements RowSource {
                 values.between(10, 40));
     }
 
-    private static int count(String value) {
-        return value.isEmpty() ? 0 : Integer.parseInt(value);
+    /** Cell text of a count: the source leaves the cell empty when there are none. */
+    private static String count(int value) {
+        return value == 0 ? "" : String.valueOf(value);
     }
 }
