@@ -9,20 +9,20 @@ import ru.moscow.hotspot_tracker.auth.dto.LoginRequest;
 import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
 
 /**
- * HTTP-контракт регистрации и входа (FR-AUTH-01).
+ * HTTP contract for registration and login (FR-AUTH-01).
  * 
  */
 @RequestMapping("/api/v1/auth")
 public interface AuthController {
 
     /**
-     * Регистрирует пользователя и возвращает 201 с профилем.
+     * Registers a user and returns 201 with the profile.
      */
     @PostMapping("/register")
     ResponseEntity<AuthResponse> register(@RequestBody RegisterRequest body);
 
     /**
-     * Проверяет учётные данные и возвращает 200 с профилем.
+     * Checks the credentials and returns 200 with the profile.
      */
     @PostMapping("/login")
     ResponseEntity<AuthResponse> login(@RequestBody LoginRequest body);

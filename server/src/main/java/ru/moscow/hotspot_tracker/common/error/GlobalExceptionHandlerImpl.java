@@ -14,10 +14,10 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Преобразование исключений в problem+json (FR-AUTH-01).
+ * Turns exceptions into problem+json (FR-AUTH-01).
  *
- * <p>Клиенту отдаётся только безопасное описание ошибки.
- * Подробности неожиданных сбоев остаются в логах.
+ * <p>The client only receives a safe description of the error.
+ * Details of unexpected failures stay in the logs.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
@@ -50,7 +50,7 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
         return ResponseEntity.internalServerError().contentType(PROBLEM_JSON).body(body);
     }
 
-    /** Собирает тело RFC 9457 с относительными type и instance. */
+    /** Builds an RFC 9457 body with relative type and instance URIs. */
     private static ProblemDetails problem(int status, ErrorCode code, String detail,
                                           Map<String, String> errors, HttpServletRequest request) {
         String slug = code.name().toLowerCase(Locale.ROOT).replace('_', '-');
@@ -65,7 +65,7 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
         );
     }
 
-    /** Человекочитаемый заголовок для известных кодов ошибок. */
+    /** Human-readable title for a known error code. */
     private static String title(ErrorCode code) {
         return switch (code) {
             case VALIDATION_FAILED -> "Validation failed";

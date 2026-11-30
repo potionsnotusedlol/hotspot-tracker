@@ -5,23 +5,23 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 
 /**
- * Контракт преобразования исключений в problem+json.
+ * Contract for turning exceptions into problem+json.
  */
 public interface GlobalExceptionHandler {
 
     /**
-     * Преобразует доменную ошибку в problem+json с нужным статусом и кодом.
+     * Turns a domain error into problem+json with the right status and code.
      */
     ResponseEntity<ProblemDetails> handleApi(ApiException ex, HttpServletRequest request);
 
     /**
-     * Отдаёт 400 malformed_body при нечитаемом теле запроса.
+     * Returns 400 malformed_body when the request body cannot be read.
      */
     ResponseEntity<ProblemDetails> handleMalformed(HttpMessageNotReadableException ex,
                                                    HttpServletRequest request);
 
     /**
-     * Отдаёт 500 internal_error, не раскрывая внутренние детали.
+     * Returns 500 internal_error without exposing internal details.
      */
     ResponseEntity<ProblemDetails> handleUnexpected(Exception ex, HttpServletRequest request);
 }

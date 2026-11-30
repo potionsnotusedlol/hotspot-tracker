@@ -3,10 +3,10 @@ package ru.moscow.hotspot_tracker.common.error;
 import java.util.Map;
 
 /**
- * Доменная ошибка с HTTP-статусом и кодом для problem+json.
+ * Domain error with an HTTP status and a code for problem+json.
  *
- * <p>Сообщение исключения попадает в поле {@code detail} ответа,
- * поэтому оно не должно содержать паролей, email и других чувствительных данных.
+ * <p>The exception message is copied into the response {@code detail},
+ * so it must not contain passwords, emails or other sensitive data.
  */
 public class ApiException extends RuntimeException {
 

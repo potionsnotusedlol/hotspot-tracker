@@ -1,7 +1,7 @@
 package ru.moscow.hotspot_tracker.common.error;
 
 /**
- * Коды ошибок в поле code ответа problem+json (FR-AUTH-01).
+ * Error codes for the code field of a problem+json response (FR-AUTH-01).
  */
 public enum ErrorCode {
     VALIDATION_FAILED,

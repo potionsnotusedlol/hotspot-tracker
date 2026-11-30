@@ -15,8 +15,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Учётная запись. Отображение таблицы app_user (FR-AUTH-01).
- * Пароль хранится только как хэш Argon2id.
+ * Account. Mapping of the app_user table (FR-AUTH-01).
+ * The password is stored only as an Argon2id hash.
  */
 @Entity
 @Table(name = "app_user")
@@ -26,11 +26,11 @@ public class AppUser {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    /** Адрес в том виде, в котором его ввёл пользователь (без пробелов по краям). */
+    /** Address as entered by the user, with surrounding whitespace removed. */
     @Column(nullable = false, length = 254)
     private String email;
 
-    /** Адрес в нижнем регистре. По нему ищется учётная запись. */
+    /** Lower-case address. Accounts are looked up by this value. */
     @Column(name = "email_normalized", nullable = false, length = 254)
     private String emailNormalized;
 
@@ -50,11 +50,11 @@ public class AppUser {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    /** JPA требует публичный или защищённый конструктор без аргументов. */
+    /** JPA requires a public or protected no-argument constructor. */
     public AppUser() {
     }
 
-    /** Заполняет служебные поля при первом сохранении. */
+    /** Fills the bookkeeping fields on the first save. */
     @PrePersist
     void onCreate() {
         Instant now = Instant.now();
@@ -65,7 +65,7 @@ public class AppUser {
         }
     }
 
-    /** Обновляет отметку изменения при каждом сохранении. */
+    /** Refreshes the modification timestamp on every save. */
     @PreUpdate
     void onUpdate() {
         updatedAt = Instant.now();

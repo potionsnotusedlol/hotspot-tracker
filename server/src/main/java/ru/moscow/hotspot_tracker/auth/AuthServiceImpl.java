@@ -17,10 +17,10 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * Регистрация и вход по email и паролю (FR-AUTH-01).
+ * Registration and login by email and password (FR-AUTH-01).
  *
- * <p>Сервис сам проверяет входные данные, чтобы не зависеть от Bean Validation:
- * ошибки возвращаются как problem+json с кодом {@code validation_failed}.
+ * <p>The service validates input itself to avoid depending on Bean Validation:
+ * errors are returned as problem+json with the {@code validation_failed} code.
  */
 @Service
 public class AuthServiceImpl implements AuthService {
@@ -30,8 +30,8 @@ public class AuthServiceImpl implements AuthService {
     private static final int PASSWORD_MAX_LENGTH = 128;
 
     /**
-     * Достаточно строгая проверка адреса: локальная часть до 64 символов,
-     * домен из меток до 63 символов, обязательная точка и TLD.
+     * Fairly strict address check: a local part of up to 64 characters,
+     * a domain of labels up to 63 characters, a mandatory dot and a TLD.
      */
     private static final Pattern EMAIL_PATTERN = Pattern.compile(
             "^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@"
@@ -47,10 +47,10 @@ public class AuthServiceImpl implements AuthService {
     }
 
     /**
-     * Создаёт пользователя с ролью USER.
+     * Creates a user with the USER role.
      *
-     * <p>Сначала проверяет занятость email, затем полагается на уникальный индекс
-     * как на финальную защиту от одновременных регистраций.
+     * <p>Checks that the email is free first, then relies on the unique index
+     * as the final guard against concurrent registrations.
      */
     @Override
     @Transactional
@@ -73,16 +73,16 @@ public class AuthServiceImpl implements AuthService {
         try {
             return toResponse(users.saveAndFlush(user));
         } catch (DataIntegrityViolationException ex) {
-            // Гонка двух регистраций: уникальный индекс app_user_email_normalized_uq.
+            // Two registrations raced: unique index app_user_email_normalized_uq.
             throw emailTaken();
         }
     }
 
     /**
-     * Проверяет пароль и возвращает профиль.
+     * Checks the password and returns the profile.
      *
-     * <p>Неизвестный email и неверный пароль дают одинаковый ответ,
-     * чтобы нельзя было перебором узнать, зарегистрирован ли адрес.
+     * <p>An unknown email and a wrong password produce the same response,
+     * so an address cannot be discovered by enumeration.
      */
     @Override
     @Transactional(readOnly = true)
@@ -101,7 +101,7 @@ public class AuthServiceImpl implements AuthService {
         return toResponse(user);
     }
 
-    /** Обрезает пробелы по краям и проверяет длину и формат адреса. */
+    /** Trims the address and checks its length and format. */
     private static String validatedEmail(String rawEmail) {
         String email = rawEmail == null ? "" : rawEmail.trim();
         if (email.isEmpty() || email.length() > EMAIL_MAX_LENGTH || !EMAIL_PATTERN.matcher(email).matches()) {
@@ -112,7 +112,7 @@ public class AuthServiceImpl implements AuthService {
         return email;
     }
 
-    /** Проверяет длину пароля: от 12 до 128 символов включительно. */
+    /** Checks the password length: 12 to 128 characters inclusive. */
     private static String validatedPassword(String password) {
         if (password == null || password.length() < PASSWORD_MIN_LENGTH || password.length() > PASSWORD_MAX_LENGTH) {
             throw new ApiException(400, ErrorCode.VALIDATION_FAILED,
@@ -122,12 +122,12 @@ public class AuthServiceImpl implements AuthService {
         return password;
     }
 
-    /** Ошибка занятого email без раскрытия самого адреса. */
+    /** Taken-email error that does not echo the address. */
     private static ApiException emailTaken() {
         return new ApiException(409, ErrorCode.EMAIL_TAKEN, "Email is already registered.");
     }
 
-    /** Преобразует сущность в публичный профиль без хэша пароля. */
+    /** Maps the entity to a public profile without the password hash. */
     private static AuthResponse toResponse(AppUser user) {
         return new AuthResponse(user.getId(), user.getEmail(), user.getRole());
     }

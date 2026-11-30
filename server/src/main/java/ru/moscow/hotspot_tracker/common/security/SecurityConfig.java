@@ -10,11 +10,11 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
- * Базовая конфигурация безопасности (FR-AUTH-01).
+ * Baseline security configuration (FR-AUTH-01).
  *
- * <p>REST API не использует сессии и CSRF-токены: клиент присылает
- * access token в заголовке Authorization. Правила доступа по ролям
- * добавляются в FR-AUTH-04.
+ * <p>The REST API does not use sessions or CSRF tokens: the client sends
+ * an access token in the Authorization header. Role-based access rules
+ * are added in FR-AUTH-04.
  */
 @Configuration
 @EnableWebSecurity

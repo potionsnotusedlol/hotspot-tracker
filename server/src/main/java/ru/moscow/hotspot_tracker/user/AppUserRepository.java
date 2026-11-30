@@ -6,20 +6,20 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Доступ к таблице app_user (FR-AUTH-01).
+ * Access to the app_user table (FR-AUTH-01).
  *
- * <p>Наследует стандартные операции Spring Data JPA: {@code save},
- * {@code findById}, {@code saveAndFlush} и другие.
+ * <p>Inherits the standard Spring Data JPA operations: {@code save},
+ * {@code findById}, {@code saveAndFlush} and others.
  */
 public interface AppUserRepository extends JpaRepository<AppUser, UUID> {
 
     /**
-     * Ищет пользователя по нормализованному email.
+     * Looks up a user by the normalized email.
      */
     Optional<AppUser> findByEmailNormalized(String emailNormalized);
 
     /**
-     * Проверяет, занят ли email при регистрации.
+     * Checks whether an email is already taken during registration.
      */
     boolean existsByEmailNormalized(String emailNormalized);
 }

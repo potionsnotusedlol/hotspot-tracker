@@ -4,12 +4,12 @@ import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 /**
- * Хэширование паролей алгоритмом Argon2id (FR-AUTH-01).
+ * Password hashing with Argon2id (FR-AUTH-01).
  *
- * <p>Параметры выбраны по рекомендациям OWASP: 19 MiB памяти,
- * 2 итерации, 1 поток, соль 16 байт и хэш 32 байта.
- * Итоговая строка имеет стандартный вид {@code $argon2id$v=19$m=19456,t=2,p=1$...}
- * и помещается в колонку {@code app_user.password_hash} длиной 255 символов.
+ * <p>Parameters follow the OWASP recommendation: 19 MiB of memory,
+ * 2 iterations, 1 lane, a 16-byte salt and a 32-byte hash.
+ * The encoded string has the standard form {@code $argon2id$v=19$m=19456,t=2,p=1$...}
+ * and fits the 255-character {@code app_user.password_hash} column.
  */
 @Component
 public class Argon2PasswordHasher implements PasswordHasher {
@@ -24,7 +24,7 @@ public class Argon2PasswordHasher implements PasswordHasher {
             new Argon2PasswordEncoder(SALT_LENGTH, HASH_LENGTH, PARALLELISM, MEMORY_KIB, ITERATIONS);
 
     /**
-     * Возвращает новый Argon2id-хэш с случайной солью.
+     * Returns a new Argon2id hash with a random salt.
      */
     @Override
     public String hash(String rawPassword) {
@@ -32,8 +32,8 @@ public class Argon2PasswordHasher implements PasswordHasher {
     }
 
     /**
-     * Сравнивает пароль с хэшем за постоянное время.
-     * Повреждённый или чужой формат хэша считается несовпадением, а не ошибкой сервера.
+     * Compares a password with a hash in constant time.
+     * A damaged or foreign hash format is a mismatch, not a server error.
      */
     @Override
     public boolean matches(String rawPassword, String passwordHash) {

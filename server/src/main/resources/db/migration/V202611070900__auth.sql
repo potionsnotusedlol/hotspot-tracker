@@ -1,5 +1,5 @@
--- FR-AUTH-01: регистрация и вход по email и паролю.
--- Пароль хранится только в виде хэша Argon2id.
+-- FR-AUTH-01: registration and login by email and password.
+-- The password is stored only as an Argon2id hash.
 
 CREATE TABLE app_user (
     id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),

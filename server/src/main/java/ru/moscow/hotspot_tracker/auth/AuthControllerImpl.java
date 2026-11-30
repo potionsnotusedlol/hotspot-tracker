@@ -11,10 +11,10 @@ import ru.moscow.hotspot_tracker.auth.dto.LoginRequest;
 import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
 
 /**
- * HTTP-реализация регистрации и входа (FR-AUTH-01).
+ * HTTP implementation of registration and login (FR-AUTH-01).
  *
- * <p>Контракт описан в интерфейсе {@link AuthController};
- * здесь добавлены только аннотации Spring MVC и вызовы сервиса.
+ * <p>The contract lives in {@link AuthController};
+ * this class only adds Spring MVC annotations and service calls.
  */
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -27,7 +27,7 @@ public class AuthControllerImpl implements AuthController {
     }
 
     /**
-     * Регистрирует пользователя и возвращает 201 с профилем.
+     * Registers a user and returns 201 with the profile.
      */
     @Override
     @PostMapping("/register")
@@ -36,7 +36,7 @@ public class AuthControllerImpl implements AuthController {
     }
 
     /**
-     * Проверяет учётные данные и возвращает 200 с профилем.
+     * Checks the credentials and returns 200 with the profile.
      */
     @Override
     @PostMapping("/login")

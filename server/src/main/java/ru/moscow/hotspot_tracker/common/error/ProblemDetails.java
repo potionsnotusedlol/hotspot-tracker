@@ -4,7 +4,7 @@ import java.net.URI;
 import java.util.Map;
 
 /**
- * Тело ошибки в формате RFC 9457 (application/problem+json).
+ * Error body in the RFC 9457 format (application/problem+json).
  */
 public record ProblemDetails(
         URI type,
