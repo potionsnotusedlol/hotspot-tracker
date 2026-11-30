@@ -64,6 +64,21 @@ class PlaceholderStatsService implements StatsService {
                 .toList();
     }
 
+    @Override
+    public List<DistrictLoad> topDistrictsByLoad(int limit) {
+        return all().stream()
+                .collect(Collectors.groupingBy(p -> List.of(p.okrug(), p.district())))
+                .values().stream()
+                .map(group -> {
+                    AccessPointView first = group.get(0);
+                    double average = group.stream().mapToDouble(AccessPointView::estimatedLoad).average().orElse(0);
+                    return new DistrictLoad(first.okrug(), first.district(), group.size(), average);
+                })
+                .sorted(Comparator.comparingDouble(DistrictLoad::averageLoad).reversed())
+                .limit(limit)
+                .toList();
+    }
+
     private List<AccessPointView> all() {
         return accessPoints.search(NO_FILTER, PageRequest.of(0, 1000)).getContent();
     }

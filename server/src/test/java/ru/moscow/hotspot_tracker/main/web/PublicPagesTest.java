@@ -28,6 +28,7 @@ import ru.moscow.hotspot_tracker.main.web.port.DayType;
 import ru.moscow.hotspot_tracker.main.web.port.LoadLevel;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.DistanceBucket;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.DistrictCount;
+import ru.moscow.hotspot_tracker.main.web.port.StatsService.DistrictLoad;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.OkrugCount;
 import ru.moscow.hotspot_tracker.main.web.port.TransportType;
 
@@ -153,6 +154,28 @@ class PublicPagesTest extends WebLayerTestSupport {
                 .andExpect(model().attribute("bucketLabels", "0-100|100-250"))
                 .andExpect(model().attribute("bucketValues", "5,6"))
                 .andExpect(model().attribute("selectedTransport", TransportType.METRO));
+    }
+
+    @Test
+    void statsShowTopDistrictsByAverageLoadWithChart() throws Exception {
+        when(stats.topDistrictsByLoad(10))
+                .thenReturn(List.of(new DistrictLoad("A", "D1", 2, 350.5), new DistrictLoad("A", "D2", 1, 120.0)));
+
+        mvc.perform(get("/stats"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("topDistrictLabels", "D1 (A)|D2 (A)"))
+                .andExpect(model().attribute("topDistrictValues", "350.5,120.0"))
+                .andExpect(content().string(containsString("Топ-10 районов по средней нагрузке")));
+        verify(stats).topDistrictsByLoad(10);
+    }
+
+    @Test
+    void catalogStatusFilterIsPassedToSearch() throws Exception {
+        mvc.perform(get("/catalog").param("status", "ACTIVE"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("name=\"status\"")));
+        verify(accessPoints).search(
+                eq(new CatalogFilter(null, null, null, null, null, null, null, null, "ACTIVE")), any());
     }
 
     private CatalogFilter mapFilter() {

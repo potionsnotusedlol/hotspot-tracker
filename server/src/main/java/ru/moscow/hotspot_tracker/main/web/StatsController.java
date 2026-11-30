@@ -1,6 +1,7 @@
 package ru.moscow.hotspot_tracker.main.web;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -10,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import ru.moscow.hotspot_tracker.main.web.port.TransportType;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.DistanceBucket;
+import ru.moscow.hotspot_tracker.main.web.port.StatsService.DistrictLoad;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.DistrictCount;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.OkrugCount;
 
@@ -51,6 +53,10 @@ class StatsController {
         model.addAttribute("bucketValues", buckets.stream().map(b -> String.valueOf(b.count())).collect(Collectors.joining(",")));
 
         model.addAttribute("top", stats.topByLoad(TOP_LIMIT));
+        List<DistrictLoad> topDistricts = stats.topDistrictsByLoad(TOP_LIMIT);
+        model.addAttribute("topDistricts", topDistricts);
+        model.addAttribute("topDistrictLabels", topDistricts.stream().map(d -> d.district() + " (" + d.okrug() + ")").collect(Collectors.joining("|")));
+        model.addAttribute("topDistrictValues", topDistricts.stream().map(d -> String.format(Locale.ROOT, "%.1f", d.averageLoad())).collect(Collectors.joining(",")));
         return "stats/index";
     }
 }

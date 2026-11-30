@@ -75,6 +75,11 @@
             </div>
 
             <div class="filter-field">
+                <label for="f-status">Статус точки</label>
+                <input id="f-status" type="text" name="status" th:value="${query.status()}">
+            </div>
+
+            <div class="filter-field">
                 <label for="f-size">На странице</label>
                 <select id="f-size" name="size">
                     <option th:each="s : ${pageSizes}" th:value="${s}" th:text="${s}"

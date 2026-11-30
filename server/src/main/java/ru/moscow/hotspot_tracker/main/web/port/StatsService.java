@@ -24,9 +24,14 @@ public interface StatsService {
     /** Топ точек по расчётной нагрузке (FR-STAT-04). */
     List<AccessPointView> topByLoad(int limit);
 
+    /** Топ районов по средней расчётной нагрузке точек района (FR-STAT-04). */
+    List<DistrictLoad> topDistrictsByLoad(int limit);
+
     record OkrugCount(String okrug, long count) {}
 
     record DistrictCount(String district, long count) {}
 
     record DistanceBucket(String label, long count) {}
+
+    record DistrictLoad(String okrug, String district, long count, double averageLoad) {}
 }

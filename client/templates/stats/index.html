@@ -127,6 +127,34 @@
             </div>
             <p class="note">Нагрузка указана как расчётная оценка, а не измеренный трафик.</p>
         </section>
+        <section aria-labelledby="top-districts-title">
+            <h2 id="top-districts-title" class="section-title">Топ-10 районов по средней нагрузке</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                    <tr>
+                        <th scope="col">Район</th>
+                        <th scope="col">Округ</th>
+                        <th scope="col">Точек</th>
+                        <th scope="col">Средняя нагрузка, чел. (оценка)</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="d : ${topDistricts}">
+                        <td th:text="${d.district()}">Район</td>
+                        <td th:text="${d.okrug()}">Округ</td>
+                        <td th:text="${d.count()}">0</td>
+                        <td th:text="${#numbers.formatDecimal(d.averageLoad(), 1, 1)}">0</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="chart-box">
+                <canvas data-chart="bar" data-label="Средняя нагрузка по районам" role="img"
+                        th:attr="data-labels=${topDistrictLabels},data-values=${topDistrictValues},aria-label='Диаграмма: средняя расчётная нагрузка по районам'"></canvas>
+            </div>
+            <p class="note">Нагрузка указана как расчётная оценка, а не измеренный трафик.</p>
+        </section>
     </div>
 </main>
 </body>
