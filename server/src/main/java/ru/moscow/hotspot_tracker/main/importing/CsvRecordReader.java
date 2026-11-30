@@ -254,7 +254,7 @@ public final class CsvRecordReader {
                             || (state == 3 && c != '"' && c != delimiter);
                     RejectionReason reason = checkLimits(recordLength, field.length(), append,
                             invalidQuote, maxFieldLength, maxRecordLength);
-                    // Сохраняется только ограниченный префикс, включая первый ошибочный символ.
+                    // Retain only a bounded prefix, including the first character that triggers rejection.
                     raw.append(input.unitText);
                     if (reason != null) {
                         handleRejectedRecord(input, raw, c == '\n',
@@ -470,7 +470,7 @@ public final class CsvRecordReader {
         private void drain() throws IOException {
             prefixPosition = prefix.length();
             while (readRejectedChar() != -1) {
-                // Исходный файл читается фиксированными буферами, остаток не сохраняется.
+                // Read and discard the remaining rejected text using fixed-size buffers.
             }
         }
 
