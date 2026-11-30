@@ -143,7 +143,7 @@ class GeneratorTest {
         for (List<String> row : Fixtures.data(houses, text)) {
             assertTrue(row.get(houses.column("square")).matches("\\d{1,3}( \\d{3})*\\.\\d{2}|\u2014"), row.toString());
             assertTrue(row.get(houses.column("population")).matches("\\d{1,3}( \\d{3})*|\u2014|"), row.toString());
-            assertTrue(row.get(houses.column("maintenance_year")).matches("\\d{4}|1|\u2014|\u0434\u043e 1945|"));
+            assertTrue(row.get(houses.column("maintenance_year")).matches("\\d{4}|1|\u2014|до 1945|"));
             assertTrue(row.get(houses.column("communal_service_id")).matches("\\d+\\.0"));
             Fixtures.number(row.get(houses.column("latitude")), row);
             Fixtures.number(row.get(houses.column("longitude")), row);
@@ -189,7 +189,7 @@ class GeneratorTest {
                 .onMalformedInput(CodingErrorAction.REPORT)
                 .decode(ByteBuffer.wrap(bytes))
                 .toString();
-        assertTrue(text.contains("\u0434\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442"));
+        assertTrue(text.contains("действует"));
         assertThrows(
                 CharacterCodingException.class,
                 () -> StandardCharsets.UTF_8

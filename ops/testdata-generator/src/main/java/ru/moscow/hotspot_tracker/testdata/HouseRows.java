@@ -10,14 +10,9 @@ import java.util.List;
  */
 final class HouseRows implements RowSource {
     /** The region and locality of Moscow in houses.csv. */
-    static final String MOSCOW = "\u041c\u043e\u0441\u043a\u0432\u0430";
+    static final String MOSCOW = "Москва";
 
-    private static final List<String> COMPANIES = List.of(
-            "\u0416\u0438\u043b\u0438\u0449\u043d\u0438\u043a",
-            "\u0423\u043f\u0440\u0430\u0432\u0434\u043e\u043c",
-            "\u041a\u043e\u043c\u0444\u043e\u0440\u0442",
-            "\u0416\u041a\u0425 \u0421\u0435\u0440\u0432\u0438\u0441",
-            "\u0414\u043e\u043c\u043e\u0441\u0442\u0440\u043e\u0439");
+    private static final List<String> COMPANIES = List.of("Жилищник", "Управдом", "Комфорт", "ЖКХ Сервис", "Домострой");
 
     private final Values values;
     private final double moscowShare;
@@ -48,8 +43,8 @@ final class HouseRows implements RowSource {
         String regionName = moscow ? MOSCOW : region.name();
         String locality = moscow ? MOSCOW : region.locality();
         String year = year();
-        String address = values.pick(Dictionaries.STREETS) + ", \u0434. " + values.between(1, 150)
-                + (values.chance(0.3) ? ", \u043a. " + values.between(1, 9) : "");
+        String address = values.pick(Dictionaries.STREETS) + ", д. " + values.between(1, 150)
+                + (values.chance(0.3) ? ", к. " + values.between(1, 9) : "");
         List<String> row = new ArrayList<>(12);
         row.add(String.valueOf(index + 1));
         row.add(coordinate(point[0]));
@@ -62,14 +57,11 @@ final class HouseRows implements RowSource {
         row.add(address);
         row.add((moscow ? MOSCOW : regionName + ", " + locality) + ", " + address);
         row.add(values.between(1, 35_000) + ".0");
-        row.add("\u0416\u0438\u043b\u043e\u0439 \u0434\u043e\u043c \u0432 "
-                + (moscow ? "\u041c\u043e\u0441\u043a\u0432\u0435" : "")
-                + ", \u043f\u043e \u0430\u0434\u0440\u0435\u0441\u0443 " + address
-                + (year.length() == 4
-                        ? ", " + year
-                                + " \u0433\u043e\u0434\u0430 \u043f\u043e\u0441\u0442\u0440\u043e\u0439\u043a\u0438"
-                        : "")
-                + ", \u043f\u043e\u0434 \u0443\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435\u043c \u0423\u041a \u00ab"
+        row.add("Жилой дом в "
+                + (moscow ? "Москве" : "")
+                + ", по адресу " + address
+                + (year.length() == 4 ? ", " + year + " года постройки" : "")
+                + ", под управлением УК \u00ab"
                 + values.pick(COMPANIES) + "\u00bb.");
         return row;
     }
@@ -102,7 +94,7 @@ final class HouseRows implements RowSource {
         if (roll < 0.99) {
             return "1";
         }
-        return roll < 0.995 ? "\u2014" : "\u0434\u043e 1945";
+        return roll < 0.995 ? "\u2014" : "до 1945";
     }
 
     private String population() {

@@ -24,16 +24,15 @@ final class WifiRows implements RowSource {
         if (station.inMoscow() && values.chance(0.15)) {
             admArea = station.admArea();
             district = station.district();
-            location = "\u0421\u0442\u0430\u043d\u0446\u0438\u044f \u043c\u0435\u0442\u0440\u043e \u00ab"
-                    + station.name() + "\u00bb";
+            location = "Станция метро \u00ab" + station.name() + "\u00bb";
             point = values.near(station.lat(), station.lon(), 0.0008);
         } else {
             Dictionaries.District area = values.district();
             admArea = area.admArea();
             district = area.name();
-            location = "\u0433\u043e\u0440\u043e\u0434 \u041c\u043e\u0441\u043a\u0432\u0430, "
-                    + values.pick(Dictionaries.STREETS) + ", \u0434\u043e\u043c " + values.between(1, 120)
-                    + (values.chance(0.25) ? ", \u043a\u043e\u0440\u043f\u0443\u0441 " + values.between(1, 5) : "");
+            location = "город Москва, "
+                    + values.pick(Dictionaries.STREETS) + ", дом " + values.between(1, 120)
+                    + (values.chance(0.25) ? ", корпус " + values.between(1, 5) : "");
             point = values.near(area.lat(), area.lon(), area.spread());
         }
         int decimals = values.between(6, 9);
@@ -42,15 +41,15 @@ final class WifiRows implements RowSource {
         String geo = Values.geo(lat, lon);
         List<String> row = new ArrayList<>(15);
         row.add(lat);
-        row.add("\u0413\u043e\u0440\u043e\u0434\u0441\u043a\u043e\u0439 Wi-Fi");
+        row.add("Городской Wi-Fi");
         row.add(admArea);
         row.add(district);
         row.add(location);
         row.add(accessPoints());
         row.add("Moscow_WiFi_Free");
         row.add("50");
-        row.add("\u0434\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442");
-        row.add("\u043e\u0442\u043a\u0440\u044b\u0442\u0430\u044f \u0441\u0435\u0442\u044c");
+        row.add("действует");
+        row.add("открытая сеть");
         row.add("");
         row.add(lon);
         row.add(String.valueOf(ID_BASE + index));
