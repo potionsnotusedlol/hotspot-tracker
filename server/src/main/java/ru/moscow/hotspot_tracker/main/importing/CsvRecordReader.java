@@ -262,7 +262,8 @@ public final class CsvRecordReader {
                     RejectionReason reason = checkLimits(
                             recordLength, field.length(), append, invalidQuote, maxFieldLength, maxRecordLength);
                     // Retain only a bounded prefix, including the first character that triggers rejection.
-                    raw.append(input.unitText);
+                    raw.append(input.rawUnit);
+                    if (input.rawUnitHasLf) raw.append('\n');
                     if (reason != null) {
                         handleRejectedRecord(
                                 input,
@@ -367,14 +368,14 @@ public final class CsvRecordReader {
         private boolean flushed;
         private long line = 1;
         private long unitLine = 1;
-        private String unitText = "";
+        private char rawUnit;
+        private boolean rawUnitHasLf;
         private CharSequence prefix = "";
         private int prefixPosition;
         private boolean boundaryReached;
         private boolean active = true;
         private boolean closed;
-        private String tail = "";
-        private int tailPosition;
+        private boolean trailingLf;
 
         /** Creates buffered input for a file owned by the outer read method. */
         private RejectedTextReader(InputStream stream, Path path, Charset charset) {
@@ -406,21 +407,18 @@ public final class CsvRecordReader {
         private int nextUnit() throws IOException {
             unitLine = line;
             int c = nextDecodedChar();
-            if (c == -1) {
-                unitText = "";
-                return -1;
-            }
+            if (c == -1) return -1;
+            rawUnit = (char) c;
+            rawUnitHasLf = false;
             if (c == '\r') {
                 line++;
                 // Return the CR even if looking for an LF discovers a decoding failure.
-                unitText = "\r";
                 if (hasDecodedChars() && chars.get(chars.position()) == '\n') {
                     chars.get();
-                    unitText = "\r\n";
+                    rawUnitHasLf = true;
                 }
                 return '\n';
             }
-            unitText = String.valueOf((char) c);
             if (c == '\n') line++;
             return c;
         }
@@ -488,18 +486,16 @@ public final class CsvRecordReader {
                 prefixPosition++;
                 return c;
             }
-            if (tailPosition < tail.length()) {
-                char c = tail.charAt(tailPosition);
-                tailPosition++;
-                return c;
+            if (trailingLf) {
+                trailingLf = false;
+                return '\n';
             }
             if (boundaryReached) return -1;
             int c = source.nextUnit();
             boundaryReached = c == -1 || c == '\n';
             if (c == -1) return -1;
-            tail = source.unitText;
-            tailPosition = 1;
-            return tail.charAt(0);
+            trailingLf = source.rawUnitHasLf;
+            return source.rawUnit;
         }
 
         /** Drains unread text even if the handler closed the view. */
