@@ -74,7 +74,8 @@ public class AdminUserController {
                     400,
                     ErrorCode.VALIDATION_FAILED,
                     "Role is invalid.",
-                    Map.of("role", "must be one of GUEST, USER, ANALYST, ADMIN"));
+                    Map.of("role", "must be one of GUEST, USER, ANALYST, ADMIN"),
+                    ex);
         }
     }
 

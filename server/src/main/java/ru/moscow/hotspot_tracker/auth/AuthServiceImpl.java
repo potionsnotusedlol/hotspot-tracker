@@ -87,7 +87,7 @@ public class AuthServiceImpl implements AuthService {
             return toResponse(users.saveAndFlush(user));
         } catch (DataIntegrityViolationException ex) {
             // Race between two registrations: the app_user_email_normalized_uq unique index.
-            throw emailTaken();
+            throw emailTaken(ex);
         }
     }
 
@@ -192,7 +192,12 @@ public class AuthServiceImpl implements AuthService {
 
     /** Error for a taken email that does not reveal the address itself. */
     private static ApiException emailTaken() {
-        return new ApiException(409, ErrorCode.EMAIL_TAKEN, "Email is already registered.");
+        return emailTaken(null);
+    }
+
+    /** Same as {@link #emailTaken()}, keeping the database error that revealed the duplicate. */
+    private static ApiException emailTaken(Throwable cause) {
+        return new ApiException(409, ErrorCode.EMAIL_TAKEN, "Email is already registered.", Map.of(), cause);
     }
 
     /** Converts the entity into a public profile without the password hash. */

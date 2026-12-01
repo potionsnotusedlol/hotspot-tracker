@@ -10,6 +10,8 @@ import java.util.Map;
  */
 public class ApiException extends RuntimeException {
 
+    private static final long serialVersionUID = 1L;
+
     private final int status;
     private final ErrorCode code;
     private final String detail;
@@ -20,7 +22,15 @@ public class ApiException extends RuntimeException {
     }
 
     public ApiException(int status, ErrorCode code, String detail, Map<String, String> errors) {
-        super(detail);
+        this(status, code, detail, errors, null);
+    }
+
+    /**
+     * Same as {@link #ApiException(int, ErrorCode, String, Map)}, keeping the exception that caused it for the logs.
+     * The cause is never shown to the client.
+     */
+    public ApiException(int status, ErrorCode code, String detail, Map<String, String> errors, Throwable cause) {
+        super(detail, cause);
         this.status = status;
         this.code = code;
         this.detail = detail;

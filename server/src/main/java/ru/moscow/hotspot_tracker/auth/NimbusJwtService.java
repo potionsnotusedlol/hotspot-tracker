@@ -10,9 +10,11 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
+import java.text.ParseException;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
@@ -119,10 +121,8 @@ public class NimbusJwtService implements JwtService {
             }
 
             return new AuthenticatedUser(UUID.fromString(subject), email, Role.valueOf(roles.get(0)), tokenVersion);
-        } catch (ApiException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            throw invalidToken();
+        } catch (ParseException | JOSEException | IllegalArgumentException ex) {
+            throw invalidToken(ex);
         }
     }
 
@@ -141,6 +141,11 @@ public class NimbusJwtService implements JwtService {
 
     /** Single response for a forged or corrupted token. */
     private static ApiException invalidToken() {
-        return new ApiException(401, ErrorCode.INVALID_TOKEN, "Access token is invalid.");
+        return invalidToken(null);
+    }
+
+    /** Same as {@link #invalidToken()}, keeping the parsing or verification error for the logs. */
+    private static ApiException invalidToken(Throwable cause) {
+        return new ApiException(401, ErrorCode.INVALID_TOKEN, "Access token is invalid.", Map.of(), cause);
     }
 }

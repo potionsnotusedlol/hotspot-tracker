@@ -8,8 +8,10 @@ import static org.mockito.Mockito.when;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.PlainJWT;
 import com.nimbusds.jwt.SignedJWT;
 import java.security.interfaces.RSAPrivateKey;
 import java.time.Duration;
@@ -157,6 +159,37 @@ class NimbusJwtServiceTest {
     }
 
     @Test
+    void tokenWhoseSubjectIsNotAUserIdIsInvalid() throws JOSEException {
+        assertInvalid(sign(claims -> claims.subject("admin")));
+    }
+
+    @Test
+    void tokenWithAVersionThatIsNotANumberIsInvalid() throws JOSEException {
+        assertInvalid(sign(claims -> claims.claim("ver", "three")));
+    }
+
+    @Test
+    void tokenWithRolesThatAreNotAListIsInvalid() throws JOSEException {
+        assertInvalid(sign(claims -> claims.claim("roles", 42)));
+    }
+
+    /** A token signed with a shared secret (HS256) must not pass the RS256 check. */
+    @Test
+    void tokenSignedWithAnHmacSecretIsInvalid() throws JOSEException {
+        SignedJWT jwt =
+                new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), validClaims().build());
+        jwt.sign(new MACSigner(new byte[32]));
+
+        assertInvalid(jwt.serialize());
+    }
+
+    /** An unsigned token ("alg": "none") must not be accepted. */
+    @Test
+    void unsignedTokenIsInvalid() {
+        assertInvalid(new PlainJWT(validClaims().build()).serialize());
+    }
+
+    @Test
     void versionMatchesOnlyForAnEnabledUserWithTheSameVersion() {
         assertThat(service.verifyTokenVersion(USER)).as("unknown user").isFalse();
 
@@ -186,8 +219,16 @@ class NimbusJwtServiceTest {
 
     /** A token signed with the service's own key: valid claims, changed by {@code change}. */
     private String sign(UnaryOperator<JWTClaimsSet.Builder> change) throws JOSEException {
+        SignedJWT jwt = new SignedJWT(
+                new JWSHeader(JWSAlgorithm.RS256), change.apply(validClaims()).build());
+        jwt.sign(new RSASSASigner((RSAPrivateKey) keys.privateKey()));
+        return jwt.serialize();
+    }
+
+    /** Claims of a valid access token of {@link #USER}. */
+    private static JWTClaimsSet.Builder validClaims() {
         Instant now = Instant.now();
-        JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
+        return new JWTClaimsSet.Builder()
                 .subject(USER.id().toString())
                 .issuer("hotspot-tracker")
                 .audience("hotspot-tracker-api")
@@ -197,9 +238,5 @@ class NimbusJwtServiceTest {
                 .claim("roles", List.of(USER.role().name()))
                 .claim("ver", USER.tokenVersion())
                 .claim("typ", "access");
-        SignedJWT jwt = new SignedJWT(
-                new JWSHeader(JWSAlgorithm.RS256), change.apply(claims).build());
-        jwt.sign(new RSASSASigner((RSAPrivateKey) keys.privateKey()));
-        return jwt.serialize();
     }
 }
