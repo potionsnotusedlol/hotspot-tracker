@@ -8,6 +8,10 @@ client/ @potionsnotusedlol @Turbofen156 @temychem
 android/ @potionsnotusedlol @Mother-nud-jpg
 tgbot/ @potionsnotusedlol
 
+# load tests
+
+loadtests/ @potionsnotusedlol
+
 # ops
 
 .gitattributes @potionsnotusedlol @Tsaryapkin00
@@ -21,5 +25,7 @@ server/Dockerfile @potionsnotusedlol @Tsaryapkin00
 server/.dockerignore @potionsnotusedlol @Tsaryapkin00
 
 # documentation
+
+/README.MD @potionsnotusedlol
 
 data/ @potionsnotusedlol @nobodyallowed
