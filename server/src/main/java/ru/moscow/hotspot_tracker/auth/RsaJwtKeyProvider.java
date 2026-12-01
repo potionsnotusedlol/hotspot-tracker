@@ -23,7 +23,7 @@ import org.springframework.util.StringUtils;
  * configuration in the staging environment.
  */
 @Component
-public class RsaJwtKeyProvider implements JwtKeyProvider {
+public final class RsaJwtKeyProvider implements JwtKeyProvider {
 
     private static final Logger LOG = LoggerFactory.getLogger(RsaJwtKeyProvider.class);
     private static final int RSA_KEY_BITS = 2048;
