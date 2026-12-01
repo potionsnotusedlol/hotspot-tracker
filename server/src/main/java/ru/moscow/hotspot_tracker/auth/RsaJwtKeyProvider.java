@@ -26,7 +26,7 @@ import java.util.Base64;
 @Component
 public class RsaJwtKeyProvider implements JwtKeyProvider {
 
-    private static final Logger log = LoggerFactory.getLogger(RsaJwtKeyProvider.class);
+    private static final Logger LOG = LoggerFactory.getLogger(RsaJwtKeyProvider.class);
     private static final int RSA_KEY_BITS = 2048;
 
     private final PrivateKey privateKey;
@@ -46,7 +46,7 @@ public class RsaJwtKeyProvider implements JwtKeyProvider {
             KeyPair pair = generateKeyPair();
             this.privateKey = pair.getPrivate();
             this.publicKey = pair.getPublic();
-            log.warn("JWT keys are not configured; generated an ephemeral RSA key pair. "
+            LOG.warn("JWT keys are not configured; generated an ephemeral RSA key pair. "
                     + "Access tokens will not survive a restart.");
         }
     }

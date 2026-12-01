@@ -24,7 +24,7 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
 
-    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandlerImpl.class);
+    private static final Logger LOG = LoggerFactory.getLogger(GlobalExceptionHandlerImpl.class);
     private static final MediaType PROBLEM_JSON = MediaType.parseMediaType("application/problem+json");
 
     @Override
@@ -68,7 +68,7 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
     @Override
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ProblemDetails> handleUnexpected(Exception ex, HttpServletRequest request) {
-        log.error("Unexpected error while handling {}", request.getRequestURI(), ex);
+        LOG.error("Unexpected error while handling {}", request.getRequestURI(), ex);
         ProblemDetails body = problem(500, ErrorCode.INTERNAL_ERROR,
                 "Internal server error.", Map.of(), request);
         return ResponseEntity.internalServerError().contentType(PROBLEM_JSON).body(body);
