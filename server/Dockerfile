@@ -28,7 +28,10 @@ RUN --mount=type=cache,target=/root/.gradle \
 
 # Runtime stage: JRE only, non-root user
 FROM eclipse-temurin:25.0.5.1_2-jre-alpine-3.24@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
-RUN addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app -h /app app
+# The Temurin image is pinned, but Alpine fixes vulnerabilities between its releases:
+# install the fixed packages so that the image scan reports only issues without a fix
+RUN apk upgrade --no-cache \
+    && addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app -h /app app
 WORKDIR /app
 
 # Least frequently changed layers first, so a code change rebuilds only the last one
