@@ -63,7 +63,9 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
     @Override
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ProblemDetails> handleUnexpected(Exception ex, HttpServletRequest request) {
-        LOG.error("Unexpected error while handling {}", request.getRequestURI(), ex);
+        if (LOG.isErrorEnabled()) {
+            LOG.error("Unexpected error while handling {}", request.getRequestURI(), ex);
+        }
         ProblemDetails body = problem(500, ErrorCode.INTERNAL_ERROR, "Internal server error.", Map.of(), request);
         return ResponseEntity.internalServerError().contentType(PROBLEM_JSON).body(body);
     }
@@ -98,7 +100,6 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             case INVALID_REFRESH_TOKEN -> "Refresh token is invalid";
             case REFRESH_TOKEN_REUSED -> "Refresh token was already used";
             case INTERNAL_ERROR -> "Internal server error";
-            default -> "Request failed";
         };
     }
 }
