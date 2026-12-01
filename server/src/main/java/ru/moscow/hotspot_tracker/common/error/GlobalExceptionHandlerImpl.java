@@ -48,14 +48,14 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
      * being returned by the generic handler as 500.
      */
     @ExceptionHandler(AccessDeniedException.class)
-    public ResponseEntity<ProblemDetails> handleAccessDenied(AccessDeniedException ex, HttpServletRequest request) {
+    public ResponseEntity<ProblemDetails> handleAccessDenied(HttpServletRequest request) {
         ProblemDetails body = problem(403, ErrorCode.FORBIDDEN, "Access is denied.", Map.of(), request);
         return ResponseEntity.status(403).contentType(PROBLEM_JSON).body(body);
     }
 
     /** The same applies to an unauthenticated request. */
     @ExceptionHandler(AuthenticationException.class)
-    public ResponseEntity<ProblemDetails> handleAuthentication(AuthenticationException ex, HttpServletRequest request) {
+    public ResponseEntity<ProblemDetails> handleAuthentication(HttpServletRequest request) {
         ProblemDetails body = problem(401, ErrorCode.UNAUTHORIZED, "Authentication is required.", Map.of(), request);
         return ResponseEntity.status(401).contentType(PROBLEM_JSON).body(body);
     }
@@ -64,10 +64,15 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ProblemDetails> handleUnexpected(Exception ex, HttpServletRequest request) {
         if (LOG.isErrorEnabled()) {
-            LOG.error("Unexpected error while handling {}", request.getRequestURI(), ex);
+            LOG.error("Unexpected error while handling {}", loggable(request.getRequestURI()), ex);
         }
         ProblemDetails body = problem(500, ErrorCode.INTERNAL_ERROR, "Internal server error.", Map.of(), request);
         return ResponseEntity.internalServerError().contentType(PROBLEM_JSON).body(body);
+    }
+
+    /** The request path for the log, without line breaks that could forge extra log lines. */
+    private static String loggable(String path) {
+        return path == null ? null : path.replace('\r', '_').replace('\n', '_');
     }
 
     /** Builds an RFC 9457 body with relative type and instance. */
