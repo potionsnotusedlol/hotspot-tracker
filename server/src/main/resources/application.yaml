@@ -1,3 +1,12 @@
 spring:
   application:
     name: main
+
+app:
+  jwt:
+    issuer: hotspot-tracker
+    audience: hotspot-tracker-api
+    access-ttl: 15m
+    refresh-ttl: 30d
+    private-key: ${JWT_PRIVATE_KEY:}
+    public-key: ${JWT_PUBLIC_KEY:}
