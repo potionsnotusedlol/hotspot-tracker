@@ -8,19 +8,18 @@ import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
-import org.springframework.stereotype.Service;
-import ru.moscow.hotspot_tracker.common.error.ApiException;
-import ru.moscow.hotspot_tracker.common.error.ErrorCode;
-import ru.moscow.hotspot_tracker.user.AppUser;
-import ru.moscow.hotspot_tracker.user.AppUserRepository;
-import ru.moscow.hotspot_tracker.user.Role;
-
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.stereotype.Service;
+import ru.moscow.hotspot_tracker.common.error.ApiException;
+import ru.moscow.hotspot_tracker.common.error.ErrorCode;
+import ru.moscow.hotspot_tracker.user.AppUser;
+import ru.moscow.hotspot_tracker.user.AppUserRepository;
+import ru.moscow.hotspot_tracker.user.Role;
 
 /**
  * Issuing and validation of access tokens in JWT format (FR-AUTH-02).
@@ -68,7 +67,9 @@ public class NimbusJwtService implements JwtService {
                 .build();
 
         SignedJWT jwt = new SignedJWT(
-                new JWSHeader.Builder(JWSAlgorithm.RS256).type(JOSEObjectType.JWT).build(),
+                new JWSHeader.Builder(JWSAlgorithm.RS256)
+                        .type(JOSEObjectType.JWT)
+                        .build(),
                 claims);
         try {
             jwt.sign(new RSASSASigner((RSAPrivateKey) keys.privateKey()));
@@ -117,11 +118,7 @@ public class NimbusJwtService implements JwtService {
                 throw invalidToken();
             }
 
-            return new AuthenticatedUser(
-                    UUID.fromString(subject),
-                    email,
-                    Role.valueOf(roles.get(0)),
-                    tokenVersion);
+            return new AuthenticatedUser(UUID.fromString(subject), email, Role.valueOf(roles.get(0)), tokenVersion);
         } catch (ApiException ex) {
             throw ex;
         } catch (Exception ex) {

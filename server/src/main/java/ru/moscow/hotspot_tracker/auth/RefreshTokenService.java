@@ -40,6 +40,5 @@ public interface RefreshTokenService {
     /**
      * Rotation result: the new refresh token value and its owner.
      */
-    record RotatedToken(String rawToken, UUID userId, Instant expiresAt) {
-    }
+    record RotatedToken(String rawToken, UUID userId, Instant expiresAt) {}
 }

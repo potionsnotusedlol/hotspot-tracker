@@ -1,5 +1,8 @@
 package ru.moscow.hotspot_tracker.auth;
 
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Pattern;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,10 +18,6 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 import ru.moscow.hotspot_tracker.user.AppUser;
 import ru.moscow.hotspot_tracker.user.AppUserRepository;
 import ru.moscow.hotspot_tracker.user.Role;
-
-import java.util.Locale;
-import java.util.Map;
-import java.util.regex.Pattern;
 
 /**
  * Registration and login by email and password (FR-AUTH-01).
@@ -37,10 +36,9 @@ public class AuthServiceImpl implements AuthService {
      * Fairly strict address check: a local part of up to 64 characters,
      * a domain of labels up to 63 characters, a mandatory dot and a TLD.
      */
-    private static final Pattern EMAIL_PATTERN = Pattern.compile(
-            "^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@"
-                    + "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
-                    + "(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$");
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@"
+            + "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+            + "(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$");
 
     private final AppUserRepository users;
     private final PasswordHasher passwordHasher;
@@ -48,11 +46,12 @@ public class AuthServiceImpl implements AuthService {
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
 
-    public AuthServiceImpl(AppUserRepository users,
-                           PasswordHasher passwordHasher,
-                           RefreshTokenService refreshTokens,
-                           JwtService jwtService,
-                           JwtProperties jwtProperties) {
+    public AuthServiceImpl(
+            AppUserRepository users,
+            PasswordHasher passwordHasher,
+            RefreshTokenService refreshTokens,
+            JwtService jwtService,
+            JwtProperties jwtProperties) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.refreshTokens = refreshTokens;
@@ -139,8 +138,7 @@ public class AuthServiceImpl implements AuthService {
         RefreshTokenService.RotatedToken rotated = refreshTokens.rotate(rawRefreshToken);
 
         AppUser user = users.findById(rotated.userId())
-                .orElseThrow(() -> new ApiException(401, ErrorCode.INVALID_REFRESH_TOKEN,
-                        "Refresh token is invalid."));
+                .orElseThrow(() -> new ApiException(401, ErrorCode.INVALID_REFRESH_TOKEN, "Refresh token is invalid."));
         if (!user.isEnabled()) {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
         }
@@ -168,8 +166,12 @@ public class AuthServiceImpl implements AuthService {
     /** Trims surrounding whitespace and checks the length and format of the address. */
     private static String validatedEmail(String rawEmail) {
         String email = rawEmail == null ? "" : rawEmail.trim();
-        if (email.isEmpty() || email.length() > EMAIL_MAX_LENGTH || !EMAIL_PATTERN.matcher(email).matches()) {
-            throw new ApiException(400, ErrorCode.VALIDATION_FAILED,
+        if (email.isEmpty()
+                || email.length() > EMAIL_MAX_LENGTH
+                || !EMAIL_PATTERN.matcher(email).matches()) {
+            throw new ApiException(
+                    400,
+                    ErrorCode.VALIDATION_FAILED,
                     "Email is invalid.",
                     Map.of("email", "must be a valid address of at most 254 characters"));
         }
@@ -179,7 +181,9 @@ public class AuthServiceImpl implements AuthService {
     /** Checks the password length: from 12 to 128 characters inclusive. */
     private static String validatedPassword(String password) {
         if (password == null || password.length() < PASSWORD_MIN_LENGTH || password.length() > PASSWORD_MAX_LENGTH) {
-            throw new ApiException(400, ErrorCode.VALIDATION_FAILED,
+            throw new ApiException(
+                    400,
+                    ErrorCode.VALIDATION_FAILED,
                     "Password is invalid.",
                     Map.of("password", "must be between 12 and 128 characters"));
         }
@@ -198,7 +202,6 @@ public class AuthServiceImpl implements AuthService {
 
     /** Principal for issuing an access token: role and token version from the database. */
     private static AuthenticatedUser principalOf(AppUser user) {
-        return new AuthenticatedUser(
-                user.getId(), user.getEmail(), user.getRole(), user.getTokenVersion());
+        return new AuthenticatedUser(user.getId(), user.getEmail(), user.getRole(), user.getTokenVersion());
     }
 }
