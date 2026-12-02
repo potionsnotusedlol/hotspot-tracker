@@ -5,6 +5,7 @@ import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.emptyString;
 import static org.hamcrest.Matchers.not;
+import static org.mockito.Mockito.doReturn;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -20,9 +21,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
-import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,11 +35,15 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import ru.moscow.hotspot_tracker.main.report.ReportJob;
 import ru.moscow.hotspot_tracker.main.report.ReportService;
 import ru.moscow.hotspot_tracker.main.report.ReportStatus;
+import ru.moscow.hotspot_tracker.main.web.port.Role;
+import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
+import ru.moscow.hotspot_tracker.main.web.port.UserAccountService.Credentials;
 
 /**
  * The web interface and reports on the real application with a database (FR-WEB-01, FR-REP-01\...07).
@@ -46,6 +53,9 @@ import ru.moscow.hotspot_tracker.main.report.ReportStatus;
  * the placeholder warning; a report goes from the queue to a downloadable {@code .xlsx}; only the owner and the
  * admin can download it; failed reports show an error; expired reports are removed with their files; the
  * placeholders refuse registration, login and role changes instead of pretending to work.
+ *
+ * <p>Reports belong to a row of {@code app_user}. The placeholder accounts port has no users, so the accounts that
+ * sign in here are stored in {@code app_user} and only their lookup by email is taken from the test.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -53,6 +63,18 @@ import ru.moscow.hotspot_tracker.main.report.ReportStatus;
 class WebApplicationIntegrationTest {
 
     private static final String OWNER = "owner@example.com";
+
+    private static final String ADMIN = "admin@example.com";
+
+    /** Everyone who signs in during these tests. */
+    private static final List<String> ACCOUNTS = List.of(
+            OWNER,
+            ADMIN,
+            "other@example.com",
+            "failing@example.com",
+            "curious@example.com",
+            "expiring@example.com",
+            "busy@example.com");
 
     /** "Central okrug" in Russian: an okrug of the placeholder catalog. */
     private static final String PLACEHOLDER_OKRUG = "Центральный округ";
@@ -71,9 +93,29 @@ class WebApplicationIntegrationTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    @MockitoSpyBean
+    UserAccountService accounts;
+
     @DynamicPropertySource
     static void reportStorage(DynamicPropertyRegistry registry) {
         registry.add("hotspot.reports.storage-dir", () -> reportsDir.toString());
+    }
+
+    /** Stores the accounts in {@code app_user} and lets the accounts port find them by email. */
+    @BeforeEach
+    void storeAccounts() {
+        for (String email : ACCOUNTS) {
+            jdbc.update(
+                    "INSERT INTO app_user (id, email, email_normalized, password_hash) VALUES (?, ?, ?, 'unused')"
+                            + " ON CONFLICT DO NOTHING",
+                    idOf(email),
+                    email,
+                    email);
+            Role role = ADMIN.equals(email) ? Role.ADMIN : Role.USER;
+            doReturn(Optional.of(new Credentials(idOf(email), email, "unused", role)))
+                    .when(accounts)
+                    .findCredentials(email);
+        }
     }
 
     @Test
@@ -104,7 +146,6 @@ class WebApplicationIntegrationTest {
         mvc.perform(get("/catalog").param("status", "ACTIVE")).andExpect(status().isOk());
     }
 
-    @Disabled("Needs real accounts for the report owner: the placeholder accounts port has no users. Enable with the security module.")
     @Test
     void reportIsGeneratedAndOnlyOwnerAndAdminCanDownloadIt() throws Exception {
         mvc.perform(post("/reports").param("type", "MOSCOW").with(csrf()).with(owner()))
@@ -130,7 +171,6 @@ class WebApplicationIntegrationTest {
                 .andExpect(status().isOk());
     }
 
-    @Disabled("Needs real accounts for the report owner: the placeholder accounts port has no users. Enable with the security module.")
     @Test
     void reportOfMissingAccessPointFailsWithError() throws Exception {
         String owner = "failing@example.com";
@@ -167,7 +207,6 @@ class WebApplicationIntegrationTest {
         assertThat(reports.listFor(idOf(owner))).isEmpty();
     }
 
-    @Disabled("Needs real accounts for the report owner: the placeholder accounts port has no users. Enable with the security module.")
     @Test
     void expiredReportIsRemovedWithItsFile() throws Exception {
         String owner = "expiring@example.com";
@@ -187,7 +226,6 @@ class WebApplicationIntegrationTest {
                 .isZero();
     }
 
-    @Disabled("Needs real accounts for the report owner: the placeholder accounts port has no users. Enable with the security module.")
     @Test
     void listShowsTwentyLatestReportsOfTheOwnerOnly() throws Exception {
         String owner = "busy@example.com";
@@ -220,7 +258,7 @@ class WebApplicationIntegrationTest {
                 .andExpect(model().attributeExists("error"));
         mvc.perform(formLogin("/login").user("new@example.com").password("correct-horse-1"))
                 .andExpect(redirectedUrl("/login?error"));
-        mvc.perform(post("/admin/users/2/role")
+        mvc.perform(post("/admin/users/{id}/role", idOf("other@example.com"))
                         .param("role", "ANALYST")
                         .with(csrf())
                         .with(user("admin@example.com").roles("ADMIN")))
@@ -246,9 +284,9 @@ class WebApplicationIntegrationTest {
                 .andExpect(model().attributeExists("answer"));
     }
 
-    /** Stable stand-in for the account id of an email: the placeholder accounts port has no users. */
+    /** Stable {@code app_user} id of a test account. */
     private static UUID idOf(String email) {
-        return UUID.nameUUIDFromBytes(email.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return UUID.nameUUIDFromBytes(email.getBytes(StandardCharsets.UTF_8));
     }
 
     private UUID latestJob(String owner) {
