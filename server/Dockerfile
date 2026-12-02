@@ -10,8 +10,8 @@ WORKDIR /workspace
 # on a network without IPv6 (pass with --build-arg GRADLE_OPTS=...)
 ARG GRADLE_OPTS=""
 
-# The wrapper and the build scripts change rarely, so this layer is cached between builds
-COPY gradlew settings.gradle.kts build.gradle.kts ./
+# The wrapper, the build scripts and the dependency lock files change rarely, so this layer is cached between builds
+COPY gradlew settings.gradle.kts build.gradle.kts gradle.lockfile buildscript-gradle.lockfile ./
 COPY gradle gradle
 RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon --console=plain --version
 
