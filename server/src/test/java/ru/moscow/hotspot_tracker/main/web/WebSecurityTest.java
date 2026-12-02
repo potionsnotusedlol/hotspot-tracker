@@ -1,5 +1,8 @@
 package ru.moscow.hotspot_tracker.main.web;
 
+import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
+import ru.moscow.hotspot_tracker.main.web.port.Role;
+import org.junit.jupiter.api.BeforeEach;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -34,6 +37,18 @@ import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.HourlyLoad;
  * chain.
  */
 class WebSecurityTest extends WebLayerTestSupport {
+
+    private static final UUID USER_ID = UUID.fromString("88888888-8888-8888-8888-888888888888");
+    private static final UUID ADMIN_ID = UUID.fromString("99999999-9999-9999-9999-999999999999");
+
+    /** Report and profile pages look up the id of the signed-in account. */
+    @BeforeEach
+    void accounts() {
+        when(users.findCredentials("user@example.com")).thenReturn(Optional.of(
+                new UserAccountService.Credentials(USER_ID, "user@example.com", "hash", Role.USER)));
+        when(users.findCredentials("admin@example.com")).thenReturn(Optional.of(
+                new UserAccountService.Credentials(ADMIN_ID, "admin@example.com", "hash", Role.ADMIN)));
+    }
 
     @ParameterizedTest
     @ValueSource(

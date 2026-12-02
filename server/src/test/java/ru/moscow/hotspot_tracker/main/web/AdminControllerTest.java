@@ -2,7 +2,6 @@ package ru.moscow.hotspot_tracker.main.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -21,6 +20,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -40,10 +40,12 @@ import ru.moscow.hotspot_tracker.main.web.port.UserAccountService.UserAccount;
 class AdminControllerTest extends WebLayerTestSupport {
 
     private static final String ADMIN = "admin@example.com";
+    private static final UUID ADMIN_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
+    private static final UUID USER_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
 
     @Test
     void dashboardShowsUsersParametersLogsAndThirtyDaysOfUsage() throws Exception {
-        when(users.findAll()).thenReturn(List.of(new UserAccount(1, ADMIN, Role.ADMIN)));
+        when(users.findAll()).thenReturn(List.of(new UserAccount(ADMIN_ID, ADMIN, Role.ADMIN)));
         when(modelParams.findAll())
                 .thenReturn(List.of(new ModelParam("k", "v", 3, ADMIN, Instant.parse("2026-11-20T10:00:00Z"))));
         when(audit.recent(50))
@@ -51,7 +53,7 @@ class AdminControllerTest extends WebLayerTestSupport {
 
         Map<String, Object> page = mvc.perform(get("/admin").with(admin()))
                 .andExpect(status().isOk())
-                .andExpect(model().attribute("users", List.of(new UserAccount(1, ADMIN, Role.ADMIN))))
+                .andExpect(model().attribute("users", List.of(new UserAccount(ADMIN_ID, ADMIN, Role.ADMIN))))
                 .andExpect(model().attribute("usageDays", 30))
                 .andReturn()
                 .getModelAndView()
@@ -74,25 +76,25 @@ class AdminControllerTest extends WebLayerTestSupport {
 
     @Test
     void adminCannotTakeAdminRoleFromThemselves() throws Exception {
-        when(users.findAll()).thenReturn(List.of(new UserAccount(1, ADMIN, Role.ADMIN)));
+        when(users.findAll()).thenReturn(List.of(new UserAccount(ADMIN_ID, ADMIN, Role.ADMIN)));
 
-        mvc.perform(post("/admin/users/1/role")
+        mvc.perform(post("/admin/users/" + ADMIN_ID + "/role")
                         .param("role", "USER")
                         .with(csrf())
                         .with(admin()))
                 .andExpect(redirectedUrl("/admin"))
                 .andExpect(flash().attributeExists("error"));
 
-        verify(users, never()).changeRole(anyLong(), any(), anyString());
+        verify(users, never()).changeRole(any(UUID.class), any(), anyString());
     }
 
     @Test
     void roleChangeIsMadeInTheNameOfTheAdmin() throws Exception {
         when(users.findAll())
                 .thenReturn(List.of(
-                        new UserAccount(1, ADMIN, Role.ADMIN), new UserAccount(2, "user@example.com", Role.USER)));
+                        new UserAccount(ADMIN_ID, ADMIN, Role.ADMIN), new UserAccount(USER_ID, "user@example.com", Role.USER)));
 
-        mvc.perform(post("/admin/users/2/role")
+        mvc.perform(post("/admin/users/" + USER_ID + "/role")
                         .param("role", "ANALYST")
                         .with(csrf())
                         .with(admin()))
@@ -100,14 +102,14 @@ class AdminControllerTest extends WebLayerTestSupport {
                 .andExpect(flash().attributeExists("message"))
                 .andExpect(flash().attributeCount(1));
 
-        verify(users).changeRole(2, Role.ANALYST, ADMIN);
+        verify(users).changeRole(USER_ID, Role.ANALYST, ADMIN);
     }
 
     @Test
     void roleChangeErrorIsShownToTheAdmin() throws Exception {
-        doThrow(new IllegalArgumentException("not available")).when(users).changeRole(2, Role.ADMIN, ADMIN);
+        doThrow(new IllegalArgumentException("not available")).when(users).changeRole(USER_ID, Role.ADMIN, ADMIN);
 
-        mvc.perform(post("/admin/users/2/role")
+        mvc.perform(post("/admin/users/" + USER_ID + "/role")
                         .param("role", "ADMIN")
                         .with(csrf())
                         .with(admin()))
@@ -117,12 +119,12 @@ class AdminControllerTest extends WebLayerTestSupport {
 
     @Test
     void unknownRoleIsBadRequest() throws Exception {
-        mvc.perform(post("/admin/users/2/role")
+        mvc.perform(post("/admin/users/" + USER_ID + "/role")
                         .param("role", "ROOT")
                         .with(csrf())
                         .with(admin()))
                 .andExpect(status().isBadRequest());
-        verify(users, never()).changeRole(anyLong(), any(), anyString());
+        verify(users, never()).changeRole(any(UUID.class), any(), anyString());
     }
 
     @Test

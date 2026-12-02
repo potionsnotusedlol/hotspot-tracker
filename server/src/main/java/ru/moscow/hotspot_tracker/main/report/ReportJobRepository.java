@@ -8,7 +8,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface ReportJobRepository extends JpaRepository<ReportJob, UUID> {
 
-    List<ReportJob> findTop20ByOwnerEmailOrderByCreatedAtDesc(String ownerEmail);
+    List<ReportJob> findTop20ByUserIdOrderByCreatedAtDesc(UUID userId);
 
     List<ReportJob> findByExpiresAtBefore(Instant moment);
 

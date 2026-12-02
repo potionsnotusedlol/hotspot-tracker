@@ -32,7 +32,7 @@ public class ReportJob {
 
     private String errorMessage;
 
-    private String ownerEmail;
+    private UUID userId;
 
     private Instant createdAt;
 
@@ -44,11 +44,11 @@ public class ReportJob {
         // Для JPA
     }
 
-    ReportJob(UUID id, ReportType reportType, String parameters, String ownerEmail, Instant createdAt) {
+    ReportJob(UUID id, ReportType reportType, String parameters, UUID userId, Instant createdAt) {
         this.id = id;
         this.reportType = reportType;
         this.parameters = parameters;
-        this.ownerEmail = ownerEmail;
+        this.userId = userId;
         this.createdAt = createdAt;
         this.status = ReportStatus.PENDING;
     }
@@ -99,8 +99,8 @@ public class ReportJob {
         return errorMessage;
     }
 
-    public String getOwnerEmail() {
-        return ownerEmail;
+    public UUID getUserId() {
+        return userId;
     }
 
     public Instant getCreatedAt() {

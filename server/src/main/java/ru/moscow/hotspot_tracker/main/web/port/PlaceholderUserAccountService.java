@@ -2,6 +2,7 @@ package ru.moscow.hotspot_tracker.main.web.port;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
@@ -19,7 +20,7 @@ class PlaceholderUserAccountService implements UserAccountService {
     }
 
     @Override
-    public void changeRole(long id, Role role, String actor) {
+    public void changeRole(UUID id, Role role, String actor) {
         throw new IllegalArgumentException("Управление ролями появится с модулем безопасности");
     }
 

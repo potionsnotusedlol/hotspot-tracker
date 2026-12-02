@@ -35,7 +35,7 @@ public class ReportService {
     }
 
     /** Ставит отчёт в очередь и сразу возвращает задачу в статусе PENDING. */
-    public ReportJob request(ReportType type, ReportParams params, String owner, boolean admin) {
+    public ReportJob request(ReportType type, ReportParams params, UUID owner, boolean admin) {
         if (type.adminOnly() && !admin) {
             throw new AccessDeniedException("Этот отчёт доступен только администратору");
         }
@@ -72,20 +72,20 @@ public class ReportService {
         }
     }
 
-    public List<ReportJob> listFor(String owner) {
-        return jobs.findTop20ByOwnerEmailOrderByCreatedAtDesc(owner);
+    public List<ReportJob> listFor(UUID owner) {
+        return jobs.findTop20ByUserIdOrderByCreatedAtDesc(owner);
     }
 
-    public ReportJob find(UUID id, String user, boolean admin) {
+    public ReportJob find(UUID id, UUID user, boolean admin) {
         ReportJob job = jobs.findById(id).orElseThrow(() -> new NoSuchElementException("Отчёт не найден"));
-        if (!admin && !job.getOwnerEmail().equals(user)) {
+        if (!admin && !job.getUserId().equals(user)) {
             throw new NoSuchElementException("Отчёт не найден");
         }
         return job;
     }
 
     /** Путь к готовому файлу. Пока отчёт не готов, файла нет. */
-    public Path readyFile(UUID id, String user, boolean admin) {
+    public Path readyFile(UUID id, UUID user, boolean admin) {
         ReportJob job = find(id, user, admin);
         if (job.getStatus() != ReportStatus.DONE) {
             throw new NoSuchElementException("Отчёт ещё не готов");

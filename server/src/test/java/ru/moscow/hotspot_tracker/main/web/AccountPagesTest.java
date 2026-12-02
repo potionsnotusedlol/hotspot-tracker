@@ -1,5 +1,6 @@
 package ru.moscow.hotspot_tracker.main.web;
 
+import java.util.UUID;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -38,7 +39,7 @@ class AccountPagesTest extends WebLayerTestSupport {
 
     @Test
     void validRegistrationRedirectsToLogin() throws Exception {
-        when(users.register("new@example.com", PASSWORD)).thenReturn(new UserAccount(9, "new@example.com", Role.USER));
+        when(users.register("new@example.com", PASSWORD)).thenReturn(new UserAccount(UUID.fromString("77777777-7777-7777-7777-777777777777"), "new@example.com", Role.USER));
 
         mvc.perform(register("  new@example.com ", PASSWORD, PASSWORD))
                 .andExpect(redirectedUrl("/login"))

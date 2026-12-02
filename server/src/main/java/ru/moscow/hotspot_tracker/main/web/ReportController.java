@@ -29,6 +29,7 @@ import ru.moscow.hotspot_tracker.main.report.ReportParams;
 import ru.moscow.hotspot_tracker.main.report.ReportService;
 import ru.moscow.hotspot_tracker.main.report.ReportStatus;
 import ru.moscow.hotspot_tracker.main.report.ReportType;
+import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
 
 /** Страница отчётов (FR-REP-01…06): создание, статус и скачивание Excel. */
 @Controller
@@ -38,9 +39,11 @@ class ReportController {
             DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.of("Europe/Moscow"));
 
     private final ReportService reports;
+    private final UserAccountService accounts;
 
-    ReportController(ReportService reports) {
+    ReportController(ReportService reports, UserAccountService accounts) {
         this.reports = reports;
+        this.accounts = accounts;
     }
 
     @GetMapping("/reports")
@@ -67,7 +70,7 @@ class ReportController {
                   RedirectAttributes redirect) {
         ReportParams params = new ReportParams(accessPointId, okrug, district, days);
         try {
-            reports.request(type, params, auth.getName(), isAdmin(auth));
+            reports.request(type, params, currentUserId(auth), isAdmin(auth));
             if (htmxRequest == null) {
                 redirect.addFlashAttribute("message", "Отчёт поставлен в очередь. Статус обновится сам.");
                 return "redirect:/reports";
@@ -95,7 +98,7 @@ class ReportController {
     @GetMapping("/reports/{id}/file")
     ResponseEntity<Resource> download(@PathVariable UUID id, Authentication auth) {
         try {
-            Path file = reports.readyFile(id, auth.getName(), isAdmin(auth));
+            Path file = reports.readyFile(id, currentUserId(auth), isAdmin(auth));
             return ResponseEntity.ok()
                     .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"wifi-report-" + id + ".xlsx\"")
                     .contentType(MediaType.parseMediaType(
@@ -107,12 +110,19 @@ class ReportController {
     }
 
     private List<ReportRow> rows(Authentication auth) {
-        return reports.listFor(auth.getName()).stream().map(ReportRow::of).toList();
+        return reports.listFor(currentUserId(auth)).stream().map(ReportRow::of).toList();
     }
 
     private boolean hasActive(Authentication auth) {
-        return reports.listFor(auth.getName()).stream()
+        return reports.listFor(currentUserId(auth)).stream()
                 .anyMatch(j -> j.getStatus() == ReportStatus.PENDING || j.getStatus() == ReportStatus.RUNNING);
+    }
+
+    /** Id пользователя из таблицы app_user по email, с которым он вошёл. */
+    private UUID currentUserId(Authentication auth) {
+        return accounts.findCredentials(auth.getName())
+                .map(UserAccountService.Credentials::id)
+                .orElseThrow(() -> new AccessDeniedException("Учётная запись не найдена"));
     }
 
     private static boolean isAdmin(Authentication auth) {

@@ -36,7 +36,7 @@ import org.springframework.security.access.AccessDeniedException;
  */
 class ReportServiceTest {
 
-    private static final String OWNER = "owner@example.com";
+    private static final UUID OWNER = UUID.fromString("11111111-1111-1111-1111-111111111111");
 
     @TempDir
     Path tempDir;
@@ -59,7 +59,7 @@ class ReportServiceTest {
                 service.request(ReportType.DISTRICT, new ReportParams(null, "Okrug", "District", null), OWNER, false);
 
         assertThat(job.getStatus()).isEqualTo(ReportStatus.PENDING);
-        assertThat(job.getOwnerEmail()).isEqualTo(OWNER);
+        assertThat(job.getUserId()).isEqualTo(OWNER);
         assertThat(job.getReportType()).isEqualTo(ReportType.DISTRICT);
         assertThat(job.getCreatedAt()).isCloseTo(Instant.now(), within());
         assertThat(ReportParams.fromQuery(job.getParameters()))
@@ -87,7 +87,7 @@ class ReportServiceTest {
 
     @Test
     void adminCanRequestUsageReport() {
-        ReportJob job = service.request(ReportType.USAGE, new ReportParams(null, null, null, 7), "admin@x.ru", true);
+        ReportJob job = service.request(ReportType.USAGE, new ReportParams(null, null, null, 7), UUID.randomUUID(), true);
 
         assertThat(job.getStatus()).isEqualTo(ReportStatus.PENDING);
         verify(worker).generate(job.getId());
@@ -148,7 +148,7 @@ class ReportServiceTest {
     @Test
     void listShowsTheLatestJobsOfTheOwner() {
         List<ReportJob> latest = List.of(job(ReportStatus.DONE, OWNER));
-        when(jobs.findTop20ByOwnerEmailOrderByCreatedAtDesc(OWNER)).thenReturn(latest);
+        when(jobs.findTop20ByUserIdOrderByCreatedAtDesc(OWNER)).thenReturn(latest);
 
         assertThat(service.listFor(OWNER)).isEqualTo(latest);
     }
@@ -167,9 +167,9 @@ class ReportServiceTest {
         when(jobs.findById(missing)).thenReturn(Optional.empty());
 
         NoSuchElementException foreign = org.junit.jupiter.api.Assertions.assertThrows(
-                NoSuchElementException.class, () -> service.find(job.getId(), "other@example.com", false));
+                NoSuchElementException.class, () -> service.find(job.getId(), UUID.randomUUID(), false));
         NoSuchElementException absent = org.junit.jupiter.api.Assertions.assertThrows(
-                NoSuchElementException.class, () -> service.find(missing, "other@example.com", false));
+                NoSuchElementException.class, () -> service.find(missing, UUID.randomUUID(), false));
         assertThat(foreign.getMessage()).isEqualTo(absent.getMessage());
     }
 
@@ -177,15 +177,15 @@ class ReportServiceTest {
     void adminFindsAnyReport() {
         ReportJob job = stored(job(ReportStatus.DONE, OWNER));
 
-        assertThat(service.find(job.getId(), "admin@example.com", true)).isSameAs(job);
+        assertThat(service.find(job.getId(), UUID.randomUUID(), true)).isSameAs(job);
     }
 
     @Test
-    void ownerEmailIsComparedExactly() {
+    void anotherUserCannotFindTheReport() {
         ReportJob job = stored(job(ReportStatus.DONE, OWNER));
 
         assertThatExceptionOfType(NoSuchElementException.class)
-                .isThrownBy(() -> service.find(job.getId(), "OWNER@example.com", false));
+                .isThrownBy(() -> service.find(job.getId(), UUID.randomUUID(), false));
     }
 
     @Test
@@ -218,7 +218,7 @@ class ReportServiceTest {
         stored(job);
 
         assertThatExceptionOfType(NoSuchElementException.class)
-                .isThrownBy(() -> service.readyFile(job.getId(), "other@example.com", false));
+                .isThrownBy(() -> service.readyFile(job.getId(), UUID.randomUUID(), false));
     }
 
     @Test
@@ -249,7 +249,7 @@ class ReportServiceTest {
         return job;
     }
 
-    private static ReportJob job(ReportStatus status, String owner) {
+    private static ReportJob job(ReportStatus status, UUID owner) {
         ReportJob job = new ReportJob(UUID.randomUUID(), ReportType.MOSCOW, "", owner, Instant.now());
         if (status == ReportStatus.RUNNING) {
             job.markRunning();

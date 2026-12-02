@@ -48,7 +48,7 @@ class ReportWorkerTest {
                 UUID.randomUUID(),
                 ReportType.DISTRICT,
                 new ReportParams(null, "Okrug", "District", null).toQuery(),
-                "owner@example.com",
+                UUID.fromString("11111111-1111-1111-1111-111111111111"),
                 Instant.now());
         when(jobs.findById(job.getId())).thenReturn(Optional.of(job));
         doAnswer(inv -> {

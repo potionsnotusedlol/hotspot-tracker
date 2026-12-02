@@ -6,6 +6,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.UUID;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -69,7 +70,7 @@ class AdminController {
     }
 
     @PostMapping("/users/{id}/role")
-    String changeRole(@PathVariable long id, @RequestParam Role role,
+    String changeRole(@PathVariable UUID id, @RequestParam Role role,
                       Authentication auth, RedirectAttributes redirect) {
         try {
             // Админ не может снять роль с себя: иначе легко потерять доступ к панели
@@ -100,8 +101,8 @@ class AdminController {
         return "redirect:/admin";
     }
 
-    private boolean isSelf(long id, Authentication auth) {
-        return users.findAll().stream().anyMatch(u -> u.id() == id && u.email().equals(auth.getName()));
+    private boolean isSelf(UUID id, Authentication auth) {
+        return users.findAll().stream().anyMatch(u -> u.id().equals(id) && u.email().equals(auth.getName()));
     }
 
     record ParamRow(String key, String value, int version, String changedBy, String changedAt) {
