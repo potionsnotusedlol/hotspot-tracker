@@ -195,7 +195,12 @@ public class AuthServiceImpl implements AuthService {
         return emailTaken(null);
     }
 
-    /** Same as {@link #emailTaken()}, keeping the database error that revealed the duplicate. */
+    /**
+     * Same as {@link #emailTaken()}, keeping the database error that revealed the duplicate.
+     *
+     * <p>The PostgreSQL message of the unique index contains the duplicated email, so this exception must never be
+     * logged together with its cause.
+     */
     private static ApiException emailTaken(Throwable cause) {
         return new ApiException(409, ErrorCode.EMAIL_TAKEN, "Email is already registered.", Map.of(), cause);
     }

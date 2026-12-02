@@ -26,8 +26,9 @@ public class ApiException extends RuntimeException {
     }
 
     /**
-     * Same as {@link #ApiException(int, ErrorCode, String, Map)}, keeping the exception that caused it for the logs.
-     * The cause is never shown to the client.
+     * Same as {@link #ApiException(int, ErrorCode, String, Map)}, keeping the exception that caused it for debugging.
+     * The cause is never shown to the client and may contain personal data (for example, a database error with the
+     * duplicated value), so code that logs an {@code ApiException} must not log its cause.
      */
     public ApiException(int status, ErrorCode code, String detail, Map<String, String> errors, Throwable cause) {
         super(detail, cause);
