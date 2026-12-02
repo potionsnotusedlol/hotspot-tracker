@@ -1,25 +1,31 @@
 # server side
 
-server/src/* @VasyaSamosval22 @Turbofen156
+server/src/* @potionsnotusedlol @VasyaSamosval22 @Turbofen156
 
 # client side
 
-client/ @Turbofen156 @temychem
-android/ @Mother-nud-jpg
-tgbot/ @Riri4ek053
+client/ @potionsnotusedlol @Turbofen156 @temychem
+android/ @potionsnotusedlol @Mother-nud-jpg
+tgbot/ @potionsnotusedlol
+
+# load tests
+
+loadtests/ @potionsnotusedlol
 
 # ops
 
-.gitattributes @Tsaryapkin00
-*.yaml @Tsaryapkin00
-*.yml @Tsaryapkin00
-.editorconfig @Tsaryapkin00
-ops/ @Tsaryapkin00
-.github/ @Tsaryapkin00
-*gradle* @Tsaryapkin00
-server/Dockerfile @Tsaryapkin00
-server/Dockerfile.dockerignore @Tsaryapkin00
+.gitattributes @potionsnotusedlol @Tsaryapkin00
+*.yaml @potionsnotusedlol @Tsaryapkin00
+*.yml @potionsnotusedlol @Tsaryapkin00
+.editorconfig @potionsnotusedlol @Tsaryapkin00
+ops/ @potionsnotusedlol @Tsaryapkin00
+.github/ @potionsnotusedlol @Tsaryapkin00
+*gradle* @potionsnotusedlol @Tsaryapkin00
+server/Dockerfile @potionsnotusedlol @Tsaryapkin00
+server/Dockerfile.dockerignore @potionsnotusedlol @Tsaryapkin00
 
 # documentation
 
-data/ @nobodyallowed
+/README.MD @potionsnotusedlol
+
+data/ @potionsnotusedlol @nobodyallowed
