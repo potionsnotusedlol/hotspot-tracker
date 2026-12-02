@@ -11,6 +11,14 @@ buildscript {
 	dependencyLocking {
 		lockMode = org.gradle.api.artifacts.dsl.LockMode.STRICT
 	}
+	// The plugins bring versions with known vulnerabilities (HIGH in Trivy); raise them to the nearest fixed ones
+	dependencies {
+		classpath(platform("com.fasterxml.jackson:jackson-bom:2.22.4"))
+		constraints {
+			classpath("com.google.guava:guava:33.7.2-jre")
+			classpath("org.jsoup:jsoup:1.23.2")
+		}
+	}
 }
 
 plugins {
