@@ -75,6 +75,12 @@ dependencyManagement {
 	}
 }
 
+// Шаблоны и статика из client/ попадают в jar: templates/ и static/ в корне classpath
+tasks.processResources {
+	from("../client/templates") { into("templates") }
+	from("../client/static") { into("static") }
+}
+
 tasks.withType<Test> {
 	useJUnitPlatform()
 	finalizedBy(tasks.jacocoTestReport)

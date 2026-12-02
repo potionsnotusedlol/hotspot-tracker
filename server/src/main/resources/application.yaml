@@ -3,13 +3,8 @@ spring:
     name: main
   jpa:
     open-in-view: false
-  thymeleaf:
-    # Шаблоны лежат в client/, а не в classpath. Путь задаётся переменной, по умолчанию ../client от каталога server/
-    prefix: file:${WEB_CLIENT_DIR:../client}/templates/
-  web:
-    resources:
-      # Статика из client/static; webjars (htmx, chart.js, leaflet) отдаются отдельно
-      static-locations: file:${WEB_CLIENT_DIR:../client}/static/
+  # Шаблоны и статика из client/ копируются в jar при сборке (build.gradle.kts, processResources),
+  # поэтому работают и из jar, и в Docker-образе. Отдельных путей к файлам не задаём.
 
 hotspot:
   web:

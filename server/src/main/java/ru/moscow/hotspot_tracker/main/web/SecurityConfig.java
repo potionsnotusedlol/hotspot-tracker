@@ -11,7 +11,7 @@ import org.springframework.security.web.SecurityFilterChain;
  * Правила доступа веба (FR-AUTH-04, FR-WEB-07). Каталог и статистика открыты всем,
  * отчёты и чат нужны входу, админка только роли ADMIN.
  */
-@Configuration
+@Configuration("webSecurityConfig")
 @EnableWebSecurity
 class SecurityConfig {
 
@@ -42,7 +42,7 @@ class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/", "/catalog", "/catalog/rows", "/catalog/districts", "/access-points/**",
                                 "/map", "/map/points", "/stats", "/stats/**", "/login", "/register",
-                                "/css/**", "/js/**", "/webjars/**", "/error")
+                                "/css/**", "/js/**", "/webjars/**", "/error", "/actuator/health/**")
                         .permitAll()
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
