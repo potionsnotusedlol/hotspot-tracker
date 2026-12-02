@@ -39,7 +39,7 @@ class CsvFormatResolverTest {
     /** A byte that is invalid in UTF-8 and has no mapping in Windows-1251. */
     private static final int INVALID_IN_BOTH = 0x98;
 
-    private static final String CYRILLIC = "\u0418\u043C\u044F";
+    private static final String CYRILLIC = "Имя";
 
     @TempDir
     Path directory;
