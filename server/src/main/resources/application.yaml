@@ -19,3 +19,12 @@ hotspot:
   reports:
     # Готовые Excel-файлы, по умолчанию в var/ в корне репозитория
     storage-dir: ${REPORTS_DIR:../var/reports}
+
+app:
+  jwt:
+    issuer: hotspot-tracker
+    audience: hotspot-tracker-api
+    access-ttl: 15m
+    refresh-ttl: 30d
+    private-key: ${JWT_PRIVATE_KEY:}
+    public-key: ${JWT_PUBLIC_KEY:}
