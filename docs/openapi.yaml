@@ -27,6 +27,8 @@ servers:
 tags:
   - name: access-points
     description: Wi-Fi access points.
+  - name: dictionaries
+    description: Reference data for filters (administrative areas and districts).
 
 security:
   - bearerAuth: []
@@ -43,16 +45,39 @@ paths:
 
         | Content | Access for GUEST | Access for USER/ANALYST/ADMIN |
         |---|---|---|
-        | Basic point info (name, address, administrative area, district, coordinates, status) | yes | yes |
+        | Basic point info (name, address, administrative area, district, coordinates, status, number of access points, coverage radius) | yes | yes |
         | `nearestStop`, `peakLoad`, `loadLevel` fields in response | no (no fields) | yes |
         | `transportType`, `distanceTo`, `loadFrom/To` filters | no, 401 | yes |
         | `nearestStopDistance`, `peakLoad` sorting | no, 401 | yes |
-        | `page` max number | 4 [may be more] | no restrictions |
+        | `page` max number | 4 [may be more] | offset (`page` × `size`) up to 10 000, use `cursor` beyond it |
         | `cursor` parameter (keyset-pagination) | no, 401 (page limit bypassed otherwise) | yes |
         | `size` max value | 20 [may be more] | 100 |
 
-        Page numbering is 0-based. `cursor` parameter is an alternative for `page` (keyset-pagination):
-        `cursor` and `page` can't be passed simultaneously.
+        **Pagination.** There are two modes, chosen by the request:
+
+        | | Page mode (no `cursor`) | Cursor mode (`cursor` given) |
+        |---|---|---|
+        | Request | `page` (0-based), `size` | `cursor`, `size` |
+        | `page`, `totalElements`, `totalPages` in response | always numbers | always `null` |
+        | `nextCursor` | for USER and greater, unless it is the last page | unless it is the last page |
+
+        * Without `page` and `cursor` the first page is returned (`page: 0`).
+        * `page` together with `cursor` is 400 `validation-error`.
+        * The first cursor comes from `nextCursor` of a page-mode response, including the last page
+          that the offset limit allows.
+        * A cursor is opaque and bound to the filters and `sort` of the request that produced it. The client
+          repeats them unchanged (an absent `sort` means the default one). `size` may change.
+        * A cursor that is damaged, does not match the filters or `sort`, or became outdated after a data
+          import is 400 `invalid-cursor`. The client starts again without a cursor.
+
+        **Limits and validation:**
+        * a GUEST asking for `page` above 4 or `size` above 20 gets 401 `login-required`;
+        * for other roles an offset (`page` × `size`) above 10 000 is 400, the client continues with `cursor`;
+        * `loadFrom` greater than `loadTo` is 400.
+        * access rules are checked before parameter validation: a request that breaks both gets 401, not 400.
+
+        **Caching:** the response has an `ETag`. A request with a matching `If-None-Match` gets 304 without a body.
+        Guest and authorized responses differ, so the response varies by `Authorization`.
 
         If token is passed but not valid (fake, outdated), response is 401 even if the request could be
         done as guest. The client will acknowledge the need for token update.
@@ -61,6 +86,7 @@ paths:
         - bearerAuth: []
       x-access:
         minRole: GUEST
+        maxOffset: 10000
         restrictions:
           GUEST:
             maxPage: 4
@@ -71,8 +97,8 @@ paths:
       parameters:
         - name: page
           in: query
-          description: Page number, 0-based.
-          schema: {type: integer, minimum: 0}
+          description: Page number, 0-based. Cannot be used with `cursor`.
+          schema: {type: integer, minimum: 0, maximum: 10000}
         - name: size
           in: query
           description: Page size. 20 and less for GUEST.
@@ -80,36 +106,38 @@ paths:
         - name: cursor
           in: query
           x-min-role: USER
-          description: Next page cursor from `nextCursor` field. Cannot be with `page`. For USER and greater.
+          description: "`nextCursor` of the previous response, with the same filters and `sort`. Cannot be with `page`. For USER and greater."
           schema: {type: string, maxLength: 512}
         - name: sort
           in: query
           style: form
           explode: true
           description: |
-            Field and orientation divided by a comma, e.g. `name,asc`. Can be repeated up to 3 times.
-            Accessible fields: `name`, `admArea`, `district`, `status`.
+            Field and orientation divided by a comma, e.g. `district,asc`. Can be repeated up to 3 times.
+            Accessible fields: `admArea`, `district` (both by name), `status`.
             `nearestStopDistance`, `peakLoad` for USER and greater.
+            `id` ascending is always applied last, so the order of pages is stable.
+            Points without a value (`nearestStopDistance`, `peakLoad`) come last for both `asc` and `desc`.
           schema:
             type: array
             maxItems: 3
             uniqueItems: true
-            default: ["name,asc"]
+            default: ["district,asc"]
             items:
               type: string
-              pattern: '^(name|admArea|district|status|nearestStopDistance|peakLoad),(asc|desc)$'
+              pattern: '^(admArea|district|status|nearestStopDistance|peakLoad),(asc|desc)$'
         - name: q
           in: query
-          description: Name and address search (non-exact, trigrams).
+          description: Address search (non-exact, trigrams).
           schema: { type: string, minLength: 3, maxLength: 100 }
-        - name: admArea
+        - name: admAreaId
           in: query
-          description: Administrative area (code from reference book). [Code format might be clarified in datasets]
-          schema: { type: string, maxLength: 50, examples: ["ЦАО"] }
-        - name: district
+          description: Administrative area, `id` from `GET /api/v1/dictionaries/areas`.
+          schema: { type: integer, format: int32, minimum: 1 }
+        - name: districtId
           in: query
-          description: District.
-          schema: { type: string, maxLength: 100, examples: ["Тверской"] }
+          description: District, `id` from `GET /api/v1/dictionaries/areas`.
+          schema: { type: integer, format: int32, minimum: 1 }
         - name: status
           in: query
           description: Point status. [Values can be clarified after data analysis]
@@ -134,9 +162,14 @@ paths:
           x-min-role: USER
           description: Calculated peak load, less than or equal to (per./point). For USER and greater.
           schema: { type: number, minimum: 0 }
+        - {$ref: '#/components/parameters/ifNoneMatch'}
       responses:
         '200':
           description: Points page is accessible.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            Vary: { $ref: '#/components/headers/VaryAuthorization' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PageOfAccessPoints' }
@@ -146,19 +179,23 @@ paths:
                   value:
                     content:
                       - id: 1001
-                        name: "Point by the park entrance"
+                        name: "Городской Wi-Fi"
                         address: "ул. Крымский Вал, 9с9"
-                        admArea: "ЦАО"
-                        district: "Якиманка"
+                        admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                        district: { id: 11, name: "Якиманка" }
                         location: { lat: 55.731513, lon: 37.603104 }
                         status: ACTIVE
+                        accessPointCount: 1
+                        coverageRadiusM: 50
                       - id: 1002
-                        name: "Point on the square"
+                        name: "Городской Wi-Fi"
                         address: "пл. Манежная, 1с2"
-                        admArea: "ЦАО"
-                        district: "Тверской"
+                        admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                        district: { id: 12, name: "Тверской" }
                         location: { lat: 55.755804, lon: 37.614608 }
                         status: ACTIVE
+                        accessPointCount: 1
+                        coverageRadiusM: 50
                     page: 0
                     size: 20
                     totalElements: 2
@@ -169,30 +206,57 @@ paths:
                   value:
                     content:
                       - id: 1001
-                        name: "Point by the park entrance"
+                        name: "Городской Wi-Fi"
                         address: "ул. Крымский Вал, 9с9"
-                        admArea: "ЦАО"
-                        district: "Якиманка"
+                        admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                        district: { id: 11, name: "Якиманка" }
                         location: { lat: 55.731513, lon: 37.603104 }
                         status: ACTIVE
+                        accessPointCount: 1
+                        coverageRadiusM: 50
                         nearestStop: { id: 1234, name: "Парк Горького", types: [BUS, ELECTRIC_BUS], distanceM: 130 }
                         peakLoad: 42.5
                         loadLevel: MEDIUM
                       - id: 1002
-                        name: "Point on the square"
+                        name: "Городской Wi-Fi"
                         address: "пл. Манежная, 1с2"
-                        admArea: "ЦАО"
-                        district: "Тверской"
+                        admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                        district: { id: 12, name: "Тверской" }
                         location: { lat: 55.755804, lon: 37.614608 }
                         status: ACTIVE
+                        accessPointCount: 1
+                        coverageRadiusM: 50
                         nearestStop: {id: 1235,  name: "Манежная площадь", types: [BUS, ELECTRIC_BUS], distanceM: 200 }
                         peakLoad: 77.1
                         loadLevel: HIGH
                     page: 0
-                    size: 20
-                    totalElements: 2
-                    totalPages: 1
-                    nextCursor: null
+                    size: 2
+                    totalElements: 4822
+                    totalPages: 2411
+                    nextCursor: "eyJkIjoi0KLQstC10YDRgdC60L7QuSIsImlkIjoxMDAyfQ"
+                userCursor:
+                  summary: Next portion requested with `cursor`
+                  value:
+                    content:
+                      - id: 1003
+                        name: "Городской Wi-Fi"
+                        address: "Тверская ул., 13"
+                        admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                        district: { id: 12, name: "Тверской" }
+                        location: { lat: 55.761700, lon: 37.608600 }
+                        status: ACTIVE
+                        accessPointCount: 2
+                        coverageRadiusM: 50
+                        nearestStop: null
+                        peakLoad: null
+                        loadLevel: null
+                    page: null
+                    size: 2
+                    totalElements: null
+                    totalPages: null
+                    nextCursor: "eyJkIjoi0KLQstC10YDRgdC60L7QuSIsImlkIjoxMDAzfQ"
+        '304':
+          $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -227,22 +291,26 @@ paths:
                   summary: Response for guest, without NearestStop, LoadLevel, PeakLoad.
                   value:
                     id: 1001
-                    name: "Point by the park entrance"
+                    name: "Городской Wi-Fi"
                     address: "ул. Крымский Вал, 9с9"
-                    admArea: "ЦАО"
-                    district: "Якиманка"
+                    admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                    district: { id: 11, name: "Якиманка" }
                     location: { lat: 55.731513, lon: 37.603104 }
                     status: ACTIVE
+                    accessPointCount: 1
+                    coverageRadiusM: 50
                 user:
                   summary: Response to authorized user, no fields are absent.
                   value:
                     id: 1001
-                    name: "Point by the park entrance"
+                    name: "Городской Wi-Fi"
                     address: "ул. Крымский Вал, 9с9"
-                    admArea: "ЦАО"
-                    district: "Якиманка"
+                    admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                    district: { id: 11, name: "Якиманка" }
                     location: { lat: 55.731513, lon: 37.603104 }
                     status: ACTIVE
+                    accessPointCount: 1
+                    coverageRadiusM: 50
                     nearestStop: { id: 1234, name: "Парк Горького", types: [BUS, ELECTRIC_BUS], distanceM: 130 }
                     peakLoad: 42.5
                     loadLevel: MEDIUM
@@ -452,6 +520,53 @@ paths:
         '500':
           {$ref: '#/components/responses/InternalError'}
 
+  /api/v1/dictionaries/areas:
+    get:
+      tags: [dictionaries]
+      operationId: listAreas
+      summary: Administrative areas with their districts.
+      description: |
+        **Who can call:** anyone. Token is not required.
+
+        The whole tree in one response, for filter drop-downs. Areas and districts are sorted by name.
+        The data changes only on import, so clients should keep it and revalidate with `If-None-Match`.
+      security:
+        - {}
+        - bearerAuth: []
+      x-access:
+        minRole: GUEST
+      parameters:
+        - {$ref: '#/components/parameters/ifNoneMatch'}
+      responses:
+        '200':
+          description: All administrative areas.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Cache-Control:
+              schema: { type: string }
+              description: Shared cache is allowed, the data is the same for everyone.
+              example: public, max-age=3600
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AdmAreaWithDistricts' }
+              example:
+                - id: 1
+                  name: "Центральный административный округ"
+                  shortName: "ЦАО"
+                  districts:
+                    - { id: 12, name: "Тверской" }
+                    - { id: 11, name: "Якиманка" }
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -503,15 +618,25 @@ components:
     
     AccessPoint:
       type: object
-      required: [id, name, address, admArea, district, location, status]
+      required: [id, name, address, admArea, district, location, status, accessPointCount, coverageRadiusM]
       properties: 
         id: { type: integer, format: int64 }
         name: { type: string }
         address: { type: string }
-        admArea: { type: string }
-        district: { type: string }
+        admArea: { $ref: '#/components/schemas/AdmArea' }
+        district: { $ref: '#/components/schemas/District' }
         location: { $ref: '#/components/schemas/GeoPoint' }
         status: { $ref: '#/components/schemas/AccessPointStatus' }
+        accessPointCount:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Number of physical access points installed at this location (one set of coordinates).
+        coverageRadiusM:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Coverage zone of the location in meters.
         nearestStop:
           oneOf:
             - $ref: '#/components/schemas/NearestStop'
@@ -538,6 +663,32 @@ components:
 
               Field is absent for GUEST.
 
+    AdmArea:
+      type: object
+      required: [id, name, shortName]
+      properties:
+        id: { type: integer, format: int32, minimum: 1 }
+        name: { type: string, examples: ["Центральный административный округ"] }
+        shortName: { type: string, examples: ["ЦАО"] }
+
+    District:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer, format: int32, minimum: 1 }
+        name: { type: string, examples: ["Тверской"] }
+
+    AdmAreaWithDistricts:
+      type: object
+      required: [id, name, shortName, districts]
+      properties:
+        id: { type: integer, format: int32, minimum: 1 }
+        name: { type: string }
+        shortName: { type: string }
+        districts:
+          type: array
+          items: { $ref: '#/components/schemas/District' }
+
     PageOfAccessPoints:
       type: object
       required: [content, page, size, totalElements, totalPages, nextCursor]
@@ -545,13 +696,13 @@ components:
         content:
           type: array
           items: { $ref: '#/components/schemas/AccessPoint' }
-        page: { type: [integer, 'null'], minimum: 0 }
-        size: { type: integer, minimum: 1 }
-        totalElements: { type: [integer, 'null'], format: int64, minimum: 0 }
-        totalPages: { type: [integer, 'null'], minimum: 0 }
+        page: { type: [integer, 'null'], minimum: 0, description: "Number in page mode, null in cursor mode." }
+        size: { type: integer, minimum: 1, description: Requested page size. }
+        totalElements: { type: [integer, 'null'], format: int64, minimum: 0, description: "Number in page mode, null in cursor mode." }
+        totalPages: { type: [integer, 'null'], minimum: 0, description: "Number in page mode, null in cursor mode." }
         nextCursor:
           type: [string, 'null']
-          description: Cursor for next page. null if no other pages left or if GUEST tries to access it.
+          description: Cursor for the next portion. null if nothing is left, and always null for GUEST.
     
     Problem:
       type: object
@@ -562,6 +713,7 @@ components:
         
         * `validation-error` when request params did not pass the validation
         * `invalid-id` when ID is of wrong type
+        * `invalid-cursor` when a pagination cursor cannot be used any more
         * `login-required` when trying to access USER+ fields unauthorized
         * `token-invalid` when token expired
         * `forbidden` when a registered user is trying to access data that requires higher level of access
@@ -625,7 +777,26 @@ components:
             - $ref: '#/components/schemas/LoadLevel'
             - type: 'null'
 
+  headers:
+    ETag:
+      schema: { type: string }
+      description: Version of this representation.
+      example: '"a1b2c3d4"'
+    CacheControl:
+      schema: { type: string }
+      description: "`public, max-age=300` for guests, `private, max-age=300` for authorized users."
+      example: public, max-age=300
+    VaryAuthorization:
+      schema: { type: string }
+      description: Keeps guest and authorized responses apart in caches.
+      example: Authorization
+
   responses:
+    NotModified:
+      description: The representation matching `If-None-Match` is still current. No body.
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
+
     BadRequest:
       description: Invalid parameters of a request (format, range, mutually-exclusive parameters).
       content:
@@ -642,6 +813,24 @@ components:
                 instance: /api/v1/access-points
                 errors:
                   - { field: size, message: "must be no greater than 100" }
+            pageWithCursor:
+              summary: Both pagination modes in one request
+              value:
+                type: /problems/validation-error
+                title: Invalid request parameters.
+                status: 400
+                detail: Parameters page and cursor cannot be used together.
+                instance: /api/v1/access-points
+                errors:
+                  - { field: cursor, message: "cannot be used with page" }
+            invalidCursor:
+              summary: The cursor is damaged, outdated or belongs to other filters
+              value:
+                type: /problems/invalid-cursor
+                title: Cursor cannot be used.
+                status: 400
+                detail: Repeat the request without the cursor.
+                instance: /api/v1/access-points
             invalidId:
               summary: A path id is malformed
               value:
@@ -735,6 +924,12 @@ components:
             status: 500
             instance: /api/v1/access-points
   parameters:
+    ifNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: "`ETag` of the copy the client already has."
+      schema: { type: string, maxLength: 128 }
     id:
       name: id
       required: true
