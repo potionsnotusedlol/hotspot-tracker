@@ -22,7 +22,7 @@ ops/ @potionsnotusedlol @Tsaryapkin00
 .github/ @potionsnotusedlol @Tsaryapkin00
 *gradle* @potionsnotusedlol @Tsaryapkin00
 server/Dockerfile @potionsnotusedlol @Tsaryapkin00
-server/.dockerignore @potionsnotusedlol @Tsaryapkin00
+server/Dockerfile.dockerignore @potionsnotusedlol @Tsaryapkin00
 
 # documentation
 
