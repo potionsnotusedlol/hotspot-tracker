@@ -226,7 +226,7 @@ paths:
                         status: ACTIVE
                         accessPointCount: 1
                         coverageRadiusM: 50
-                        nearestStop: { id: 1234, name: "Парк Горького", types: [BUS, ELECTRIC_BUS], distanceM: 130 }
+                        nearestStop: { id: 1234, name: "Парк Горького", types: [BUS, ELECTRIC_BUS], distanceM: 130, location: { lat: 55.731900, lon: 37.601200 }, routes: ["А913"], line: null, exitName: null }
                         peakLoad: 42.5
                         loadLevel: MEDIUM
                       - id: 1002
@@ -238,7 +238,7 @@ paths:
                         status: ACTIVE
                         accessPointCount: 1
                         coverageRadiusM: 50
-                        nearestStop: {id: 1235,  name: "Манежная площадь", types: [BUS, ELECTRIC_BUS], distanceM: 200 }
+                        nearestStop: {id: 1235,  name: "Манежная площадь", types: [BUS, ELECTRIC_BUS], distanceM: 200, location: { lat: 55.756500, lon: 37.615900 }, routes: ["А913"], line: null, exitName: null }
                         peakLoad: 77.1
                         loadLevel: HIGH
                     page: 0
@@ -355,7 +355,7 @@ paths:
                     networkName: "Moscow_WiFi_Free"
                     accessType: "открытая сеть"
                     sourceUpdatedAt: "2025-06-09"
-                    nearestStop: { id: 1234, name: "Парк Горького", types: [BUS, ELECTRIC_BUS], distanceM: 130 }
+                    nearestStop: { id: 1234, name: "Парк Горького", types: [BUS, ELECTRIC_BUS], distanceM: 130, location: { lat: 55.731900, lon: 37.601200 }, routes: ["А913"], line: null, exitName: null }
                     peakLoad: 42.5
                     loadLevel: MEDIUM
                     loadCalculatedAt: "2026-12-01T03:00:00Z"
@@ -377,70 +377,91 @@ paths:
       tags: [access-points]
       operationId: getNearestStops
       x-access: {minRole: USER}
-      summary: Get nearest public transportation stops for selected access point.
+      summary: Public transportation nearest to an access point.
       description: |
         **Who can call:** only authorized users. No token results in 401 response code.
 
-        Gives information of the nearby transport infrastructure of an access point, like distance and what stops of which kind are the nearest.
+        Returns ground transport stops and rail stations (metro, MCC, MCD) around an access point.
 
-        Can be filtered by `transportTypes`, `distanceTo` and `limitPerType`. Filters are combined using *AND* operation.
+        **What one entry is.**
+        * Ground transport: one stop. Stops on different sides of a street are different entries.
+        * Rail: one station of a line, however many exits it has. `distanceM` and `location` belong to the
+          nearest exit, `exitName` names it. MCC and MCD are handled like metro and are told apart by `types`.
+          Exits that are temporarily closed are not taken into account.
 
-        | Filter | Constraints/Default | Action | Example Result |
-        |---|---|---|---|
-        | `limitPerType` | 1-10/3 | Filters all the available stops to be ≤ this value | 3 metro, bus and tram stations |
-        | `distanceTo` | 10-1500/300 | Filters all the available (or selected types if `transportTypes` is present) stops to be within this radius to the point | All the stops within the radius of 400m |
-        | `distanceTo` + `limitPerType` | check rows 1, 2 | Filters by maximum distance with constraints to stations for each type | 2 bus and 1 tram station within 500m reach |
-        | `transportTypes` | BUS, MCC, METRO... | Filters all the stations to just selected types | Metro and bus stations |
-        | `transportTypes` + `limitPerType` | check rows 1, 4 | Limits by type and maximal count of selected type stops | Just 3 nearest bus stops |
-        | `transportTypes` + `distanceTo` | check rows 2, 4 | Filters to stops of selected types within given distance in meters | Metro exits and MCD exits within 1000m |
-        | `transportTypes` + `distanceTo` + `limitPerType` | check rows 1, 2, 4 | Applies all these filters to narrow down even more specific field | Just 3 tram and metro stops within 600m |
+        **Filters** are combined with AND:
+
+        | Parameter | Range / default | Meaning |
+        |---|---|---|
+        | `transportTypes` | all types | Only entries that serve at least one of these types. |
+        | `distanceTo` | 10-5000 / 500 | Only entries within this many meters. |
+        | `limitPerType` | 1-10 / 3 | At most this many nearest entries of each type. For rail it counts stations. |
+
+        **Order:** by `distanceM`, then by `id`. An entry that serves several types is returned once and
+        counts towards the limit of each of them.
+
+        **Caching:** `ETag` and 304 on a matching `If-None-Match`. Only private caches may keep the response.
       parameters:
         - {$ref: '#/components/parameters/id'}
         - name: transportTypes
           in: query
-          description: Nearest stops of selected transport types.
+          description: Transport types to return.
           explode: false
           schema: {type: array, minItems: 1, maxItems: 6, uniqueItems: true, items: {$ref: '#/components/schemas/TransportType'}}
         - name: distanceTo
           in: query
-          description: Maximum distance in meters from a stop to the point
-          schema: {type: integer, minimum: 10, maximum: 1500, default: 300}
+          description: Maximum distance in meters from the access point.
+          schema: {type: integer, minimum: 10, maximum: 5000, default: 500}
         - name: limitPerType
           in: query
-          description: How many stops are displayed for each transport type (up to)
+          description: Maximum number of entries for each transport type.
           schema: {type: integer, minimum: 1, maximum: 10, default: 3}
-        - name: includeRoutes
-          in: query
-          description: Add route numbers to the stops displayed (OFF by default, re-send the request if the user pressed the button to turn it on)
-          schema: {type: boolean, default: false}
+        - {$ref: '#/components/parameters/ifNoneMatch'}
       responses:
         '200':
-          description: Successful nearest stops fetch
+          description: Entries found. An empty array when nothing matches the filters.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Cache-Control:
+              schema: { type: string }
+              description: Private, the endpoint is for authorized users only.
+              example: private, max-age=300
           content:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/NearestStop'}}
               examples:
                 user:
-                  summary: Response for any registered user of any role.
+                  summary: Two bus stops and a metro station.
                   value:
                     - id: 1234
-                      name: 'Дербеневская наб., 7'
+                      name: "Дербеневская наб., 7"
                       types: [BUS]
-                      routes: ['A913', 'A984', 'Ac932']
                       distanceM: 255
-                    - id: 1235
-                      name: 'Поликлиника'
-                      types: [BUS]
-                      routes: ['A913', 'Ac932']
-                      distanceM: 269
+                      location: { lat: 55.725668, lon: 37.655164 }
+                      routes: ["А913", "А984", "Ас932"]
+                      line: null
+                      exitName: null
                     - id: 1245
-                      name: 'Дербеневская наб., 7' # same bus stop on the other side of the road
+                      name: "Дербеневская наб., 7"
                       types: [BUS]
-                      routes: ['A913', 'A984', 'Ac932']
                       distanceM: 277
+                      location: { lat: 55.725501, lon: 37.655402 }
+                      routes: ["А913", "А984"]
+                      line: null
+                      exitName: null
+                    - id: 20017
+                      name: "Китай-город"
+                      types: [METRO]
+                      distanceM: 430
+                      location: { lat: 55.754360, lon: 37.633877 }
+                      routes: []
+                      line: "Таганско-Краснопресненская линия"
+                      exitName: "Китай-город, вход-выход 5 в северный вестибюль"
                 empty:
-                  summary: No stops met the filter requirements. Shall produce no error code.
+                  summary: Nothing matches the filters. Not an error.
                   value: []
+        '304':
+          $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -451,6 +472,7 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
+
   /api/v1/access-points/{id}/load:
     get:
       tags: [access-points]
@@ -659,21 +681,37 @@ components:
     NearestStop:
       type: object
       x-min-role: USER
-      required: [id, name, types, distanceM]
+      description: A ground transport stop or a rail station near an access point.
+      required: [id, name, types, distanceM, location, routes, line, exitName]
       properties:
-        id: {type: integer}
+        id:
+          type: integer
+          format: int64
+          description: Assigned by our database, unique across all transport types. Not an identifier from the source files.
         name: { type: string }
         types:
           type: array
           items: {$ref: '#/components/schemas/TransportType'}
           minItems: 1
           uniqueItems: true
-        routes: {type: array, items: {type: string}}
         distanceM:
           type: integer
           minimum: 0
-          description: Distance to public transportation stop in meters.
-    
+          description: Straight-line distance from the access point in meters. For rail, to the nearest exit.
+        location:
+          $ref: '#/components/schemas/GeoPoint'
+          description: Where the stop is. For rail, where the nearest exit is.
+        routes:
+          type: array
+          items: {type: string}
+          description: Route numbers of ground transport. Empty for rail.
+        line:
+          type: [string, 'null']
+          description: Line of a rail station. null for ground transport or if the source has none.
+        exitName:
+          type: [string, 'null']
+          description: Name of the nearest exit of a rail station. null for ground transport.
+
     AccessPointSummary:
       type: object
       description: An access point as an item of a list.
