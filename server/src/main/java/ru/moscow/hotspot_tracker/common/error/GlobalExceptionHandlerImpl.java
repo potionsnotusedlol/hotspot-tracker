@@ -104,6 +104,8 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             case TOKEN_EXPIRED -> "Access token is expired";
             case INVALID_REFRESH_TOKEN -> "Refresh token is invalid";
             case REFRESH_TOKEN_REUSED -> "Refresh token was already used";
+            case INVALID_LINK_CODE -> "Telegram link code is invalid";
+            case TELEGRAM_ALREADY_LINKED -> "Telegram account is already linked";
             case INTERNAL_ERROR -> "Internal server error";
             default -> "Request failed";
         };
