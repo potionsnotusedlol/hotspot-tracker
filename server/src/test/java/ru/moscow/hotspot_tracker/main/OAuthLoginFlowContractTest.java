@@ -10,6 +10,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Base64;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -36,7 +39,9 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  * access and refresh token pair as a password login; the provider subject is stored, so the next sign-in finds the
  * same user; a new email creates a user, an existing email is linked instead of duplicated; a {@code state} is valid
  * for 10 minutes and only once, and only for the provider that issued it (otherwise 401 {@code invalid_oauth_state});
- * a provider failure is 502 {@code oauth_provider_error} without tokens; a disabled user is 403.
+ * a provider failure is 502 {@code oauth_provider_error} without tokens; a disabled user is 403; an email the
+ * provider did not confirm is 403 and neither creates nor links an account; the authorization uses PKCE: the
+ * provider gets the S256 challenge with the state and the matching verifier with the code.
  *
  * <p>The expiry is simulated by moving {@code oauth_state.expires_at} into the past.
  */
@@ -182,6 +187,52 @@ class OAuthLoginFlowContractTest {
     }
 
     @Test
+    void unconfirmedEmailNeitherCreatesNorLinksAnAccount() throws Exception {
+        String fresh = newEmail();
+        String registered = newEmail();
+        post("/api/v1/auth/register", credentials(registered));
+
+        Response forNew = callback("google", google.willReturn(new OAuthIdentity(subject(), fresh, false)), start("google"));
+        Response forExisting = callback(
+                "google", google.willReturn(new OAuthIdentity(subject(), registered, false)), start("google"));
+
+        assertThat(forNew.status()).isEqualTo(403);
+        assertThat(forExisting.status()).isEqualTo(403);
+        assertThat(forNew.body()).doesNotContain("accessToken");
+        assertThat(forExisting.body()).doesNotContain("accessToken");
+        assertThat(usersWithEmail(fresh)).isZero();
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM oauth_account a JOIN app_user u ON u.id = a.user_id"
+                                + " WHERE u.email_normalized = lower(?)",
+                        Integer.class,
+                        registered))
+                .isZero();
+    }
+
+    @Test
+    void providerGetsTheVerifierThatMatchesTheChallenge() throws Exception {
+        String state = start("google");
+        String code = google.willReturn(new OAuthIdentity(subject(), newEmail(), true));
+
+        assertThat(callback("google", code, state).status()).isEqualTo(200);
+
+        String challenge = google.challenges.get(state);
+        String verifier = google.verifiers.get(code);
+        assertThat(challenge).as("challenge sent with the state").isNotBlank();
+        assertThat(verifier).as("verifier sent with the code").isNotBlank();
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));
+        assertThat(Base64.getUrlEncoder().withoutPadding().encodeToString(digest)).isEqualTo(challenge);
+    }
+
+    @Test
+    void everyAuthorizationGetsItsOwnChallenge() throws Exception {
+        String first = google.challenges.get(start("google"));
+        String second = google.challenges.get(start("google"));
+
+        assertThat(first).isNotBlank().isNotEqualTo(second);
+    }
+
+    @Test
     void disabledUserIsForbidden() throws Exception {
         String email = newEmail();
         post("/api/v1/auth/register", credentials(email));
@@ -263,6 +314,8 @@ class OAuthLoginFlowContractTest {
     private static final class FakeProvider implements OAuthIdentityProvider {
         private final String name;
         private final Map<String, OAuthIdentity> identities = new ConcurrentHashMap<>();
+        private final Map<String, String> challenges = new ConcurrentHashMap<>();
+        private final Map<String, String> verifiers = new ConcurrentHashMap<>();
 
         FakeProvider(String name) {
             this.name = name;
@@ -291,6 +344,20 @@ class OAuthLoginFlowContractTest {
         @Override
         public String authorizationUrl(String state) {
             return "https://provider.example/authorize?state=" + state;
+        }
+
+        @Override
+        public String authorizationUrl(String state, String codeChallenge) {
+            challenges.put(state, codeChallenge);
+            return authorizationUrl(state);
+        }
+
+        @Override
+        public OAuthIdentity exchange(String code, String codeVerifier) {
+            if (codeVerifier != null) {
+                verifiers.put(code, codeVerifier);
+            }
+            return exchange(code);
         }
 
         @Override
