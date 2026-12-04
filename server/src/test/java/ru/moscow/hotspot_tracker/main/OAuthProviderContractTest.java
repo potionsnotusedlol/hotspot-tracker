@@ -21,7 +21,7 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  *
  * <p>Contract from the description of PR #78: {@code google} and {@code yandex} are supported; an unknown provider is
  * 404; a provider without client credentials is 503 {@code oauth_not_configured}; {@code start} returns the
- * authorization address and a {@code state}; a callback with an unknown {@code state} is 401
+ * authorization address with a {@code state} and a PKCE challenge ({@code S256}); a callback with an unknown {@code state} is 401
  * {@code invalid_oauth_state}. Here Google is configured and Yandex is not.
  */
 @Import(TestcontainersConfiguration.class)
@@ -57,6 +57,14 @@ class OAuthProviderContractTest {
                 .contains("redirect_uri=http://localhost/callback")
                 .contains("state=" + state)
                 .doesNotContain("test-secret");
+    }
+
+    @Test
+    void authorizationAddressCarriesAPkceChallenge() throws Exception {
+        String address = URLDecoder.decode(
+                get("/api/v1/auth/oauth/google/start").read("$.authorizationUrl"), StandardCharsets.UTF_8);
+
+        assertThat(address).contains("code_challenge_method=S256").containsPattern("code_challenge=[A-Za-z0-9_-]{43}(&|$)");
     }
 
     @Test
