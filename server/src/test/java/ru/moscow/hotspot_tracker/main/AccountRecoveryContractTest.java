@@ -32,7 +32,8 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  * and mails a one-time confirmation token valid for 24 hours; only the SHA-256 of a token is stored;
  * {@code POST /api/v1/auth/email/verify} confirms the address (204), a used, empty, unknown or expired token is 401
  * {@code invalid_email_token}; {@code POST /api/v1/auth/password/forgot} always answers 204 and mails a reset token
- * valid for 1 hour only to an existing enabled account; {@code POST /api/v1/auth/password/reset} sets a new password of
+ * valid for 1 hour only to an existing enabled account, at most 3 per hour, and a new reset token cancels the older
+ * unused ones; {@code POST /api/v1/auth/password/reset} sets a new password of
  * 12 to 128 characters (204) and stops old access tokens; tokens are not logged; login does not require a confirmed
  * address unless {@code app.auth.email.require-verification} is on (off by default).
  *
@@ -202,6 +203,40 @@ class AccountRecoveryContractTest {
         assertThat(post("/api/v1/auth/refresh", "{\"refreshToken\":\"%s\"}".formatted(refresh)).status())
                 .as("refresh token issued before the reset")
                 .isEqualTo(401);
+    }
+
+    @Test
+    void newResetTokenCancelsTheOlderOne() throws Exception {
+        String email = registered();
+        String older = resetToken(email);
+        String newer = resetToken(email);
+
+        assertProblem(post("/api/v1/auth/password/reset", resetBody(older, NEW_PASSWORD)), 401, ErrorCode.INVALID_EMAIL_TOKEN);
+        assertThat(post("/api/v1/auth/password/reset", resetBody(newer, NEW_PASSWORD)).status()).isEqualTo(204);
+    }
+
+    @Test
+    void atMostThreeResetMailsPerHour() throws Exception {
+        String email = registered();
+
+        for (int i = 1; i <= 4; i++) {
+            assertThat(post("/api/v1/auth/password/forgot", emailBody(email)).status()).as("request %d", i).isEqualTo(204);
+        }
+
+        assertThat(mailsTo(email)).filteredOn(invocation -> RESET.equals(invocation.getArgument(1))).hasSize(3);
+    }
+
+    @Test
+    void resetLimitDoesNotBlockTheLastToken() throws Exception {
+        String email = registered();
+        for (int i = 1; i <= 3; i++) {
+            post("/api/v1/auth/password/forgot", emailBody(email));
+        }
+        String last = lastMail(email, RESET);
+
+        post("/api/v1/auth/password/forgot", emailBody(email));
+
+        assertThat(post("/api/v1/auth/password/reset", resetBody(last, NEW_PASSWORD)).status()).isEqualTo(204);
     }
 
     @Test
