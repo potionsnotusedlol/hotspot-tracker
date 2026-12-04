@@ -12,7 +12,8 @@ plugins {
 	id("com.diffplug.spotless") version "8.11.0"
 	id("com.github.spotbugs") version "6.5.13"
 	id("net.ltgt.errorprone") version "5.2.0"
-	id("org.sonarqube") version "7.5.0.8588"
+	id("org.owasp.dependencycheck") version "13.0.0"
+	id("org.sonarqube") version "7.6.0.18749"
 }
 
 group = "ru.moscow.hotspot-tracker"
@@ -42,6 +43,7 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
 	implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
+	implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 	implementation("org.flywaydb:flyway-database-postgresql")
 	implementation("org.springframework.modulith:spring-modulith-observability-api")
 	implementation("org.springframework.modulith:spring-modulith-starter-core")
@@ -79,6 +81,29 @@ dependencyManagement {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+}
+
+// Tests tagged "integration" (see AbstractIntegrationTest) need Docker for Testcontainers.
+// "test" stays fast and Docker-free; "integrationTest" runs the tagged ones; "check" and "build" run both.
+tasks.test {
+	useJUnitPlatform {
+		excludeTags("integration")
+	}
+}
+
+val integrationTest by tasks.registering(Test::class) {
+	description = "Runs the integration tests (Testcontainers, needs Docker)."
+	group = "verification"
+	testClassesDirs = sourceSets.test.get().output.classesDirs
+	classpath = sourceSets.test.get().runtimeClasspath
+	useJUnitPlatform {
+		includeTags("integration")
+	}
+	shouldRunAfter(tasks.test)
+}
+
+tasks.check {
+	dependsOn(integrationTest)
 }
 
 spotless {
@@ -123,12 +148,23 @@ jacoco {
 	toolVersion = "0.8.16"
 }
 
+// Coverage comes from both test tasks; only the files that exist are read, so "test" alone still works
+val jacocoExecutionData = fileTree(layout.buildDirectory.dir("jacoco")) {
+	include("test.exec", "integrationTest.exec")
+}
+
 tasks.test {
+	finalizedBy(tasks.jacocoTestReport)
+}
+
+integrationTest {
 	finalizedBy(tasks.jacocoTestReport)
 }
 
 tasks.jacocoTestReport {
 	dependsOn(tasks.test)
+	mustRunAfter(integrationTest)
+	executionData.setFrom(jacocoExecutionData)
 	reports {
 		xml.required = true
 		html.required = true
@@ -137,7 +173,8 @@ tasks.jacocoTestReport {
 
 // NFR-MNT-01: 70% of lines for the service layer, 85% for authorization and the load model
 tasks.jacocoTestCoverageVerification {
-	dependsOn(tasks.test)
+	dependsOn(tasks.test, integrationTest)
+	executionData.setFrom(jacocoExecutionData)
 	violationRules {
 		rule {
 			element = "CLASS"
@@ -162,11 +199,21 @@ tasks.check {
 	dependsOn(tasks.jacocoTestCoverageVerification)
 }
 
-sonar {
-	properties {
-		property("sonar.projectKey", "potionsnotusedlol_hotspot-tracker")
-		property("sonar.organization", "potionsnotusedlol")
-		property("sonar.host.url", "https://sonarcloud.io")
-		property("sonar.coverage.jacoco.xmlReportPaths", "build/reports/jacoco/test/jacocoTestReport.xml")
+// NFR-SEC-06: fail on known vulnerabilities with CVSS 7 or higher in what the application ships
+dependencyCheck {
+	failBuildOnCVSS = 7.0f
+	scanConfigurations = listOf("runtimeClasspath")
+	formats = listOf("HTML", "JSON")
+	nvd {
+		apiKey = System.getenv("NVD_API_KEY")
 	}
+}
+
+sonar {
+    properties {
+        property("sonar.projectKey", "potionsnotusedlol_hotspot-tracker")
+        property("sonar.organization", "potionsnotusedlol")
+        // The entry point only starts Spring; tests cover the context, not main()
+        property("sonar.coverage.exclusions", "**/MainApplication.java")
+    }
 }
