@@ -1,10 +1,5 @@
 package ru.moscow.hotspot_tracker.auth;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
-
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.KeyPair;
@@ -14,6 +9,10 @@ import java.security.PublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 /**
  * RSA keys for signing access tokens (FR-AUTH-02).
@@ -24,9 +23,9 @@ import java.util.Base64;
  * configuration in the staging environment.
  */
 @Component
-public class RsaJwtKeyProvider implements JwtKeyProvider {
+public final class RsaJwtKeyProvider implements JwtKeyProvider {
 
-    private static final Logger log = LoggerFactory.getLogger(RsaJwtKeyProvider.class);
+    private static final Logger LOG = LoggerFactory.getLogger(RsaJwtKeyProvider.class);
     private static final int RSA_KEY_BITS = 2048;
 
     private final PrivateKey privateKey;
@@ -46,7 +45,7 @@ public class RsaJwtKeyProvider implements JwtKeyProvider {
             KeyPair pair = generateKeyPair();
             this.privateKey = pair.getPrivate();
             this.publicKey = pair.getPublic();
-            log.warn("JWT keys are not configured; generated an ephemeral RSA key pair. "
+            LOG.warn("JWT keys are not configured; generated an ephemeral RSA key pair. "
                     + "Access tokens will not survive a restart.");
         }
     }
@@ -83,9 +82,7 @@ public class RsaJwtKeyProvider implements JwtKeyProvider {
 
     /** Strips PEM headers and whitespace, leaving only the Base64 body. */
     private static byte[] decodePem(String pem) {
-        String base64 = pem
-                .replaceAll("-----[^-]+-----", "")
-                .replaceAll("\\s", "");
+        String base64 = pem.replaceAll("-----[^-]+-----", "").replaceAll("\\s", "");
         return Base64.getDecoder().decode(base64);
     }
 

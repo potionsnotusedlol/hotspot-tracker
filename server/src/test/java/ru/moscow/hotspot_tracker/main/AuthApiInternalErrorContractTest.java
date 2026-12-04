@@ -33,19 +33,20 @@ class AuthApiInternalErrorContractTest {
     @Test
     void unexpectedFailureDoesNotRevealInternalDetails() throws Exception {
         when(authService.register(any())).thenThrow(new IllegalStateException(INTERNAL_DETAIL));
-        HttpRequest request = HttpRequest
-                .newBuilder(URI.create("http://localhost:" + port + "/api/v1/auth/register"))
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/auth/register"))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(
                         "{\"email\":\"user@example.com\",\"password\":\"correct-horse-battery\"}"))
                 .build();
 
-        HttpResponse<String> response = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
+        HttpResponse<String> response = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .build()
                 .send(request, HttpResponse.BodyHandlers.ofString());
 
         assertThat(response.statusCode()).isEqualTo(500);
-        assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
-                type -> assertThat(type).startsWith("application/problem+json"));
+        assertThat(response.headers().firstValue("Content-Type"))
+                .hasValueSatisfying(type -> assertThat(type).startsWith("application/problem+json"));
         assertThat(JsonPath.<String>read(response.body(), "$.code"))
                 .isEqualToIgnoringCase(ErrorCode.INTERNAL_ERROR.name());
         assertThat(response.body()).doesNotContain("secret-value").doesNotContain("IllegalStateException");

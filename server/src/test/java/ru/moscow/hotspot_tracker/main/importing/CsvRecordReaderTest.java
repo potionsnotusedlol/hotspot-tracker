@@ -339,9 +339,7 @@ class CsvRecordReaderTest {
 
         @Test
         void headersOfDataMosRuFileArePassedAsRecordsAndTrailingColumnIsKept() throws IOException {
-            String content = "\"id\";\"Name\";\r\n"
-                    + "\"Код\";\"Имя\";\r\n"
-                    + "\"1\";\"Point; A\";\r\n";
+            String content = "\"id\";\"Name\";\r\n" + "\"Код\";\"Имя\";\r\n" + "\"1\";\"Point; A\";\r\n";
 
             Result result = read(content, ';');
 
@@ -363,8 +361,7 @@ class CsvRecordReaderTest {
 
         @Test
         void decodesUtf8() throws IOException {
-            assertThat(read("Имя,\uD83D\uDE00\n").records())
-                    .containsExactly(record(1, 1, "Имя", "\uD83D\uDE00"));
+            assertThat(read("Имя,\uD83D\uDE00\n").records()).containsExactly(record(1, 1, "Имя", "\uD83D\uDE00"));
         }
     }
 
