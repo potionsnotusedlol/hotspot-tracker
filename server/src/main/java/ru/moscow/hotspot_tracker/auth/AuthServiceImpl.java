@@ -47,17 +47,23 @@ public class AuthServiceImpl implements AuthService {
     private final RefreshTokenService refreshTokens;
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
+    private final AccountRecoveryService recovery;
+    private final EmailConfirmationProperties emailConfirmation;
 
     public AuthServiceImpl(AppUserRepository users,
                            PasswordHasher passwordHasher,
                            RefreshTokenService refreshTokens,
                            JwtService jwtService,
-                           JwtProperties jwtProperties) {
+                           JwtProperties jwtProperties,
+                           AccountRecoveryService recovery,
+                           EmailConfirmationProperties emailConfirmation) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.refreshTokens = refreshTokens;
         this.jwtService = jwtService;
         this.jwtProperties = jwtProperties;
+        this.recovery = recovery;
+        this.emailConfirmation = emailConfirmation;
     }
 
     /**
@@ -83,9 +89,12 @@ public class AuthServiceImpl implements AuthService {
         user.setPasswordHash(passwordHasher.hash(password));
         user.setRole(Role.USER);
         user.setEnabled(true);
+        user.setEmailVerified(false);
 
         try {
-            return toResponse(users.saveAndFlush(user));
+            AppUser saved = users.saveAndFlush(user);
+            recovery.sendVerification(saved);
+            return toResponse(saved);
         } catch (DataIntegrityViolationException ex) {
             // Race between two registrations: the app_user_email_normalized_uq unique index.
             throw emailTaken();
@@ -111,6 +120,9 @@ public class AuthServiceImpl implements AuthService {
         }
         if (!user.isEnabled()) {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
+        }
+        if (emailConfirmation.isRequireVerification() && !user.isEmailVerified()) {
+            throw new ApiException(403, ErrorCode.EMAIL_NOT_VERIFIED, "Email is not confirmed.");
         }
 
         String refreshToken = refreshTokens.issue(user.getId());
