@@ -8,6 +8,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,7 +26,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * <p>Contract from the description of PR #75 and {@code AuditService}: a password login records {@code LOGIN} for the
  * user; a role change by an administrator records {@code ROLE_CHANGED} for the target user with the actor and the old
  * and new role; passwords and tokens never reach the journal; {@code GET /api/v1/admin/audit} is for ADMIN only (403
- * for other roles, 401 without a token).
+ * for other roles, 401 without a token) and returns a page ({@code content, page, size, totalElements, totalPages},
+ * {@code page} from 0 and {@code size} 20 by default, at most 100), newest first.
  */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -120,11 +122,61 @@ class AuditLogContractTest {
                 .isEqualTo(200);
     }
 
-    /** Events of one target user, read through the journal endpoint as an administrator. */
-    private List<Map<String, Object>> eventsFor(UUID target, String action) throws IOException, InterruptedException {
+    @Test
+    void journalIsAPageOfTwentyByDefault() throws Exception {
         Response journal = send("GET", "/api/v1/admin/audit", null, token(registered("ADMIN")));
+
         assertThat(journal.status()).isEqualTo(200);
-        String filter = "$[?(@.targetId == '%s' && @.action == '%s')]".formatted(target, action);
+        assertThat(journal.<Integer>read("$.page")).isZero();
+        assertThat(journal.<Integer>read("$.size")).isEqualTo(20);
+        assertThat(journal.<List<Object>>read("$.content")).hasSizeLessThanOrEqualTo(20);
+        long total = journal.<Number>read("$.totalElements").longValue();
+        assertThat(total).isPositive();
+        assertThat(journal.<Integer>read("$.totalPages")).isEqualTo((int) ((total + 19) / 20));
+    }
+
+    @Test
+    void journalShowsTheNewestEventsFirst() throws Exception {
+        User user = registered("USER");
+        login(user.email());
+
+        Response journal = send("GET", "/api/v1/admin/audit?size=100", null, token(registered("ADMIN")));
+        List<String> raw = journal.read("$.content[*].createdAt");
+        List<Instant> times =
+                raw.stream().map(Instant::parse).toList();
+
+        assertThat(times).isNotEmpty().isSortedAccordingTo((a, b) -> b.compareTo(a));
+        assertThat(journal.<String>read("$.content[0].action")).isEqualTo("LOGIN");
+    }
+
+    @Test
+    void pagesDoNotOverlap() throws Exception {
+        String admin = token(registered("ADMIN"));
+        registered("USER");
+        login(registered("USER").email());
+        login(registered("USER").email());
+
+        List<String> first = send("GET", "/api/v1/admin/audit?page=0&size=2", null, admin).read("$.content[*].id");
+        List<String> second = send("GET", "/api/v1/admin/audit?page=1&size=2", null, admin).read("$.content[*].id");
+
+        assertThat(first).hasSize(2);
+        assertThat(second).hasSize(2).doesNotContainAnyElementsOf(first);
+    }
+
+    @Test
+    void pageSizeIsLimitedToOneHundred() throws Exception {
+        Response journal = send("GET", "/api/v1/admin/audit?size=1000", null, token(registered("ADMIN")));
+
+        assertThat(journal.status()).isEqualTo(200);
+        assertThat(journal.<Integer>read("$.size")).isEqualTo(100);
+        assertThat(journal.<List<Object>>read("$.content")).hasSizeLessThanOrEqualTo(100);
+    }
+
+    /** Events of one target user among the latest 100, read through the journal endpoint as an administrator. */
+    private List<Map<String, Object>> eventsFor(UUID target, String action) throws IOException, InterruptedException {
+        Response journal = send("GET", "/api/v1/admin/audit?size=100", null, token(registered("ADMIN")));
+        assertThat(journal.status()).isEqualTo(200);
+        String filter = "$.content[?(@.targetId == '%s' && @.action == '%s')]".formatted(target, action);
         return JsonPath.read(journal.body(), filter);
     }
 
