@@ -8,7 +8,14 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,6 +33,7 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  * the address is locked, even with the right password, get 429 {@code login_locked} in Problem Details; the lock lasts
  * {@code lock-duration} (15 minutes); a successful login resets the counter, and after the lock expires counting starts
  * again. The lock is checked before the account, so the answer does not reveal whether the address is registered.
+ * Concurrent failures for an address seen for the first time are all counted and never end in a server error.
  *
  * <p>The expiry is simulated by moving {@code login_throttle.locked_until} into the past instead of waiting.
  */
@@ -135,6 +143,30 @@ class AuthLoginLockoutContractTest {
         }
 
         assertLocked(login(email.toUpperCase(Locale.ROOT), WRONG));
+        assertLocked(login(email, PASSWORD));
+    }
+
+    @Test
+    void concurrentFirstFailuresAreAllCounted() throws Exception {
+        String email = registered();
+        ExecutorService pool = Executors.newFixedThreadPool(MAX_ATTEMPTS);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<Integer>> answers = new ArrayList<>();
+            for (int i = 0; i < MAX_ATTEMPTS; i++) {
+                answers.add(pool.submit(() -> {
+                    start.await();
+                    return login(email, WRONG).status();
+                }));
+            }
+            start.countDown();
+            for (Future<Integer> answer : answers) {
+                assertThat(answer.get(30, TimeUnit.SECONDS)).isIn(401, 429);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
         assertLocked(login(email, PASSWORD));
     }
 
