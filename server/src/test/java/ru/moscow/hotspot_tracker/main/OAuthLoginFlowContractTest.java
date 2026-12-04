@@ -1,0 +1,305 @@
+package ru.moscow.hotspot_tracker.main;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+
+import com.jayway.jsonpath.JsonPath;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import ru.moscow.hotspot_tracker.auth.OAuthIdentity;
+import ru.moscow.hotspot_tracker.auth.OAuthIdentityProvider;
+import ru.moscow.hotspot_tracker.auth.OAuthProviderRegistry;
+import ru.moscow.hotspot_tracker.common.error.ApiException;
+import ru.moscow.hotspot_tracker.common.error.ErrorCode;
+
+/**
+ * Signing in through an OAuth provider (FR-AUTH-03), with the provider replaced by a fake.
+ *
+ * <p>Contract from the description of PR #78 and {@code OAuthIdentityProvider}: a callback with the {@code state}
+ * issued by {@code start} for the same provider exchanges the code for the provider profile and returns the same
+ * access and refresh token pair as a password login; the provider subject is stored, so the next sign-in finds the
+ * same user; a new email creates a user, an existing email is linked instead of duplicated; a {@code state} is valid
+ * for 10 minutes and only once, and only for the provider that issued it (otherwise 401 {@code invalid_oauth_state});
+ * a provider failure is 502 {@code oauth_provider_error} without tokens; a disabled user is 403.
+ *
+ * <p>The expiry is simulated by moving {@code oauth_state.expires_at} into the past.
+ */
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class OAuthLoginFlowContractTest {
+
+    private static final String PASSWORD = "correct-horse-battery";
+    private static final AtomicInteger COUNTER = new AtomicInteger();
+    private static final HttpClient HTTP =
+            HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @MockitoBean
+    OAuthProviderRegistry registry;
+
+    private final FakeProvider google = new FakeProvider("google");
+    private final FakeProvider yandex = new FakeProvider("yandex");
+
+    @BeforeEach
+    void providers() {
+        when(registry.require(anyString())).thenAnswer(invocation -> switch ((String) invocation.getArgument(0)) {
+            case "google" -> google;
+            case "yandex" -> yandex;
+            default -> throw new ApiException(404, ErrorCode.NOT_FOUND, "OAuth provider is not supported.");
+        });
+    }
+
+    @Test
+    void newIdentityCreatesAUserAndReturnsATokenPair() throws Exception {
+        String email = newEmail();
+        String code = google.willReturn(new OAuthIdentity(subject(), email, true));
+
+        Response response = callback("google", code, start("google"));
+
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.<String>read("$.email")).isEqualTo(email);
+        assertThat(response.<String>read("$.accessToken")).isNotBlank();
+        assertThat(response.<String>read("$.refreshToken")).isNotBlank();
+        assertThat(usersWithEmail(email)).isEqualTo(1);
+        assertThat(get("/api/v1/auth/me", response.read("$.accessToken")).status()).isEqualTo(200);
+    }
+
+    @Test
+    void sameSubjectSignsInAsTheSameUser() throws Exception {
+        String subject = subject();
+        String email = newEmail();
+        String first = callback("google", google.willReturn(new OAuthIdentity(subject, email, true)), start("google"))
+                .read("$.id");
+
+        String second = callback(
+                        "google", google.willReturn(new OAuthIdentity(subject, email, true)), start("google"))
+                .read("$.id");
+
+        assertThat(second).isEqualTo(first);
+        assertThat(usersWithEmail(email)).isEqualTo(1);
+    }
+
+    @Test
+    void existingEmailIsLinkedNotDuplicated() throws Exception {
+        String email = newEmail();
+        Response registered = post("/api/v1/auth/register", credentials(email));
+        assertThat(registered.status()).isEqualTo(201);
+
+        Response response = callback(
+                "google", google.willReturn(new OAuthIdentity(subject(), email, true)), start("google"));
+
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.<String>read("$.id")).isEqualTo(registered.read("$.id"));
+        assertThat(usersWithEmail(email)).isEqualTo(1);
+        assertThat(post("/api/v1/auth/login", credentials(email)).status())
+                .as("the password still works")
+                .isEqualTo(200);
+    }
+
+    @Test
+    void stateWorksOnlyOnce() throws Exception {
+        String state = start("google");
+        callback("google", google.willReturn(new OAuthIdentity(subject(), newEmail(), true)), state);
+
+        assertProblem(
+                callback("google", google.willReturn(new OAuthIdentity(subject(), newEmail(), true)), state),
+                401,
+                ErrorCode.INVALID_OAUTH_STATE);
+    }
+
+    @Test
+    void stateOfAnotherProviderIsRejected() throws Exception {
+        String state = start("yandex");
+
+        assertProblem(
+                callback("google", google.willReturn(new OAuthIdentity(subject(), newEmail(), true)), state),
+                401,
+                ErrorCode.INVALID_OAUTH_STATE);
+    }
+
+    @Test
+    void expiredStateIsRejected() throws Exception {
+        String state = start("google");
+        jdbc.update("UPDATE oauth_state SET expires_at = now() - interval '1 second' WHERE state = ?", state);
+
+        assertProblem(
+                callback("google", google.willReturn(new OAuthIdentity(subject(), newEmail(), true)), state),
+                401,
+                ErrorCode.INVALID_OAUTH_STATE);
+    }
+
+    @Test
+    void stateIsValidForTenMinutes() throws Exception {
+        String state = start("google");
+
+        Integer minutes = jdbc.queryForObject(
+                "SELECT round(extract(epoch FROM expires_at - now()) / 60)::int FROM oauth_state WHERE state = ?",
+                Integer.class,
+                state);
+
+        assertThat(minutes).isEqualTo(10);
+    }
+
+    @Test
+    void providerFailureIsABadGatewayWithoutTokens() throws Exception {
+        Response response = callback("google", google.willFail(), start("google"));
+
+        assertProblem(response, 502, ErrorCode.OAUTH_PROVIDER_ERROR);
+        assertThat(response.body()).doesNotContain("accessToken").doesNotContain("refreshToken");
+    }
+
+    @Test
+    void profileWithoutSubjectOrEmailIsAProviderError() throws Exception {
+        assertProblem(
+                callback("google", google.willReturn(new OAuthIdentity("", newEmail(), true)), start("google")),
+                502,
+                ErrorCode.OAUTH_PROVIDER_ERROR);
+        assertProblem(
+                callback("google", google.willReturn(new OAuthIdentity(subject(), "", true)), start("google")),
+                502,
+                ErrorCode.OAUTH_PROVIDER_ERROR);
+    }
+
+    @Test
+    void disabledUserIsForbidden() throws Exception {
+        String email = newEmail();
+        post("/api/v1/auth/register", credentials(email));
+        jdbc.update("UPDATE app_user SET enabled = false WHERE email = ?", email);
+
+        Response response = callback(
+                "google", google.willReturn(new OAuthIdentity(subject(), email, true)), start("google"));
+
+        assertProblem(response, 403, ErrorCode.USER_DISABLED);
+        assertThat(response.body()).doesNotContain("accessToken");
+    }
+
+    private String start(String provider) throws IOException, InterruptedException {
+        Response response = get("/api/v1/auth/oauth/" + provider + "/start", null);
+        assertThat(response.status()).isEqualTo(200);
+        return response.read("$.state");
+    }
+
+    private Response callback(String provider, String code, String state) throws IOException, InterruptedException {
+        return get("/api/v1/auth/oauth/%s/callback?code=%s&state=%s".formatted(provider, code, state), null);
+    }
+
+    private int usersWithEmail(String email) {
+        Integer count = jdbc.queryForObject(
+                "SELECT count(*) FROM app_user WHERE email_normalized = lower(?)", Integer.class, email);
+        return count == null ? 0 : count;
+    }
+
+    private static void assertProblem(Response response, int status, ErrorCode code) {
+        assertThat(response.status()).isEqualTo(status);
+        assertThat(response.contentType()).startsWith("application/problem+json");
+        assertThat(response.<String>read("$.code")).isEqualToIgnoringCase(code.name());
+    }
+
+    private static String newEmail() {
+        return "oauth%06d@example.com".formatted(COUNTER.incrementAndGet());
+    }
+
+    private static String subject() {
+        return UUID.randomUUID().toString();
+    }
+
+    private static String credentials(String email) {
+        return "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, PASSWORD);
+    }
+
+    private Response post(String path, String body) throws IOException, InterruptedException {
+        return send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build());
+    }
+
+    private Response get(String path, String accessToken) throws IOException, InterruptedException {
+        HttpRequest.Builder builder =
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET();
+        if (accessToken != null) {
+            builder.header("Authorization", "Bearer " + accessToken);
+        }
+        return send(builder.build());
+    }
+
+    private static Response send(HttpRequest request) throws IOException, InterruptedException {
+        HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+        return new Response(
+                response.statusCode(),
+                response.headers().firstValue("Content-Type").orElse(""),
+                response.body());
+    }
+
+    private record Response(int status, String contentType, String body) {
+
+        <T> T read(String path) {
+            return JsonPath.read(body, path);
+        }
+    }
+
+    /** Answers each authorization code with the identity registered for it; an unknown code is a provider failure. */
+    private static final class FakeProvider implements OAuthIdentityProvider {
+        private final String name;
+        private final Map<String, OAuthIdentity> identities = new ConcurrentHashMap<>();
+
+        FakeProvider(String name) {
+            this.name = name;
+        }
+
+        String willReturn(OAuthIdentity identity) {
+            String code = "code-" + UUID.randomUUID();
+            identities.put(code, identity);
+            return code;
+        }
+
+        String willFail() {
+            return "failing-" + UUID.randomUUID();
+        }
+
+        @Override
+        public String name() {
+            return name;
+        }
+
+        @Override
+        public boolean isConfigured() {
+            return true;
+        }
+
+        @Override
+        public String authorizationUrl(String state) {
+            return "https://provider.example/authorize?state=" + state;
+        }
+
+        @Override
+        public OAuthIdentity exchange(String code) {
+            OAuthIdentity identity = identities.remove(code);
+            if (identity == null) {
+                throw new ApiException(502, ErrorCode.OAUTH_PROVIDER_ERROR, "The identity provider rejected the request.");
+            }
+            return identity;
+        }
+    }
+}
