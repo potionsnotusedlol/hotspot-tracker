@@ -38,7 +38,8 @@ class CsvFormatResolverTest {
     private static final byte[] UTF_8_BOM = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
     /** A byte that is invalid in UTF-8 and has no mapping in Windows-1251. */
     private static final int INVALID_IN_BOTH = 0x98;
-    private static final String CYRILLIC = "\u0418\u043C\u044F";
+
+    private static final String CYRILLIC = "Имя";
 
     @TempDir
     Path directory;
@@ -338,7 +339,8 @@ class CsvFormatResolverTest {
             String content = "a" + delimiter + "b\nc" + delimiter + "d\n";
 
             assertThat(resolver.resolve(file(content), auto()).delimiter()).isEqualTo(delimiter);
-            assertThat(resolver.resolve(file(content), auto()).delimiterSource()).isEqualTo(SelectionSource.SAMPLE);
+            assertThat(resolver.resolve(file(content), auto()).delimiterSource())
+                    .isEqualTo(SelectionSource.SAMPLE);
         }
 
         @Test
@@ -371,13 +373,15 @@ class CsvFormatResolverTest {
         @ParameterizedTest
         @ValueSource(strings = {"\n", "\r\n", "\r"})
         void supportsEveryLineEnding(String lineEnding) throws IOException {
-            assertThat(resolver.resolve(file("a;b" + lineEnding + "c;d" + lineEnding), auto()).delimiter())
+            assertThat(resolver.resolve(file("a;b" + lineEnding + "c;d" + lineEnding), auto())
+                            .delimiter())
                     .isEqualTo(';');
         }
 
         @Test
         void blankLinesAreIgnored() throws IOException {
-            assertThat(resolver.resolve(file("\na;b\n\n\r\nc;d\n\n"), auto()).delimiter()).isEqualTo(';');
+            assertThat(resolver.resolve(file("\na;b\n\n\r\nc;d\n\n"), auto()).delimiter())
+                    .isEqualTo(';');
         }
 
         @Test
@@ -387,18 +391,21 @@ class CsvFormatResolverTest {
 
         @Test
         void delimitersInsideQuotesAreNotBoundaries() throws IOException {
-            assertThat(resolver.resolve(file("\"a,b\";c\n\"d,e\";f\n"), auto()).delimiter()).isEqualTo(';');
+            assertThat(resolver.resolve(file("\"a,b\";c\n\"d,e\";f\n"), auto()).delimiter())
+                    .isEqualTo(';');
         }
 
         @Test
         void lineBreaksInsideQuotesDoNotSplitRecords() throws IOException {
-            assertThat(resolver.resolve(file("\"a\nb\";c\nd;e\n"), auto()).delimiter()).isEqualTo(';');
+            assertThat(resolver.resolve(file("\"a\nb\";c\nd;e\n"), auto()).delimiter())
+                    .isEqualTo(';');
         }
 
         @Test
         void csvErrorExcludesOnlyTheAffectedCandidate() throws IOException {
             // With ',' the first field is "a"; followed by a stray character, so only ';' fits.
-            assertThat(resolver.resolve(file("\"a\";b,c\n\"d\";e,f\n"), auto()).delimiter()).isEqualTo(';');
+            assertThat(resolver.resolve(file("\"a\";b,c\n\"d\";e,f\n"), auto()).delimiter())
+                    .isEqualTo(';');
         }
 
         @Test
@@ -416,13 +423,14 @@ class CsvFormatResolverTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {
-                "",
-                "\n\n",
-                "a\nb\n",
-                "a;b\n",
-                "a;b\nc;d;e\n",
-        })
+        @ValueSource(
+                strings = {
+                    "",
+                    "\n\n",
+                    "a\nb\n",
+                    "a;b\n",
+                    "a;b\nc;d;e\n",
+                })
         void unsuitableContentGivesInsufficientSample(String content) throws IOException {
             FormatResolutionException failure = failure(file(content), auto());
 
@@ -452,7 +460,27 @@ class CsvFormatResolverTest {
             String complete = "a;b\nc;d\n";
             Path path = file(complete + "e;f;g;h;i");
 
-            assertThat(resolver.resolve(path, autoWith(complete.length() + 3, SAMPLE)).delimiter()).isEqualTo(';');
+            assertThat(resolver.resolve(path, autoWith(complete.length() + 3, SAMPLE))
+                            .delimiter())
+                    .isEqualTo(';');
+        }
+
+        /**
+         * Only complete records are inspected, so a CSV error in the record cut by the probe limit must not exclude
+         * the candidate. The same record read in full does exclude it.
+         */
+        @Test
+        void csvErrorInTheRecordCutByTheProbeIsIgnored() throws IOException {
+            String complete = "a;b\nc;d\n";
+            String broken = "e;f\"g;h\n";
+            Path path = file(complete + broken);
+
+            assertThat(resolver.resolve(path, autoWith(complete.length() + 6, SAMPLE))
+                            .delimiter())
+                    .isEqualTo(';');
+            assertThat(failure(path, autoWith(complete.length() + broken.length(), SAMPLE))
+                            .reason())
+                    .isEqualTo(FailureReason.INSUFFICIENT_SAMPLE);
         }
 
         @Test
@@ -467,7 +495,9 @@ class CsvFormatResolverTest {
             String complete = "a;b\nc;d\n";
             Path path = file(complete + "\"" + "x".repeat(1_000_000));
 
-            assertThat(resolver.resolve(path, autoWith(complete.length() + 100, SAMPLE)).delimiter()).isEqualTo(';');
+            assertThat(resolver.resolve(path, autoWith(complete.length() + 100, SAMPLE))
+                            .delimiter())
+                    .isEqualTo(';');
         }
 
         @Test
@@ -475,9 +505,11 @@ class CsvFormatResolverTest {
             String content = "a;b\nc;d\n";
             Path path = file(join(UTF_8_BOM, content));
 
-            assertThat(resolver.resolve(path, autoWith(UTF_8_BOM.length + content.length(), SAMPLE)).delimiter())
+            assertThat(resolver.resolve(path, autoWith(UTF_8_BOM.length + content.length(), SAMPLE))
+                            .delimiter())
                     .isEqualTo(';');
-            assertThat(failure(path, autoWith(UTF_8_BOM.length + content.length() - 1, SAMPLE)).reason())
+            assertThat(failure(path, autoWith(UTF_8_BOM.length + content.length() - 1, SAMPLE))
+                            .reason())
                     .isEqualTo(FailureReason.INSUFFICIENT_SAMPLE);
         }
     }

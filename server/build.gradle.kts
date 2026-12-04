@@ -2,6 +2,7 @@ plugins {
 	java
 	id("org.springframework.boot") version "4.1.2"
 	id("io.spring.dependency-management") version "1.1.7"
+    id("org.sonarqube") version "7.6.0.18749"
 }
 
 group = "ru.moscow.hotspot-tracker"
@@ -10,7 +11,6 @@ version = "0.0.1-SNAPSHOT"
 java {
 	toolchain {
 		languageVersion = JavaLanguageVersion.of(25)
-		vendor = JvmVendorSpec.ADOPTIUM
 	}
 }
 
@@ -32,6 +32,7 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
 	implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
+	implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 	implementation("org.flywaydb:flyway-database-postgresql")
 	implementation("org.springframework.modulith:spring-modulith-observability-api")
 	implementation("org.springframework.modulith:spring-modulith-starter-core")
@@ -68,4 +69,11 @@ dependencyManagement {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+}
+
+sonar {
+    properties {
+        property("sonar.projectKey", "potionsnotusedlol_hotspot-tracker")
+        property("sonar.organization", "potionsnotusedlol")
+    }
 }

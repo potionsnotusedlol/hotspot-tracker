@@ -43,8 +43,8 @@ public final class CsvFormatResolver {
      * @param maxSampleRecords maximum number of complete, nonblank logical records
      *                         to inspect per delimiter candidate, at least 2
      */
-    public record Options(Optional<Charset> charset, Optional<Character> delimiter,
-                          int maxProbeBytes, int maxSampleRecords) {
+    public record Options(
+            Optional<Charset> charset, Optional<Character> delimiter, int maxProbeBytes, int maxSampleRecords) {
 
         /**
          * Validates and creates options without accessing a file.
@@ -59,12 +59,13 @@ public final class CsvFormatResolver {
         public Options {
             Objects.requireNonNull(charset, "charset");
             Objects.requireNonNull(delimiter, "delimiter");
-            if (charset.isPresent() && !charset.get().equals(StandardCharsets.UTF_8)
+            if (charset.isPresent()
+                    && !charset.get().equals(StandardCharsets.UTF_8)
                     && !charset.get().equals(WINDOWS_1251)) {
                 throw new IllegalArgumentException("Only UTF-8 and Windows-1251 are supported");
             }
-            if (delimiter.isPresent() && (delimiter.get() == '"'
-                    || delimiter.get() == '\r' || delimiter.get() == '\n')) {
+            if (delimiter.isPresent()
+                    && (delimiter.get() == '"' || delimiter.get() == '\r' || delimiter.get() == '\n')) {
                 throw new IllegalArgumentException("Invalid delimiter");
             }
             if (maxProbeBytes < 4 || maxSampleRecords < 2) {
@@ -81,9 +82,8 @@ public final class CsvFormatResolver {
      * @param charsetSource basis for selecting the charset
      * @param delimiterSource basis for selecting the delimiter
      */
-    public record Format(Charset charset, char delimiter,
-                         SelectionSource charsetSource, SelectionSource delimiterSource) {
-    }
+    public record Format(
+            Charset charset, char delimiter, SelectionSource charsetSource, SelectionSource delimiterSource) {}
 
     /** Identifies how an individual format setting was selected. */
     public enum SelectionSource {
@@ -143,8 +143,7 @@ public final class CsvFormatResolver {
          * @param cause original decoding failure, or {@code null} when there is none
          * @throws NullPointerException if the path or reason is {@code null}
          */
-        public FormatResolutionException(Path path, FailureReason reason,
-                                         long sourceLine, Throwable cause) {
+        public FormatResolutionException(Path path, FailureReason reason, long sourceLine, Throwable cause) {
             super(buildErrorMessage(path, reason, sourceLine), cause);
             this.reason = reason;
             this.sourceLine = sourceLine;
@@ -233,8 +232,11 @@ public final class CsvFormatResolver {
         Objects.requireNonNull(path, "path");
         Objects.requireNonNull(options, "options");
         if (options.charset().isPresent() && options.delimiter().isPresent()) {
-            return new Format(options.charset().get(), options.delimiter().get(),
-                    SelectionSource.EXPLICIT, SelectionSource.EXPLICIT);
+            return new Format(
+                    options.charset().get(),
+                    options.delimiter().get(),
+                    SelectionSource.EXPLICIT,
+                    SelectionSource.EXPLICIT);
         }
         try (SeekableByteChannel channel = Files.newByteChannel(path)) {
             ByteBuffer sample = readSample(channel, options.maxProbeBytes());
@@ -242,11 +244,16 @@ public final class CsvFormatResolver {
             int bomLength = detectBom(path, sample);
             Charset charset = resolveCharset(path, options, sample, complete, bomLength);
             String text = decodeSample(path, sample, charset, complete, bomLength);
-            char delimiter = options.delimiter().isPresent() ? options.delimiter().get()
+            char delimiter = options.delimiter().isPresent()
+                    ? options.delimiter().get()
                     : resolveDelimiter(path, text, complete, options.maxSampleRecords());
-            SelectionSource charsetSource = options.charset().isPresent() ? SelectionSource.EXPLICIT
+            SelectionSource charsetSource = options.charset().isPresent()
+                    ? SelectionSource.EXPLICIT
                     : bomLength > 0 ? SelectionSource.BOM : SelectionSource.SAMPLE;
-            return new Format(charset, delimiter, charsetSource,
+            return new Format(
+                    charset,
+                    delimiter,
+                    charsetSource,
                     options.delimiter().isPresent() ? SelectionSource.EXPLICIT : SelectionSource.SAMPLE);
         }
     }
@@ -255,7 +262,7 @@ public final class CsvFormatResolver {
     private static ByteBuffer readSample(SeekableByteChannel channel, int limit) throws IOException {
         ByteBuffer bytes = ByteBuffer.allocate((int) Math.min(channel.size(), limit));
         while (bytes.hasRemaining() && channel.read(bytes) != -1) {
-            // Канал записывает только в оставшуюся часть ограниченного буфера.
+            // The channel writes only to the remaining space in the bounded buffer.
         }
         return bytes.flip();
     }
@@ -266,19 +273,24 @@ public final class CsvFormatResolver {
         if (size >= 2) {
             int first = bytes.get(0) & 255;
             int second = bytes.get(1) & 255;
-            if ((first == 255 && second == 254) || (first == 254 && second == 255)
-                    || (size >= 4 && first == 0 && second == 0
-                    && (bytes.get(2) & 255) == 254 && (bytes.get(3) & 255) == 255)) {
+            if ((first == 255 && second == 254)
+                    || (first == 254 && second == 255)
+                    || (size >= 4
+                            && first == 0
+                            && second == 0
+                            && (bytes.get(2) & 255) == 254
+                            && (bytes.get(3) & 255) == 255)) {
                 throw new FormatResolutionException(path, FailureReason.UNSUPPORTED_BOM, 0, null);
             }
         }
-        return size >= 3 && (bytes.get(0) & 255) == 239
-                && (bytes.get(1) & 255) == 187 && (bytes.get(2) & 255) == 191 ? 3 : 0;
+        return size >= 3 && (bytes.get(0) & 255) == 239 && (bytes.get(1) & 255) == 187 && (bytes.get(2) & 255) == 191
+                ? 3
+                : 0;
     }
 
     /** Selects a charset and uses fallback only for automatic selection. */
-    private static Charset resolveCharset(Path path, Options options, ByteBuffer bytes,
-                                          boolean complete, int bomLength) throws IOException {
+    private static Charset resolveCharset(Path path, Options options, ByteBuffer bytes, boolean complete, int bomLength)
+            throws IOException {
         if (bomLength > 0) {
             if (options.charset().isPresent() && !options.charset().get().equals(StandardCharsets.UTF_8)) {
                 throw new FormatResolutionException(path, FailureReason.BOM_CONFLICT, 0, null);
@@ -298,11 +310,12 @@ public final class CsvFormatResolver {
     }
 
     /** Decodes the prefix and tolerates incomplete input only at the sampling limit. */
-    private static String decodeSample(Path path, ByteBuffer sample, Charset charset,
-                                       boolean complete, int bomLength) throws FormatResolutionException {
+    private static String decodeSample(Path path, ByteBuffer sample, Charset charset, boolean complete, int bomLength)
+            throws FormatResolutionException {
         ByteBuffer bytes = sample.asReadOnlyBuffer();
         bytes.position(bomLength);
-        var decoder = charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+        var decoder = charset.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT);
         CharBuffer chars = CharBuffer.allocate(bytes.remaining());
         CoderResult result = decoder.decode(bytes, chars, complete);
@@ -336,29 +349,38 @@ public final class CsvFormatResolver {
             }
         }
         if (matches != 1) {
-            throw new FormatResolutionException(path, matches == 0 ? FailureReason.INSUFFICIENT_SAMPLE
-                    : FailureReason.AMBIGUOUS_DELIMITER, 0, null);
+            throw new FormatResolutionException(
+                    path,
+                    matches == 0 ? FailureReason.INSUFFICIENT_SAMPLE : FailureReason.AMBIGUOUS_DELIMITER,
+                    0,
+                    null);
         }
         return selected;
     }
 
     /** Checks the syntax and field counts of the first complete nonblank records. */
     private static boolean evaluateDelimiter(String text, boolean complete, int limit, char delimiter) {
-        // 0 — начало поля, 1 — обычное поле, 2 — внутри кавычек, 3 — после кавычки.
-        int state = 0, fields = 1, expected = 0, records = 0;
+        // 0 = start of field, 1 = unquoted field, 2 = inside quotes, 3 = after a closing quote.
+        int state = 0;
+        int fields = 1;
+        int expected = 0;
+        int records = 0;
         boolean started = false;
         boolean malformed = false;
         for (int i = 0; i <= text.length(); i++) {
             boolean eof = i == text.length();
             if (eof && !complete) break;
             char c = eof ? '\n' : text.charAt(i);
+            // A CRLF pair is processed at its CR, including inside quoted fields.
+            if (!eof && c == '\n' && i > 0 && text.charAt(i - 1) == '\r') continue;
             boolean newline = c == '\r' || c == '\n';
             if (eof && state == 2) return false;
             if (newline && state != 2) {
                 if (started) {
                     if (malformed || fields <= 1 || (expected != 0 && fields != expected)) return false;
                     expected = fields;
-                    if (++records == limit) return true;
+                    records++;
+                    if (records == limit) return true;
                 }
                 state = 0;
                 fields = 1;
@@ -379,7 +401,6 @@ public final class CsvFormatResolver {
                     state = 1;
                 }
             }
-            if (!eof && c == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n') i++;
         }
         return records >= 2;
     }
