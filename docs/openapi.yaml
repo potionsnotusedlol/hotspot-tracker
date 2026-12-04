@@ -10,7 +10,9 @@ info:
 
     Roles: GUEST (not authorized), USER, ANALYST, ADMIN. Each greater role inherits rules from all lower ones.
 
-    Calculation of load (peakLoad, loadLevel). An estimate from a model, not measured traffic.
+    **Load** (`peakLoad`, `loadLevel`, the hourly profile) is an estimate from a model, not measured
+    traffic. It is the number of people per physical access point (device): the more devices a location
+    has, the lower the load on each of them.
 
     **Distances:** All distances are in meters, straight-line (geodesic), rounded to an integer.
     Distances are NOT walking distance or travel time: a river or a railway can make the real
@@ -167,12 +169,12 @@ paths:
         - name: loadFrom
           in: query
           x-min-role: USER
-          description: Calculated peak load, greater than or equal to (per./point). For USER and greater.
+          description: Calculated peak load, greater than or equal to (people per device). For USER and greater.
           schema: { type: number, minimum: 0 }
         - name: loadTo
           in: query
           x-min-role: USER
-          description: Calculated peak load, less than or equal to (per./point). For USER and greater.
+          description: Calculated peak load, less than or equal to (people per device). For USER and greater.
           schema: { type: number, minimum: 0 }
         - {$ref: '#/components/parameters/ifNoneMatch'}
       responses:
@@ -479,115 +481,116 @@ paths:
       operationId: getLoad
       summary: Hourly load profile of an access point.
       description: |
-        **Who can call:** only authorized users. Token required.
+        **Who can call:** only authorized users. No token results in 401 response code.
 
-        Load profile can be differed by *day type* (WEEKDAY/WEEKEND).
-        
-        Estimated from the load model, not actual traffic measurement. Hours are Moscow local times;
-        `hour: 9` means interval 9:00-9:59.
+        Both day types are returned at once: `weekday` and `weekend`, 24 hours each. Hours are Moscow
+        local time; `hour: 9` means the interval 9:00-9:59.
+
+        **Load** is the estimated number of people per physical access point (device): the people the
+        model assigns to the location, divided by its `accessPointCount`. The more devices a location
+        has, the lower the load on each of them. It is an estimate from the load model, not measured
+        traffic.
+
+        **Levels** are on one scale shared by all points, its boundaries are in `thresholds`.
+
+        **No load.** An `INACTIVE` point has no load and takes no part in distributing people between
+        points. For such a point, and for one that is not calculated yet, the response is 200 with
+        `weekday`, `weekend`, `thresholds` and `calculatedAt` equal to `null`.
+
+        **Caching:** `ETag` and 304 on a matching `If-None-Match`. Only private caches may keep the response.
       x-access: {minRole: USER}
       parameters:
         - {$ref: '#/components/parameters/id'}
-        - name: dayType
-          in: query
-          description: Type of day for profile difference. Default is `WEEKDAY`.
-          schema: {$ref: '#/components/schemas/DayType'}
+        - {$ref: '#/components/parameters/ifNoneMatch'}
       responses:
         '200':
-          description: Load profile, always 24 hours.
+          description: Both profiles, or `null` instead of them if the load is not calculated.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Cache-Control:
+              schema: { type: string }
+              description: Private, the endpoint is for authorized users only.
+              example: private, max-age=300
           content:
             application/json:
               schema: {$ref: '#/components/schemas/LoadProfile'}
               examples:
-                user:
-                  summary: response for an authorized user that selected weekdays.
+                calculated:
+                  summary: A point next to a park, busier on weekends.
                   value:
-                    dayType: WEEKDAY
-                    hours:
-                      - hour: 0
-                        load: 97.6
-                        level: MEDIUM
-                      - hour: 1
-                        load: 98.82
-                        level: HIGH
-                      - hour: 2
-                        load: 48.39
-                        level: HIGH
-                      - hour: 3
-                        load: 40.98
-                        level: MEDIUM
-                      - hour: 4
-                        load: 23.84
-                        level: LOW
-                      - hour: 5
-                        load: 74.67
-                        level: LOW
-                      - hour: 6
-                        load: 8.78
-                        level: MEDIUM
-                      - hour: 7
-                        load: 30.11
-                        level: MEDIUM
-                      - hour: 8
-                        load: 77.34
-                        level: MEDIUM
-                      - hour: 9
-                        load: 29.88
-                        level: HIGH
-                      - hour: 10
-                        load: 74.58
-                        level: MEDIUM
-                      - hour: 11
-                        load: 89.92
-                        level: HIGH
-                      - hour: 12
-                        load: 3.65
-                        level: LOW
-                      - hour: 13
-                        load: 24.2
-                        level: LOW
-                      - hour: 14
-                        load: 5.33
-                        level: LOW
-                      - hour: 15
-                        load: 52.98
-                        level: HIGH
-                      - hour: 16
-                        load: 29.82
-                        level: MEDIUM
-                      - hour: 17
-                        load: 83.94
-                        level: LOW
-                      - hour: 18
-                        load: 48.8
-                        level: MEDIUM
-                      - hour: 19
-                        load: 87.73
-                        level: LOW
-                      - hour: 20
-                        load: 34.93
-                        level: HIGH
-                      - hour: 21
-                        load: 29.08
-                        level: HIGH
-                      - hour: 22
-                        load: 85.95
-                        level: MEDIUM
-                      - hour: 23
-                        load: 29.91
-                        level: HIGH
+                    weekday:
+                      - {hour: 0, load: 7.4, level: LOW}
+                      - {hour: 1, load: 4.8, level: LOW}
+                      - {hour: 2, load: 3.1, level: LOW}
+                      - {hour: 3, load: 2.6, level: LOW}
+                      - {hour: 4, load: 3.0, level: LOW}
+                      - {hour: 5, load: 5.9, level: LOW}
+                      - {hour: 6, load: 11.7, level: LOW}
+                      - {hour: 7, load: 21.4, level: MEDIUM}
+                      - {hour: 8, load: 33.8, level: MEDIUM}
+                      - {hour: 9, load: 29.6, level: MEDIUM}
+                      - {hour: 10, load: 23.1, level: MEDIUM}
+                      - {hour: 11, load: 24.9, level: MEDIUM}
+                      - {hour: 12, load: 30.2, level: MEDIUM}
+                      - {hour: 13, load: 31.5, level: MEDIUM}
+                      - {hour: 14, load: 28.7, level: MEDIUM}
+                      - {hour: 15, load: 29.9, level: MEDIUM}
+                      - {hour: 16, load: 33.4, level: MEDIUM}
+                      - {hour: 17, load: 39.8, level: MEDIUM}
+                      - {hour: 18, load: 42.5, level: MEDIUM}
+                      - {hour: 19, load: 40.1, level: MEDIUM}
+                      - {hour: 20, load: 34.6, level: MEDIUM}
+                      - {hour: 21, load: 26.3, level: MEDIUM}
+                      - {hour: 22, load: 17.2, level: LOW}
+                      - {hour: 23, load: 11.0, level: LOW}
+                    weekend:
+                      - {hour: 0, load: 9.1, level: LOW}
+                      - {hour: 1, load: 6.0, level: LOW}
+                      - {hour: 2, load: 3.9, level: LOW}
+                      - {hour: 3, load: 2.8, level: LOW}
+                      - {hour: 4, load: 2.4, level: LOW}
+                      - {hour: 5, load: 3.2, level: LOW}
+                      - {hour: 6, load: 5.5, level: LOW}
+                      - {hour: 7, load: 8.9, level: LOW}
+                      - {hour: 8, load: 13.6, level: LOW}
+                      - {hour: 9, load: 19.8, level: MEDIUM}
+                      - {hour: 10, load: 29.4, level: MEDIUM}
+                      - {hour: 11, load: 39.7, level: MEDIUM}
+                      - {hour: 12, load: 48.9, level: MEDIUM}
+                      - {hour: 13, load: 55.0, level: MEDIUM}
+                      - {hour: 14, load: 58.6, level: HIGH}
+                      - {hour: 15, load: 61.3, level: HIGH}
+                      - {hour: 16, load: 59.8, level: HIGH}
+                      - {hour: 17, load: 56.4, level: HIGH}
+                      - {hour: 18, load: 51.2, level: MEDIUM}
+                      - {hour: 19, load: 44.5, level: MEDIUM}
+                      - {hour: 20, load: 36.8, level: MEDIUM}
+                      - {hour: 21, load: 27.9, level: MEDIUM}
+                      - {hour: 22, load: 18.0, level: LOW}
+                      - {hour: 23, load: 12.7, level: LOW}
+                    thresholds: {lowMax: 18.0, mediumMax: 55.0}
                     modelVersion: '0.1.0'
-                    calculatedAt: '2026-11-30T01:24:00+03:00'
+                    calculatedAt: '2026-12-01T03:00:00Z'
+                notCalculated:
+                  summary: An `INACTIVE` point or one that is not calculated yet.
+                  value:
+                    weekday: null
+                    weekend: null
+                    thresholds: null
+                    modelVersion: '0.1.0'
+                    calculatedAt: null
+        '304':
+          $ref: '#/components/responses/NotModified'
         '400':
-          {$ref: '#/components/responses/BadRequest'}
+          $ref: '#/components/responses/BadRequest'
         '401':
-          {$ref: '#/components/responses/Unauthorized'}
+          $ref: '#/components/responses/Unauthorized'
         '404':
-          {$ref: '#/components/responses/NotFound'}
+          $ref: '#/components/responses/NotFound'
         '429':
-          {$ref: '#/components/responses/TooManyRequests'}
+          $ref: '#/components/responses/TooManyRequests'
         '500':
-          {$ref: '#/components/responses/InternalError'}
+          $ref: '#/components/responses/InternalError'
 
   /api/v1/dictionaries/areas:
     get:
@@ -669,7 +672,9 @@ components:
     LoadLevel:
       type: string
       enum: [LOW, MEDIUM, HIGH]
-      description: Relational scale by quantiles (up to 33%, 33-66%, more than 66%).
+      description: |
+        Relative scale by quantiles (up to 33%, 33-66%, more than 66%). The boundaries are the same for
+        every point, see `LoadThresholds`.
     
     GeoPoint:
       type: object
@@ -759,12 +764,13 @@ components:
             - type: 'null'
           x-min-role: USER
           description: |
-            Estimated people per point at the busiest hour of the WEEKDAY profile
-            (the maximum of `hours[].load` from `GET /access-points/{id}/load`).
+            Estimated people per physical access point at the busiest hour of the weekday profile
+            (the maximum of `weekday[].load` from `GET /access-points/{id}/load`).
 
             Estimate, not measured traffic.
 
-            For USER and greater, null if the load is not calculated. Field is absent for GUEST.
+            For USER and greater, null if the load is not calculated (always for `INACTIVE` points).
+            Field is absent for GUEST.
         loadLevel:
           oneOf:
             - $ref: '#/components/schemas/LoadLevel'
@@ -822,12 +828,13 @@ components:
             - type: 'null'
           x-min-role: USER
           description: |
-            Estimated people per point at the busiest hour of the WEEKDAY profile
-            (the maximum of `hours[].load` from `GET /access-points/{id}/load`).
+            Estimated people per physical access point at the busiest hour of the weekday profile
+            (the maximum of `weekday[].load` from `GET /access-points/{id}/load`).
 
             Estimate, not measured traffic.
 
-            For USER and greater, null if the load is not calculated. Field is absent for GUEST.
+            For USER and greater, null if the load is not calculated (always for `INACTIVE` points).
+            Field is absent for GUEST.
         loadLevel:
           oneOf:
             - $ref: '#/components/schemas/LoadLevel'
@@ -936,42 +943,66 @@ components:
         field: { type: string }
         message: { type: string }
 
-    DayType:
-      type: string
-      enum: [WEEKDAY, WEEKEND]
-      default: WEEKDAY
-      description: Weekday or weekend profile of the load model.
-    
     LoadProfile:
       type: object
-      required: [dayType, hours]
-      properties: 
-        dayType: {$ref: '#/components/schemas/DayType'}
-        hours:
-          type: array
+      description: |
+        Estimated hourly load of one location, in people per physical access point (device).
+        `weekday`, `weekend`, `thresholds` and `calculatedAt` are either all filled or all `null`.
+      required: [weekday, weekend, thresholds, modelVersion, calculatedAt]
+      properties:
+        weekday:
+          type: [array, 'null']
           minItems: 24
           maxItems: 24
           items: {$ref: '#/components/schemas/HourLoad'}
+          description: Profile of a weekday, hours 0-23 in ascending order. null if not calculated.
+        weekend:
+          type: [array, 'null']
+          minItems: 24
+          maxItems: 24
+          items: {$ref: '#/components/schemas/HourLoad'}
+          description: Profile of a weekend day, hours 0-23 in ascending order. null if not calculated.
+        thresholds:
+          oneOf:
+            - $ref: '#/components/schemas/LoadThresholds'
+            - type: 'null'
+          description: Boundaries of the load levels. null if not calculated.
         modelVersion:
-          type: [string, 'null']
-          description: Version of the model parameters used.
+          type: string
+          description: Version of the model parameters in effect.
         calculatedAt:
           type: [string, 'null']
           format: date-time
-    
+          description: When the profiles were calculated. null if not calculated.
+
+    LoadThresholds:
+      type: object
+      description: |
+        Boundaries of the load levels: the 33rd and 66th percentiles of the hourly values, both day types,
+        of all `ACTIVE` points. Recalculated with every model version, the same for every point.
+      required: [lowMax, mediumMax]
+      properties:
+        lowMax:
+          type: number
+          minimum: 0
+          description: Highest load that is still `LOW`.
+        mediumMax:
+          type: number
+          minimum: 0
+          description: Highest load that is still `MEDIUM`. Anything above is `HIGH`.
+
     HourLoad:
       type: object
       required: [hour, load, level]
       properties:
-        hour: {type: integer, minimum: 0, maximum: 23}
+        hour: {type: integer, format: int32, minimum: 0, maximum: 23}
         load:
-          type: [number, 'null']
+          type: number
           minimum: 0
-          description: Estimated people per point. null if not calculated.
+          description: Estimated people per physical access point, rounded to one decimal place.
         level:
-          oneOf:
-            - $ref: '#/components/schemas/LoadLevel'
-            - type: 'null'
+          $ref: '#/components/schemas/LoadLevel'
+          description: Level of the rounded `load`, so it always agrees with `thresholds`.
 
   headers:
     ETag:
