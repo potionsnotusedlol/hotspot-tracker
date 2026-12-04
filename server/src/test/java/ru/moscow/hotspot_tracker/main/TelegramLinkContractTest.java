@@ -26,13 +26,19 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  * 8-character code valid for 10 minutes ({@code code}, {@code expiresIn}), and only its SHA-256 is stored;
  * {@code POST /api/v1/auth/telegram/link} with the code and {@code telegramId} answers 204; a used, empty, unknown or
  * expired code is 401 {@code invalid_link_code}; a Telegram ID already linked to another user is 409
- * {@code telegram_already_linked}; issuing a code without an access token is 401.
+ * {@code telegram_already_linked}; issuing a code without an access token is 401. Only the bot may link: it sends
+ * the shared secret {@code TELEGRAM_BOT_TOKEN} ({@code app.telegram.bot-token}) in {@code X-Bot-Token}, and a missing or
+ * different secret is 401 {@code telegram_bot_unauthorized}.
  *
  * <p>The expiry is simulated by moving {@code telegram_link_code.expires_at} into the past.
  */
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "app.telegram.bot-token=" + TelegramLinkContractTest.BOT_TOKEN)
 class TelegramLinkContractTest {
+
+    static final String BOT_TOKEN = "test-bot-secret";
 
     private static final String PASSWORD = "correct-horse-battery";
     private static final AtomicInteger COUNTER = new AtomicInteger();
@@ -109,7 +115,7 @@ class TelegramLinkContractTest {
         assertProblem(link("ZZZZZZZZ", TELEGRAM_IDS.incrementAndGet()), 401, ErrorCode.INVALID_LINK_CODE);
         assertProblem(link("", TELEGRAM_IDS.incrementAndGet()), 401, ErrorCode.INVALID_LINK_CODE);
         assertProblem(
-                post("/api/v1/auth/telegram/link", "{\"telegramId\":" + TELEGRAM_IDS.incrementAndGet() + "}", null),
+                linkAsBot("{\"telegramId\":" + TELEGRAM_IDS.incrementAndGet() + "}", BOT_TOKEN),
                 401,
                 ErrorCode.INVALID_LINK_CODE);
     }
@@ -120,7 +126,7 @@ class TelegramLinkContractTest {
         String code = issueCode(user);
 
         assertProblem(
-                post("/api/v1/auth/telegram/link", "{\"code\":\"" + code + "\"}", null),
+                linkAsBot("{\"code\":\"" + code + "\"}", BOT_TOKEN),
                 401,
                 ErrorCode.INVALID_LINK_CODE);
         assertThat(link(code, TELEGRAM_IDS.incrementAndGet()).status()).isEqualTo(204);
@@ -145,6 +151,31 @@ class TelegramLinkContractTest {
         assertThat(link(code, TELEGRAM_IDS.incrementAndGet()).status()).isEqualTo(204);
     }
 
+    @Test
+    void linkWithoutTheBotSecretIsRejectedAndTheCodeStaysUnused() throws Exception {
+        User user = signedIn();
+        String code = issueCode(user);
+        long telegramId = TELEGRAM_IDS.incrementAndGet();
+        String body = "{\"code\":\"%s\",\"telegramId\":%d}".formatted(code, telegramId);
+
+        assertProblem(linkAsBot(body, null), 401, ErrorCode.TELEGRAM_BOT_UNAUTHORIZED);
+        assertProblem(linkAsBot(body, "wrong-secret"), 401, ErrorCode.TELEGRAM_BOT_UNAUTHORIZED);
+        assertProblem(linkAsBot(body, BOT_TOKEN + "x"), 401, ErrorCode.TELEGRAM_BOT_UNAUTHORIZED);
+
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM telegram_account WHERE telegram_id = ?", Integer.class, telegramId))
+                .isZero();
+        assertThat(link(code, telegramId).status()).isEqualTo(204);
+    }
+
+    @Test
+    void userAccessTokenDoesNotReplaceTheBotSecret() throws Exception {
+        User user = signedIn();
+        String body = "{\"code\":\"%s\",\"telegramId\":%d}".formatted(issueCode(user), TELEGRAM_IDS.incrementAndGet());
+
+        assertProblem(post("/api/v1/auth/telegram/link", body, user.token()), 401, ErrorCode.TELEGRAM_BOT_UNAUTHORIZED);
+    }
+
     private static void assertProblem(Response response, int status, ErrorCode code) {
         assertThat(response.status()).isEqualTo(status);
         assertThat(response.contentType()).startsWith("application/problem+json");
@@ -158,10 +189,18 @@ class TelegramLinkContractTest {
     }
 
     private Response link(String code, long telegramId) throws IOException, InterruptedException {
-        return post(
-                "/api/v1/auth/telegram/link",
-                "{\"code\":\"%s\",\"telegramId\":%d}".formatted(code, telegramId),
-                null);
+        return linkAsBot("{\"code\":\"%s\",\"telegramId\":%d}".formatted(code, telegramId), BOT_TOKEN);
+    }
+
+    private Response linkAsBot(String body, String botToken) throws IOException, InterruptedException {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/api/v1/auth/telegram/link"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        if (botToken != null) {
+            builder.header("X-Bot-Token", botToken);
+        }
+        return send(builder.build());
     }
 
     private User signedIn() throws IOException, InterruptedException {
@@ -180,7 +219,11 @@ class TelegramLinkContractTest {
         if (accessToken != null) {
             builder.header("Authorization", "Bearer " + accessToken);
         }
-        HttpResponse<String> response = HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        return send(builder.build());
+    }
+
+    private static Response send(HttpRequest request) throws IOException, InterruptedException {
+        HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
         return new Response(
                 response.statusCode(),
                 response.headers().firstValue("Content-Type").orElse(""),
