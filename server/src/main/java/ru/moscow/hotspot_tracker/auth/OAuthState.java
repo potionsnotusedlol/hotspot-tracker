@@ -18,6 +18,9 @@ public class OAuthState {
     @Column(nullable = false, length = 16)
     private String provider;
 
+    @Column(name = "code_verifier", nullable = false, length = 128)
+    private String codeVerifier;
+
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
 
@@ -35,6 +38,14 @@ public class OAuthState {
 
     public void setProvider(String provider) {
         this.provider = provider;
+    }
+
+    public String getCodeVerifier() {
+        return codeVerifier;
+    }
+
+    public void setCodeVerifier(String codeVerifier) {
+        this.codeVerifier = codeVerifier;
     }
 
     public Instant getExpiresAt() {

@@ -11,5 +11,19 @@ public interface OAuthIdentityProvider {
 
     String authorizationUrl(String state);
 
+    /**
+     * Adds the PKCE challenge. A fake provider may ignore it.
+     */
+    default String authorizationUrl(String state, String codeChallenge) {
+        return authorizationUrl(state);
+    }
+
     OAuthIdentity exchange(String code);
+
+    /**
+     * Sends the PKCE verifier with the code. A fake provider may ignore it.
+     */
+    default OAuthIdentity exchange(String code, String codeVerifier) {
+        return exchange(code);
+    }
 }

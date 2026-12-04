@@ -18,7 +18,10 @@ public class OAuthProviderRegistry {
     private final Map<String, OAuthIdentityProvider> providers;
 
     public OAuthProviderRegistry(OAuthClientProperties properties) {
-        RestClient http = RestClient.create();
+        var requestFactory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(java.time.Duration.ofSeconds(3));
+        requestFactory.setReadTimeout(java.time.Duration.ofSeconds(5));
+        RestClient http = RestClient.builder().requestFactory(requestFactory).build();
         ObjectMapper json = new ObjectMapper();
         providers = Map.of(
                 "google", new HttpOAuthIdentityProvider(

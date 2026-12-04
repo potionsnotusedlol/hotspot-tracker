@@ -9,7 +9,8 @@ CREATE TABLE oauth_account (
 );
 
 CREATE TABLE oauth_state (
-    state      varchar(64) PRIMARY KEY,
-    provider   varchar(16) NOT NULL,
-    expires_at timestamptz NOT NULL
+    state         varchar(64) PRIMARY KEY,
+    provider      varchar(16)  NOT NULL,
+    code_verifier varchar(128) NOT NULL,
+    expires_at    timestamptz  NOT NULL
 );
