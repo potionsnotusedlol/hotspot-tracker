@@ -47,17 +47,20 @@ public class AuthServiceImpl implements AuthService {
     private final RefreshTokenService refreshTokens;
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
+    private final LoginThrottleService loginThrottle;
 
     public AuthServiceImpl(AppUserRepository users,
                            PasswordHasher passwordHasher,
                            RefreshTokenService refreshTokens,
                            JwtService jwtService,
-                           JwtProperties jwtProperties) {
+                           JwtProperties jwtProperties,
+                           LoginThrottleService loginThrottle) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.refreshTokens = refreshTokens;
         this.jwtService = jwtService;
         this.jwtProperties = jwtProperties;
+        this.loginThrottle = loginThrottle;
     }
 
     /**
@@ -104,14 +107,17 @@ public class AuthServiceImpl implements AuthService {
         String email = validatedEmail(request == null ? null : request.email());
         String password = validatedPassword(request == null ? null : request.password());
         String normalized = email.toLowerCase(Locale.ROOT);
+        loginThrottle.checkAllowed(normalized);
 
         AppUser user = users.findByEmailNormalized(normalized).orElse(null);
         if (user == null || !passwordHasher.matches(password, user.getPasswordHash())) {
+            loginThrottle.onFailure(normalized);
             throw new ApiException(401, ErrorCode.INVALID_CREDENTIALS, "Invalid email or password.");
         }
         if (!user.isEnabled()) {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
         }
+        loginThrottle.onSuccess(normalized);
 
         String refreshToken = refreshTokens.issue(user.getId());
         String accessToken = jwtService.issueAccessToken(principalOf(user));
