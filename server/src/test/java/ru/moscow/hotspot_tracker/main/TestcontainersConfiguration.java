@@ -2,9 +2,11 @@ package ru.moscow.hotspot_tracker.main;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.springframework.boot.data.redis.autoconfigure.DataRedisConnectionDetails;
+import org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails;
+import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
-import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.lifecycle.Startables;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -59,20 +61,61 @@ public class TestcontainersConfiguration {
     }
 
     /**
-     * Points the application at the containers. The application connects as the application role and
-     * Flyway as the migration role, as on the stand.
+     * The application connects to the shared database as the application role, as on the stand.
+     *
+     * <p>Connection details are beans rather than dynamic properties: a test with
+     * {@code webEnvironment = RANDOM_PORT} starts the web server while the context refreshes, and the security
+     * filters it creates need the {@code DataSource} before dynamic properties are registered.
      */
     @Bean
-    DynamicPropertyRegistrar containerProperties() {
-        return registry -> {
-            registry.add("spring.datasource.url", TestcontainersConfiguration::jdbcUrl);
-            registry.add("spring.datasource.username", () -> APP_USER);
-            registry.add("spring.datasource.password", () -> APP_PASSWORD);
-            registry.add("spring.flyway.url", TestcontainersConfiguration::jdbcUrl);
-            registry.add("spring.flyway.user", () -> MIGRATION_USER);
-            registry.add("spring.flyway.password", () -> MIGRATION_PASSWORD);
-            registry.add("spring.data.redis.host", REDIS::getHost);
-            registry.add("spring.data.redis.port", TestcontainersConfiguration::redisPort);
+    JdbcConnectionDetails jdbcConnectionDetails() {
+        return new JdbcConnectionDetails() {
+            @Override
+            public String getJdbcUrl() {
+                return jdbcUrl();
+            }
+
+            @Override
+            public String getUsername() {
+                return APP_USER;
+            }
+
+            @Override
+            public String getPassword() {
+                return APP_PASSWORD;
+            }
+        };
+    }
+
+    /** Flyway migrates the shared database as the migration role, which owns the schema. */
+    @Bean
+    FlywayConnectionDetails flywayConnectionDetails() {
+        return new FlywayConnectionDetails() {
+            @Override
+            public String getJdbcUrl() {
+                return jdbcUrl();
+            }
+
+            @Override
+            public String getUsername() {
+                return MIGRATION_USER;
+            }
+
+            @Override
+            public String getPassword() {
+                return MIGRATION_PASSWORD;
+            }
+        };
+    }
+
+    /** The shared Redis. */
+    @Bean
+    DataRedisConnectionDetails redisConnectionDetails() {
+        return new DataRedisConnectionDetails() {
+            @Override
+            public Standalone getStandalone() {
+                return Standalone.of(REDIS.getHost(), redisPort());
+            }
         };
     }
 
