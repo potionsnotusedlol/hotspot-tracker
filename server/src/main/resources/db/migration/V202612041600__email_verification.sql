@@ -9,7 +9,8 @@ CREATE TABLE email_token (
     purpose     varchar(16) NOT NULL,
     token_hash  char(64)    NOT NULL,
     expires_at  timestamptz NOT NULL,
-    used_at     timestamptz
+    used_at     timestamptz,
+    issued_at   timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE UNIQUE INDEX email_token_hash_uq ON email_token (token_hash);
