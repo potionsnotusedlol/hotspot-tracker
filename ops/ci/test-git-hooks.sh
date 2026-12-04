@@ -75,6 +75,32 @@ stage ops/compose.yml 'image: postgres:latest'; expect rejected "latest image ta
 stage ops/compose.yml 'image: postgres:18.1'; expect ok "pinned image tag" "chore: add image"
 stage Config.java 'String password = "correct-horse-battery";'; expect ok "ordinary test password" "test: add config"
 
+# CI mode: the rules run over the commits of the branch, so a message that skipped the hook is still caught.
+# Usage: expect_branch ok|rejected "description" "commit message"
+expect_branch() {
+  local result
+  stage b.txt "$3"
+  git commit -q --no-verify -m "$3"
+  if bash ops/ci/check-repo-rules.sh "$base" > /dev/null 2>&1; then result=ok; else result=rejected; fi
+  if [ "$result" = "$1" ]; then
+    echo "PASS  $2"
+  else
+    echo "FAIL  $2: expected $1, got $result"
+    failures=$((failures + 1))
+  fi
+  git reset -q --hard "$base"
+  git clean -qfdx
+}
+
+expect_branch rejected "CI: message committed with --no-verify" "added stuff"
+expect_branch ok "CI: good message" "feat(FR-IMP-01): add reader"
+# A real merge is skipped whatever its message says
+git switch -q -c side; stage c.txt side; git commit -q --no-verify -m "chore: side"
+git switch -q -; stage b.txt main; git commit -q --no-verify -m "chore: main"
+git merge -q --no-ff --no-verify -m "merge: pull updates" side
+if bash ops/ci/check-repo-rules.sh "$base" > /dev/null 2>&1; then echo "PASS  CI: merge commit"; else echo "FAIL  CI: merge commit: expected ok, got rejected"; failures=$((failures + 1)); fi
+git reset -q --hard "$base"; git clean -qfdx; git branch -q -D side
+
 if [ "${SKIP_SECRET_CASES:-0}" != "1" ]; then
   # Built at run time, so the repository itself contains no token-like string
   stage tgbot/token.txt "1234567890:$(printf 'A%.0s' {1..35})"; expect rejected "Telegram bot token" "chore: add token"

@@ -60,4 +60,17 @@ if [ ${#diff_range[@]} -gt 0 ]; then
     | grep -E '^\+[^+].*[a-z0-9._/-]+:latest([^A-Za-z0-9._-]|$)' || true)
 fi
 
+# Commit messages of the branch follow the rule of the commit-msg hook, which is easy to skip locally
+# (hooks not enabled, git commit --no-verify, a commit made on GitHub). Merge commits keep their own messages.
+if [ "${1:-}" != "--staged" ] && [ ${#diff_range[@]} -gt 0 ] && [ -f .githooks/commit-msg ]; then
+  message_file=$(mktemp)
+  while IFS= read -r commit; do
+    git log -1 --format=%B "$commit" > "$message_file"
+    if ! bash .githooks/commit-msg "$message_file" > /dev/null 2>&1; then
+      fail "Commit message of ${commit:0:7} must follow Conventional Commits in English: $(head -n 1 "$message_file")"
+    fi
+  done < <(git rev-list --no-merges "${diff_range[0]}..HEAD")
+  rm -f "$message_file"
+fi
+
 exit "$failed"
