@@ -43,6 +43,8 @@ tags:
     description: Wi-Fi access points.
   - name: dictionaries
     description: Reference data for filters (administrative areas and districts).
+  - name: statistics
+    description: Counts of access points.
 
 security:
   - bearerAuth: []
@@ -733,6 +735,70 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/stats/by-adm-area:
+    get:
+      tags: [statistics]
+      operationId: getStatsByAdmArea
+      summary: Number of access points in each administrative area.
+      description: |
+        **Who can call:** anyone. Token is not required. The response is the same for every role.
+
+        **What is counted.** `ACTIVE` and `UNKNOWN` points, as in the catalog without filters. `INACTIVE`
+        points are not counted.
+
+        **Rows.** Every administrative area of `GET /api/v1/dictionaries/areas`, also with zero counts,
+        sorted by name. Points without an administrative area make one more row with `admArea: null`,
+        the last one. The row is absent when there are no such points.
+
+        **Caching:** the data changes only on import. `ETag` and 304 on a matching `If-None-Match`.
+
+        If token is passed but not valid (fake, outdated), response is 401.
+      security:
+        - {}
+        - bearerAuth: []
+      x-access:
+        minRole: GUEST
+      parameters:
+        - {$ref: '#/components/parameters/ifNoneMatch'}
+      responses:
+        '200':
+          description: One row for each administrative area.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Cache-Control:
+              schema: { type: string }
+              description: Shared cache is allowed, the data is the same for everyone.
+              example: public, max-age=3600
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AdmAreaStats' }
+              examples:
+                counts:
+                  summary: A shortened list with illustrative numbers.
+                  value:
+                    - admArea: { id: 3, name: "Восточный административный округ", shortName: "ВАО" }
+                      locationCount: 410
+                      accessPointCount: 505
+                    - admArea: { id: 11, name: "Троицкий административный округ", shortName: "ТАО" }
+                      locationCount: 0
+                      accessPointCount: 0
+                    - admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                      locationCount: 640
+                      accessPointCount: 812
+                    - admArea: null
+                      locationCount: 3
+                      accessPointCount: 3
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -997,6 +1063,27 @@ components:
         districts:
           type: array
           items: { $ref: '#/components/schemas/District' }
+
+    AdmAreaStats:
+      type: object
+      description: Counts of access points in one administrative area.
+      required: [admArea, locationCount, accessPointCount]
+      properties:
+        admArea:
+          oneOf:
+            - $ref: '#/components/schemas/AdmArea'
+            - type: 'null'
+          description: null in the row of the points without an administrative area.
+        locationCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Number of locations, the same as entries of the catalog.
+        accessPointCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Number of physical access points at these locations.
 
     PageOfAccessPoints:
       type: object
