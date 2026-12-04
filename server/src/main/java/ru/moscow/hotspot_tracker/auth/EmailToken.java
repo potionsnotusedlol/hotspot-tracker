@@ -45,6 +45,9 @@ public class EmailToken {
     @Column(name = "used_at")
     private Instant usedAt;
 
+    @Column(name = "issued_at", nullable = false)
+    private Instant issuedAt;
+
     public UUID getUserId() {
         return userId;
     }
@@ -83,5 +86,13 @@ public class EmailToken {
 
     public void setUsedAt(Instant usedAt) {
         this.usedAt = usedAt;
+    }
+
+    public Instant getIssuedAt() {
+        return issuedAt;
+    }
+
+    public void setIssuedAt(Instant issuedAt) {
+        this.issuedAt = issuedAt;
     }
 }

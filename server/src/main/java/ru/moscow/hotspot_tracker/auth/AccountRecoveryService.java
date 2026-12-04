@@ -21,25 +21,27 @@ public class AccountRecoveryService {
 
     private static final Duration VERIFY_TTL = Duration.ofHours(24);
     private static final Duration RESET_TTL = Duration.ofHours(1);
-    private static final int PASSWORD_MIN = 12;
-    private static final int PASSWORD_MAX = 128;
+    private static final int RESETS_PER_HOUR = 3;
 
     private final EmailTokenRepository tokens;
     private final AppUserRepository users;
     private final TokenGenerator generator;
     private final PasswordHasher passwordHasher;
     private final EmailSender mail;
+    private final RefreshTokenService refreshTokens;
 
     public AccountRecoveryService(EmailTokenRepository tokens,
                                   AppUserRepository users,
                                   TokenGenerator generator,
                                   PasswordHasher passwordHasher,
-                                  EmailSender mail) {
+                                  EmailSender mail,
+                                  RefreshTokenService refreshTokens) {
         this.tokens = tokens;
         this.users = users;
         this.generator = generator;
         this.passwordHasher = passwordHasher;
         this.mail = mail;
+        this.refreshTokens = refreshTokens;
     }
 
     @Transactional
@@ -69,6 +71,11 @@ public class AccountRecoveryService {
             if (!user.isEnabled()) {
                 return;
             }
+            long recent = tokens.countIssuedSince(
+                    user.getId(), EmailToken.Purpose.RESET, Instant.now().minus(Duration.ofHours(1)));
+            if (recent >= RESETS_PER_HOUR) {
+                return;
+            }
             String token = issue(user.getId(), EmailToken.Purpose.RESET, RESET_TTL);
             mail.send(user.getEmail(), "reset-password", token);
         });
@@ -76,26 +83,26 @@ public class AccountRecoveryService {
 
     @Transactional
     public void resetPassword(String rawToken, String password) {
-        if (password == null || password.length() < PASSWORD_MIN || password.length() > PASSWORD_MAX) {
-            throw new ApiException(400, ErrorCode.VALIDATION_FAILED,
-                    "Password is invalid.",
-                    Map.of("password", "must be between 12 and 128 characters"));
-        }
+        PasswordRules.require(password);
         EmailToken token = consume(rawToken, EmailToken.Purpose.RESET);
         AppUser user = users.findById(token.getUserId())
                 .orElseThrow(AccountRecoveryService::invalid);
         user.setPasswordHash(passwordHasher.hash(password));
         user.setTokenVersion(user.getTokenVersion() + 1);
         users.save(user);
+        refreshTokens.revokeAllForUser(user.getId());
     }
 
     private String issue(UUID userId, EmailToken.Purpose purpose, Duration ttl) {
+        Instant now = Instant.now();
+        tokens.invalidateUnused(userId, purpose, now);
         String raw = generator.generate();
         EmailToken token = new EmailToken();
         token.setUserId(userId);
         token.setPurpose(purpose);
         token.setTokenHash(generator.hash(raw));
-        token.setExpiresAt(Instant.now().plus(ttl));
+        token.setExpiresAt(now.plus(ttl));
+        token.setIssuedAt(now);
         tokens.save(token);
         return raw;
     }
@@ -104,7 +111,7 @@ public class AccountRecoveryService {
         if (rawToken == null || rawToken.isBlank()) {
             throw invalid();
         }
-        EmailToken token = tokens.findByTokenHash(generator.hash(rawToken))
+        EmailToken token = tokens.findByTokenHashForUpdate(generator.hash(rawToken))
                 .filter(row -> row.getPurpose() == purpose)
                 .orElseThrow(AccountRecoveryService::invalid);
         if (token.getUsedAt() != null || token.getExpiresAt().isBefore(Instant.now())) {
