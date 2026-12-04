@@ -26,6 +26,7 @@ import ru.moscow.lineaccess.api.model.TransportType
 import ru.moscow.lineaccess.data.CatalogError
 import ru.moscow.lineaccess.data.DetailResult
 import ru.moscow.lineaccess.data.MapTile
+import ru.moscow.lineaccess.data.NearbyStop
 
 @Composable
 internal fun PointDetailScreen(
@@ -63,6 +64,7 @@ internal fun PointDetailScreen(
                         style = type.headlineLarge, color = colors.onBackground)
                     PointFacts(point.value)
                     PointPanel(R.string.point_location) { PointMap(point.value.location, loadMap) }
+                    PointPanel(R.string.point_stops) { Stops(state.stops) }
                 }
             }
             if (state.canRetry) {
@@ -123,6 +125,28 @@ private fun Fact(label: Int, value: String) {
         Text(stringResource(label), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun Stops(result: DetailResult<List<NearbyStop>>?) {
+    when (result) {
+        null -> SectionLoading(R.string.point_stops_loading)
+        is DetailResult.Error -> SectionError(result)
+        is DetailResult.Data -> {
+            if (result.value.isEmpty()) Text(stringResource(R.string.point_stops_empty))
+            val groups = result.value.flatMap { stop -> stop.types.map { type -> type to stop } }
+                .groupBy({ it.first }, { it.second })
+            groups.forEach { (type, stops) ->
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(stringResource(transportLabel(type)), style = MaterialTheme.typography.titleMedium)
+                    stops.sortedBy { it.distanceM }.forEach { stop ->
+                        Text(stringResource(R.string.point_stop_item, stop.name, stop.distanceM),
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -41,6 +41,10 @@
     <string name="point_map_description">Карта с отметкой точки доступа, координаты %1$s</string>
     <string name="point_map_attribution">© OpenStreetMap contributors</string>
     <string name="point_open_map">Открыть на карте</string>
+    <string name="point_stops">Ближайшие остановки</string>
+    <string name="point_stops_loading">Загружаем остановки…</string>
+    <string name="point_stops_empty">Остановки рядом не найдены.</string>
+    <string name="point_stop_item">%1$s · %2$d м</string>
     <string name="point_bus">Автобус</string>
     <string name="point_tram">Трамвай</string>
     <string name="point_electric_bus">Электробус</string>
