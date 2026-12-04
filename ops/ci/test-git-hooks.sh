@@ -55,6 +55,10 @@ stage() {
 
 stage a.txt hello; expect ok "good message" "docs: add notes"
 stage a.txt hello; expect ok "scope and breaking mark" "feat(server)!: change api"
+stage a.txt hello; expect ok "requirement id as scope" "feat(FR-IMP-01): add reader"
+stage a.txt hello; expect ok "non-functional id and breaking mark" "test(NFR-PERF-04)!: change data"
+stage a.txt hello; expect rejected "incomplete requirement id" "feat(FR-IMP): add reader"
+stage a.txt hello; expect rejected "uppercase scope" "feat(Import): add reader"
 stage a.txt hello; expect rejected "message without type" "added stuff"
 stage a.txt hello; expect rejected "unknown type" "update: something"
 stage a.txt hello; expect rejected "non-English message" "$(printf 'docs: \320\277\321\200\320\270\320\262\320\265\321\202')"

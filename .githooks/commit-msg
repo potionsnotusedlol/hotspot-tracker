@@ -11,7 +11,8 @@ if grep -qE '^(Merge|Revert "|fixup! |squash! |amend! )' <<< "$subject"; then
 fi
 
 types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
-if ! grep -qE "^($types)(\([a-z0-9._/-]+\))?!?: .+" <<< "$subject"; then
+# The scope is optional: a lowercase name such as server, or a requirement ID such as FR-IMP-01
+if ! grep -qE "^($types)(\((N?FR-[A-Z]+-[0-9]{2}|[a-z0-9._/-]+)\))?!?: .+" <<< "$subject"; then
   echo "Commit message must follow Conventional Commits, for example:"
   echo "  feat(server): add access point search"
   echo "  fix: handle empty CSV files"
