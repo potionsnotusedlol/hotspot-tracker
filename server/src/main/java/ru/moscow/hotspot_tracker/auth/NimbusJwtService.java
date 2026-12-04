@@ -144,7 +144,7 @@ public class NimbusJwtService implements JwtService {
         return invalidToken(null);
     }
 
-    /** Same as {@link #invalidToken()}, keeping the parsing or verification error for the logs. */
+    /** Same as {@link #invalidToken()}, keeping the parsing or verification error as the cause for debugging. */
     private static ApiException invalidToken(Throwable cause) {
         return new ApiException(401, ErrorCode.INVALID_TOKEN, "Access token is invalid.", Map.of(), cause);
     }

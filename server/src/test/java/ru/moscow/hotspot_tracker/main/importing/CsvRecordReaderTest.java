@@ -339,32 +339,29 @@ class CsvRecordReaderTest {
 
         @Test
         void headersOfDataMosRuFileArePassedAsRecordsAndTrailingColumnIsKept() throws IOException {
-            String content = "\"id\";\"Name\";\r\n"
-                    + "\"\u041A\u043E\u0434\";\"\u0418\u043C\u044F\";\r\n"
-                    + "\"1\";\"Point; A\";\r\n";
+            String content = "\"id\";\"Name\";\r\n" + "\"Код\";\"Имя\";\r\n" + "\"1\";\"Point; A\";\r\n";
 
             Result result = read(content, ';');
 
             assertThat(result.records())
                     .containsExactly(
                             record(1, 1, "id", "Name", ""),
-                            record(2, 2, "\u041A\u043E\u0434", "\u0418\u043C\u044F", ""),
+                            record(2, 2, "Код", "Имя", ""),
                             record(3, 3, "1", "Point; A", ""));
             assertThat(result.count()).isEqualTo(3);
         }
 
         @Test
         void decodesWindows1251() throws IOException {
-            Path path = file("\u0418\u043C\u044F,\u0451\n", WINDOWS_1251);
+            Path path = file("Имя,ё\n", WINDOWS_1251);
 
             assertThat(read(path, WINDOWS_1251, ',', NO_LIMIT, NO_LIMIT).records())
-                    .containsExactly(record(1, 1, "\u0418\u043C\u044F", "\u0451"));
+                    .containsExactly(record(1, 1, "Имя", "ё"));
         }
 
         @Test
         void decodesUtf8() throws IOException {
-            assertThat(read("\u0418\u043C\u044F,\uD83D\uDE00\n").records())
-                    .containsExactly(record(1, 1, "\u0418\u043C\u044F", "\uD83D\uDE00"));
+            assertThat(read("Имя,\uD83D\uDE00\n").records()).containsExactly(record(1, 1, "Имя", "\uD83D\uDE00"));
         }
     }
 
