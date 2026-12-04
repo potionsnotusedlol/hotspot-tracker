@@ -280,6 +280,100 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/access-points/nearby:
+    get:
+      tags: [access-points]
+      operationId: findNearbyAccessPoints
+      summary: Access points around a coordinate.
+      description: |
+        **Who can call:** only authorized users. No token results in 401 response code.
+
+        Returns the access points within `distanceTo` meters of the coordinate, for example of the user.
+
+        **Which points:** `ACTIVE` and `UNKNOWN` ones. `INACTIVE` points are never returned.
+
+        **Order:** by `distanceM`, then by the access point `id`. At most `limit` entries, there are no pages.
+
+        An empty array means that nothing is that close, also for a coordinate outside Moscow. It is not
+        an error.
+
+        **Privacy.** The coordinate may be the location of a person. The server does not write the query
+        string of this request to logs. The response is never cached: `Cache-Control: no-store`, no `ETag`.
+      x-access: {minRole: USER}
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          description: Latitude of the coordinate, in degrees.
+          schema: {type: number, format: double, minimum: -90, maximum: 90}
+        - name: lon
+          in: query
+          required: true
+          description: Longitude of the coordinate, in degrees.
+          schema: {type: number, format: double, minimum: -180, maximum: 180}
+        - name: distanceTo
+          in: query
+          description: Maximum distance in meters from the coordinate.
+          schema: {type: integer, minimum: 10, maximum: 5000, default: 500}
+        - name: limit
+          in: query
+          description: Maximum number of entries.
+          schema: {type: integer, minimum: 1, maximum: 50, default: 10}
+      responses:
+        '200':
+          description: Points found, nearest first. An empty array when nothing is within `distanceTo`.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The response depends on where the user is and is never stored.
+              example: no-store
+          content:
+            application/json:
+              schema: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/NearbyAccessPoint'}}
+              examples:
+                user:
+                  summary: Two points around lat 55.730900, lon 37.601900.
+                  value:
+                    - distanceM: 102
+                      accessPoint:
+                        id: 1001
+                        name: "Городской Wi-Fi"
+                        address: "ул. Крымский Вал, 9с9"
+                        admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                        district: { id: 11, name: "Якиманка" }
+                        location: { lat: 55.731513, lon: 37.603104 }
+                        status: ACTIVE
+                        accessPointCount: 1
+                        coverageRadiusM: 50
+                        nearestStop: { id: 1234, name: "Парк Горького", types: [BUS, ELECTRIC_BUS], distanceM: 130, location: { lat: 55.731900, lon: 37.601200 }, routes: ["А913"], line: null, exitName: null }
+                        peakLoad: 42.5
+                        loadLevel: MEDIUM
+                    - distanceM: 491
+                      accessPoint:
+                        id: 1004
+                        name: "Городской Wi-Fi"
+                        address: "ул. Крымский Вал, 10"
+                        admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                        district: { id: 11, name: "Якиманка" }
+                        location: { lat: 55.734700, lon: 37.605900 }
+                        status: ACTIVE
+                        accessPointCount: 3
+                        coverageRadiusM: 50
+                        nearestStop: { id: 1234, name: "Парк Горького", types: [BUS, ELECTRIC_BUS], distanceM: 428, location: { lat: 55.731900, lon: 37.601200 }, routes: ["А913"], line: null, exitName: null }
+                        peakLoad: 14.2
+                        loadLevel: LOW
+                empty:
+                  summary: Nothing within the distance. Not an error.
+                  value: []
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/access-points/{id}:
     get:
       tags: [access-points]
@@ -865,6 +959,18 @@ components:
             When `peakLoad` was calculated. For USER and greater, null if the load is not calculated.
 
             Field is absent for GUEST.
+
+    NearbyAccessPoint:
+      type: object
+      description: An access point found around a coordinate.
+      required: [distanceM, accessPoint]
+      properties:
+        distanceM:
+          type: integer
+          minimum: 0
+          description: Straight-line distance from the requested coordinate to the point, in meters.
+        accessPoint:
+          $ref: '#/components/schemas/AccessPointSummary'
 
     AdmArea:
       type: object
