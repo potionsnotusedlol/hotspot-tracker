@@ -30,8 +30,6 @@ import java.util.regex.Pattern;
 public class AuthServiceImpl implements AuthService {
 
     private static final int EMAIL_MAX_LENGTH = 254;
-    private static final int PASSWORD_MIN_LENGTH = 12;
-    private static final int PASSWORD_MAX_LENGTH = 128;
 
     /**
      * Fairly strict address check: a local part of up to 64 characters,
@@ -47,17 +45,23 @@ public class AuthServiceImpl implements AuthService {
     private final RefreshTokenService refreshTokens;
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
+    private final AccountRecoveryService recovery;
+    private final EmailConfirmationProperties emailConfirmation;
 
     public AuthServiceImpl(AppUserRepository users,
                            PasswordHasher passwordHasher,
                            RefreshTokenService refreshTokens,
                            JwtService jwtService,
-                           JwtProperties jwtProperties) {
+                           JwtProperties jwtProperties,
+                           AccountRecoveryService recovery,
+                           EmailConfirmationProperties emailConfirmation) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.refreshTokens = refreshTokens;
         this.jwtService = jwtService;
         this.jwtProperties = jwtProperties;
+        this.recovery = recovery;
+        this.emailConfirmation = emailConfirmation;
     }
 
     /**
@@ -83,9 +87,12 @@ public class AuthServiceImpl implements AuthService {
         user.setPasswordHash(passwordHasher.hash(password));
         user.setRole(Role.USER);
         user.setEnabled(true);
+        user.setEmailVerified(false);
 
         try {
-            return toResponse(users.saveAndFlush(user));
+            AppUser saved = users.saveAndFlush(user);
+            recovery.sendVerification(saved);
+            return toResponse(saved);
         } catch (DataIntegrityViolationException ex) {
             // Race between two registrations: the app_user_email_normalized_uq unique index.
             throw emailTaken();
@@ -111,6 +118,9 @@ public class AuthServiceImpl implements AuthService {
         }
         if (!user.isEnabled()) {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
+        }
+        if (emailConfirmation.isRequireVerification() && !user.isEmailVerified()) {
+            throw new ApiException(403, ErrorCode.EMAIL_NOT_VERIFIED, "Email is not confirmed.");
         }
 
         String refreshToken = refreshTokens.issue(user.getId());
@@ -178,12 +188,7 @@ public class AuthServiceImpl implements AuthService {
 
     /** Checks the password length: from 12 to 128 characters inclusive. */
     private static String validatedPassword(String password) {
-        if (password == null || password.length() < PASSWORD_MIN_LENGTH || password.length() > PASSWORD_MAX_LENGTH) {
-            throw new ApiException(400, ErrorCode.VALIDATION_FAILED,
-                    "Password is invalid.",
-                    Map.of("password", "must be between 12 and 128 characters"));
-        }
-        return password;
+        return PasswordRules.require(password);
     }
 
     /** Error for a taken email that does not reveal the address itself. */
