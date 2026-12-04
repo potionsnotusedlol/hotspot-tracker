@@ -1,0 +1,181 @@
+package ru.moscow.hotspot_tracker.main;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.jayway.jsonpath.JsonPath;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * Audit journal over HTTP against a real database (FR-AUTH-08).
+ *
+ * <p>Contract from the description of PR #75 and {@code AuditService}: a password login records {@code LOGIN} for the
+ * user; a role change by an administrator records {@code ROLE_CHANGED} for the target user with the actor and the old
+ * and new role; passwords and tokens never reach the journal; {@code GET /api/v1/admin/audit} is for ADMIN only (403
+ * for other roles, 401 without a token).
+ */
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class AuditLogContractTest {
+
+    private static final String PASSWORD = "correct-horse-battery";
+    private static final AtomicInteger COUNTER = new AtomicInteger();
+    private static final HttpClient HTTP =
+            HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Test
+    void passwordLoginIsRecorded() throws Exception {
+        User user = registered("USER");
+
+        Response login = login(user.email());
+
+        assertThat(login.status()).isEqualTo(200);
+        assertThat(eventsFor(user.id(), "LOGIN"))
+                .isNotEmpty()
+                .allSatisfy(event -> assertThat(event.get("actorId")).isEqualTo(user.id().toString()));
+    }
+
+    @Test
+    void failedLoginIsNotRecordedAsALogin() throws Exception {
+        User user = registered("USER");
+        int before = eventsFor(user.id(), "LOGIN").size();
+
+        post("/api/v1/auth/login", credentials(user.email(), "wrong-horse-battery"), null);
+
+        assertThat(eventsFor(user.id(), "LOGIN")).hasSize(before);
+    }
+
+    @Test
+    void roleChangeIsRecordedWithTheActorAndBothRoles() throws Exception {
+        User admin = registered("ADMIN");
+        User target = registered("USER");
+
+        Response change = send(
+                "PATCH",
+                "/api/v1/admin/users/" + target.id() + "/role",
+                "{\"role\":\"ANALYST\"}",
+                token(admin));
+
+        assertThat(change.status()).isEqualTo(200);
+        assertThat(eventsFor(target.id(), "ROLE_CHANGED")).singleElement().satisfies(event -> {
+            assertThat(event.get("actorId")).isEqualTo(admin.id().toString());
+            assertThat(String.valueOf(event.get("detail"))).contains("USER").contains("ANALYST");
+        });
+    }
+
+    @Test
+    void rejectedRoleChangeIsNotRecorded() throws Exception {
+        User admin = registered("ADMIN");
+        User target = registered("USER");
+
+        send("PATCH", "/api/v1/admin/users/" + target.id() + "/role", "{\"role\":\"ROOT\"}", token(admin));
+
+        assertThat(eventsFor(target.id(), "ROLE_CHANGED")).isEmpty();
+    }
+
+    @Test
+    void journalHoldsNoPasswordsOrTokens() throws Exception {
+        User user = registered("USER");
+        Response login = login(user.email());
+        String access = login.read("$.accessToken");
+        String refresh = login.read("$.refreshToken");
+
+        List<String> details = jdbc.queryForList("SELECT coalesce(detail, '') FROM audit_event", String.class);
+
+        assertThat(details).noneMatch(detail -> detail.contains(PASSWORD)
+                || detail.contains(access)
+                || detail.contains(refresh));
+    }
+
+    @Test
+    void onlyAnAdministratorReadsTheJournal() throws Exception {
+        assertThat(send("GET", "/api/v1/admin/audit", null, null).status()).isEqualTo(401);
+        assertThat(send("GET", "/api/v1/admin/audit", null, token(registered("USER")))
+                        .status())
+                .isEqualTo(403);
+        assertThat(send("GET", "/api/v1/admin/audit", null, token(registered("ANALYST")))
+                        .status())
+                .isEqualTo(403);
+        assertThat(send("GET", "/api/v1/admin/audit", null, token(registered("ADMIN")))
+                        .status())
+                .isEqualTo(200);
+    }
+
+    /** Events of one target user, read through the journal endpoint as an administrator. */
+    private List<Map<String, Object>> eventsFor(UUID target, String action) throws IOException, InterruptedException {
+        Response journal = send("GET", "/api/v1/admin/audit", null, token(registered("ADMIN")));
+        assertThat(journal.status()).isEqualTo(200);
+        String filter = "$[?(@.targetId == '%s' && @.action == '%s')]".formatted(target, action);
+        return JsonPath.read(journal.body(), filter);
+    }
+
+    private User registered(String role) throws IOException, InterruptedException {
+        String email = "audit%06d@example.com".formatted(COUNTER.incrementAndGet());
+        Response register = post("/api/v1/auth/register", credentials(email, PASSWORD), null);
+        assertThat(register.status()).isEqualTo(201);
+        if (!"USER".equals(role)) {
+            jdbc.update("UPDATE app_user SET role = ? WHERE email = ?", role, email);
+        }
+        return new User(UUID.fromString(register.read("$.id")), email);
+    }
+
+    private String token(User user) throws IOException, InterruptedException {
+        return login(user.email()).read("$.accessToken");
+    }
+
+    private Response login(String email) throws IOException, InterruptedException {
+        return post("/api/v1/auth/login", credentials(email, PASSWORD), null);
+    }
+
+    private static String credentials(String email, String password) {
+        return "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password);
+    }
+
+    private Response post(String path, String body, String accessToken) throws IOException, InterruptedException {
+        return send("POST", path, body, accessToken);
+    }
+
+    private Response send(String method, String path, String body, String accessToken)
+            throws IOException, InterruptedException {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .header("Content-Type", "application/json")
+                .method(
+                        method,
+                        body == null
+                                ? HttpRequest.BodyPublishers.noBody()
+                                : HttpRequest.BodyPublishers.ofString(body));
+        if (accessToken != null) {
+            builder.header("Authorization", "Bearer " + accessToken);
+        }
+        HttpResponse<String> response = HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        return new Response(response.statusCode(), response.body());
+    }
+
+    private record User(UUID id, String email) {}
+
+    private record Response(int status, String body) {
+
+        <T> T read(String path) {
+            return JsonPath.read(body, path);
+        }
+    }
+}
