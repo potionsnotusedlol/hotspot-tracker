@@ -10,10 +10,12 @@ import ru.moscow.hotspot_tracker.user.AppUser;
 import ru.moscow.hotspot_tracker.user.AppUserRepository;
 import ru.moscow.hotspot_tracker.user.Role;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Locale;
-import java.util.UUID;
 
 /**
  * Starts an OAuth authorization and turns the callback into a local session (FR-AUTH-03).
@@ -57,12 +59,14 @@ public class OAuthLoginService {
     public OAuthStartResponse start(String providerName) {
         OAuthIdentityProvider provider = providers.require(providerName);
         String state = tokens.generate();
+        String verifier = tokens.generate();
         OAuthState row = new OAuthState();
         row.setState(state);
         row.setProvider(provider.name());
+        row.setCodeVerifier(verifier);
         row.setExpiresAt(Instant.now().plus(STATE_TTL));
         states.save(row);
-        return new OAuthStartResponse(provider.authorizationUrl(state), state);
+        return new OAuthStartResponse(provider.authorizationUrl(state, codeChallenge(verifier)), state);
     }
 
     @Transactional
@@ -76,10 +80,13 @@ public class OAuthLoginService {
         if (code == null || code.isBlank()) {
             throw new ApiException(401, ErrorCode.INVALID_OAUTH_STATE, "OAuth state is invalid.");
         }
-        OAuthIdentity identity = provider.exchange(code);
+        OAuthIdentity identity = provider.exchange(code, stored.getCodeVerifier());
         if (identity.subject() == null || identity.subject().isBlank()
                 || identity.email() == null || identity.email().isBlank()) {
             throw new ApiException(502, ErrorCode.OAUTH_PROVIDER_ERROR, "The identity provider rejected the request.");
+        }
+        if (!identity.emailVerified()) {
+            throw new ApiException(403, ErrorCode.FORBIDDEN, "The provider did not confirm the email.");
         }
         AppUser user = accounts.findByProviderAndSubject(provider.name(), identity.subject())
                 .flatMap(link -> users.findById(link.getUserId()))
@@ -120,5 +127,16 @@ public class OAuthLoginService {
         user.setRole(Role.USER);
         user.setEnabled(true);
         return users.save(user);
+    }
+
+    /** S256 challenge for the verifier stored with the state. */
+    private static String codeChallenge(String verifier) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(verifier.getBytes(StandardCharsets.US_ASCII));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is not available", ex);
+        }
     }
 }
