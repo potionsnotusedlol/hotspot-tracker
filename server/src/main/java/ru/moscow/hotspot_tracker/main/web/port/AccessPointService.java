@@ -6,24 +6,24 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 /**
- * Каталог точек доступа (FR-CAT). Владелец интерфейса — тимлид, реализация — модуль данных.
- * Веб-контроллеры вызывают этот сервис напрямую и не дублируют фильтры или расчёты.
+ * Access point catalog (FR-CAT). Interface owner: team lead; implementation: data module.
+ * Web controllers call this service directly and do not duplicate filters or calculations.
  */
 public interface AccessPointService {
 
-    /** Страница точек по фильтрам (FR-CAT-01, FR-CAT-02). */
+    /** Page of points filtered by criteria (FR-CAT-01, FR-CAT-02). */
     Page<AccessPointView> search(CatalogFilter filter, Pageable pageable);
 
-    /** Карточка точки или пусто, если точки нет. */
+    /** Point card, or empty if the point does not exist. */
     Optional<AccessPointView> findById(long id);
 
-    /** Ближайшие остановки по видам транспорта (FR-CAT-04). */
+    /** Nearest stops per transport type (FR-CAT-04). */
     List<NearestStop> nearestStops(long id);
 
-    /** Почасовая расчётная нагрузка для дня недели (FR-LOAD-01). */
+    /** Hourly estimated load for a day type (FR-LOAD-01). */
     List<HourlyLoad> loadProfile(long id, DayType dayType);
 
-    /** Точки для карты в пределах фильтра, не больше limit (FR-WEB-03). */
+    /** Points for the map within the filter, at most limit (FR-WEB-03). */
     List<MapPoint> mapPoints(CatalogFilter filter, int limit);
 
     record AccessPointView(
@@ -39,7 +39,7 @@ public interface AccessPointService {
             double latitude,
             double longitude) {}
 
-    /** Фильтры каталога (FR-CAT-02). Пустые поля не участвуют в фильтрации. */
+    /** Catalog filters (FR-CAT-02). Empty fields are ignored. */
     record CatalogFilter(
             String okrug,
             String district,

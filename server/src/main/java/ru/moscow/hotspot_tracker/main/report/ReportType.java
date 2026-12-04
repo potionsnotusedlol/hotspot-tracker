@@ -1,6 +1,6 @@
 package ru.moscow.hotspot_tracker.main.report;
 
-/** Виды отчётов (FR-REP-02…05). USAGE доступен только администратору. */
+/** Report types (FR-REP-02…05). USAGE is available to administrators only. */
 public enum ReportType {
     ACCESS_POINT("Карточка точки доступа", false),
     DISTRICT("Точки округа или района", false),

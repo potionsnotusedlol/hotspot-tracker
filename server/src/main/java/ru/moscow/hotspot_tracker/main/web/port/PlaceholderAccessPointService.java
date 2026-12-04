@@ -11,8 +11,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 /**
- * ЗАГЛУШКА веба: демонстрационные точки, пока модуль данных не реализовал AccessPointService.
- * Отключается свойством hotspot.web.placeholders=false, когда появляется настоящая реализация.
+ * WEB PLACEHOLDER: demo points, until the data module implements AccessPointService.
+ * Turned off with the property hotspot.web.placeholders=false once a real implementation exists.
  */
 @ConditionalOnProperty(prefix = "hotspot.web", name = "placeholders", havingValue = "true", matchIfMissing = true)
 @Service
@@ -53,7 +53,7 @@ class PlaceholderAccessPointService implements AccessPointService {
         double factor = dayType == DayType.WEEKEND ? 0.8 : 1.0;
         List<HourlyLoad> hours = new ArrayList<>();
         for (int hour = 0; hour < 24; hour++) {
-            // Условный суточный ход: пик вечером, минимум ночью
+            // Illustrative daily profile: peak in the evening, minimum at night
             double wave = 0.6 + 0.4 * Math.sin((hour - 6) * Math.PI / 12);
             hours.add(new HourlyLoad(hour, Math.round(base * factor * wave)));
         }

@@ -18,8 +18,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Отчёты: постановка в очередь, статус, скачивание (FR-REP-06). Владелец видит свои отчёты,
- * администратор видит все. Чужой отчёт выглядит как несуществующий, чтобы не раскрывать id.
+ * Reports: queueing, status, download (FR-REP-06). The owner sees their own reports,
+ * an administrator sees all of them. Someone else's report looks like a missing one, so ids are not revealed.
  */
 @Service
 public class ReportService {
@@ -34,7 +34,7 @@ public class ReportService {
         this.worker = worker;
     }
 
-    /** Ставит отчёт в очередь и сразу возвращает задачу в статусе PENDING. */
+    /** Queues the report and immediately returns the job in PENDING status. */
     public ReportJob request(ReportType type, ReportParams params, UUID owner, boolean admin) {
         if (type.adminOnly() && !admin) {
             throw new AccessDeniedException("Этот отчёт доступен только администратору");
@@ -46,8 +46,8 @@ public class ReportService {
     }
 
     /**
-     * Ставит задачу в пул генерации. Если очередь полна, задача сразу получает статус FAILED,
-     * а не остаётся в PENDING: иначе страница будет опрашивать её вечно.
+     * Submits the job to the generation pool. If the queue is full, the job immediately gets FAILED status
+     * instead of staying in PENDING, otherwise the page would poll it forever.
      */
     private void enqueue(ReportJob job) {
         try {
@@ -60,8 +60,8 @@ public class ReportService {
     }
 
     /**
-     * После перезапуска задачи в PENDING и RUNNING снова ставим в очередь.
-     * Без этого они остались бы незавершёнными навсегда.
+     * After a restart, jobs in PENDING and RUNNING are queued again.
+     * Without this they would stay unfinished forever.
      */
     @EventListener(ApplicationReadyEvent.class)
     void requeueUnfinished() {
@@ -84,7 +84,7 @@ public class ReportService {
         return job;
     }
 
-    /** Путь к готовому файлу. Пока отчёт не готов, файла нет. */
+    /** Path to the finished file. Until the report is ready, there is no file. */
     public Path readyFile(UUID id, UUID user, boolean admin) {
         ReportJob job = find(id, user, admin);
         if (job.getStatus() != ReportStatus.DONE) {
@@ -93,7 +93,7 @@ public class ReportService {
         return Path.of(job.getFilePath());
     }
 
-    /** Удаляет просроченные отчёты вместе с файлами (FR-REP-07). Запуск каждую ночь. */
+    /** Deletes expired reports together with their files (FR-REP-07). Runs every night. */
     @Scheduled(cron = "0 30 3 * * *")
     @Transactional
     public void removeExpired() {

@@ -4,8 +4,8 @@ import org.springframework.stereotype.Component;
 import org.webjars.WebJarAssetLocator;
 
 /**
- * Путь к файлу из webjar с версией, которую знает classpath. В шаблонах версий нет:
- * их меняет только build.gradle.kts. В шаблоне: ${assets.path('htmx.org', 'dist/htmx.min.js')}.
+ * Path to a webjar file with the version known to the classpath. Templates contain no versions:
+ * only build.gradle.kts changes them. Usage in a template: ${assets.path('htmx.org', 'dist/htmx.min.js')}.
  */
 @Component
 public class WebjarAssets {
@@ -15,7 +15,7 @@ public class WebjarAssets {
     private final WebJarAssetLocator locator = new WebJarAssetLocator();
 
     public String path(String library, String file) {
-        // Locator возвращает путь внутри classpath, а URL в /webjars/ идёт без META-INF/resources/webjars/
+        // Locator returns a path inside the classpath, while the /webjars/ URL omits META-INF/resources/webjars/
         String inClasspath = locator.getFullPath(library, file);
         return "/webjars/" + inClasspath.substring(WEBJARS_PREFIX.length());
     }

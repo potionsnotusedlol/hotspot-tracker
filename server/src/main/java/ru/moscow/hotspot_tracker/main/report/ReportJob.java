@@ -9,12 +9,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Задача генерации отчёта (таблица report_job). */
+/** Report generation job (table report_job). */
 @Entity
 @Table(name = "report_job")
 public class ReportJob {
 
-    /** Готовые и неудачные задачи хранятся 7 суток (FR-REP-07). */
+    /** Finished and failed jobs are kept for 7 days (FR-REP-07). */
     private static final Duration RETENTION = Duration.ofDays(7);
 
     @Id
@@ -41,7 +41,7 @@ public class ReportJob {
     private Instant expiresAt;
 
     protected ReportJob() {
-        // Для JPA
+        // For JPA
     }
 
     ReportJob(UUID id, ReportType reportType, String parameters, UUID userId, Instant createdAt) {

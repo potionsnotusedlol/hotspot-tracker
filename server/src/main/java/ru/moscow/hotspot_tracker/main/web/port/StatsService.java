@@ -5,26 +5,26 @@ import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.AccessPointVie
 import ru.moscow.hotspot_tracker.main.web.port.TransportType;
 
 /**
- * Статистика по точкам доступа (FR-STAT). Владелец — модуль данных (№2), веб показывает результат как есть.
+ * Statistics for access points (FR-STAT). Owner: data module (#2); the web shows the result as is.
  */
 public interface StatsService {
 
-    /** Количество точек по административным округам (FR-STAT-01). */
+    /** Number of points per administrative okrug (FR-STAT-01). */
     List<OkrugCount> byOkrug();
 
-    /** Количество точек по районам выбранного округа (FR-STAT-01). */
+    /** Number of points per district of the selected okrug (FR-STAT-01). */
     List<DistrictCount> byDistrict(String okrug);
 
     /**
-     * Распределение по расстоянию до ближайшей остановки (FR-STAT-02, FR-STAT-03).
-     * transportType = null означает все виды транспорта.
+     * Distribution by distance to the nearest stop (FR-STAT-02, FR-STAT-03).
+     * transportType = null means all transport types.
      */
     List<DistanceBucket> byStopDistance(TransportType transportType);
 
-    /** Топ точек по расчётной нагрузке (FR-STAT-04). */
+    /** Top points by estimated load (FR-STAT-04). */
     List<AccessPointView> topByLoad(int limit);
 
-    /** Топ районов по средней расчётной нагрузке точек района (FR-STAT-04). */
+    /** Top districts by the average estimated load of their points (FR-STAT-04). */
     List<DistrictLoad> topDistrictsByLoad(int limit);
 
     record OkrugCount(String okrug, long count) {}

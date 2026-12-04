@@ -29,13 +29,13 @@ import ru.moscow.hotspot_tracker.main.web.port.UsageEventService;
 import ru.moscow.hotspot_tracker.main.web.port.UsageEventService.UsageSummary;
 
 /**
- * Пишет Excel потоком через SXSSFWorkbook: в памяти держится только окно строк, данные идут страницами (FR-REP-01).
- * Все показатели нагрузки подписаны как расчётная оценка.
+ * Writes Excel as a stream through SXSSFWorkbook: only a window of rows is kept in memory, data is read in pages (FR-REP-01).
+ * All load indicators are labeled as an estimate.
  */
 @Component
 class ExcelReportWriter {
 
-    /** Лимит Excel на лист 1 048 576 строк. Берём меньше, с запасом под заголовок. */
+    /** Excel's per-sheet limit is 1,048,576 rows. We use fewer, leaving room for the header. */
     static final int MAX_ROWS_PER_SHEET = 1_000_000;
 
     private static final int PAGE_SIZE = 500;
@@ -56,7 +56,7 @@ class ExcelReportWriter {
 
     void write(ReportType type, ReportParams params, Path target) throws IOException {
         Files.createDirectories(target.getParent());
-        // close() удаляет временные файлы SXSSF, поэтому книга закрывается через try-with-resources
+        // close() deletes SXSSF temporary files, so the workbook is closed via try-with-resources
         try (SXSSFWorkbook workbook = new SXSSFWorkbook(WINDOW);
              OutputStream out = Files.newOutputStream(target)) {
             CellStyle header = headerStyle(workbook);
@@ -125,7 +125,7 @@ class ExcelReportWriter {
             number(row, 1, o.count());
         }
 
-        // Распределение по расстоянию в разрезе видов транспорта (FR-STAT-03)
+        // Distance distribution by transport type (FR-STAT-03)
         List<DistanceBucket> allBuckets = stats.byStopDistance(null);
         Sheet distance = wb.createSheet("По расстоянию");
         String[] titles = new String[allBuckets.size() + 1];
@@ -173,7 +173,7 @@ class ExcelReportWriter {
         keyValue(sheet, r, "Ошибок", String.valueOf(s.errors()));
     }
 
-    /** Точки выгружаем страницами. Если строк больше лимита листа, продолжаем на следующем листе. */
+    /** Points are exported in pages. If there are more rows than the sheet limit, we continue on the next sheet. */
     private void writePoints(SXSSFWorkbook wb, CellStyle header, CatalogFilter filter) {
         int sheetNumber = 1;
         Sheet sheet = newPointSheet(wb, header, sheetNumber);

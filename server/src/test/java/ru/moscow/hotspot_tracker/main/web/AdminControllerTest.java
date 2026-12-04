@@ -26,7 +26,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import ru.moscow.hotspot_tracker.main.web.port.AuditLogService.AuditEntry;
 import ru.moscow.hotspot_tracker.main.web.port.ModelParamService.ModelParam;
-import ru.moscow.hotspot_tracker.main.web.port.Role;
+import ru.moscow.hotspot_tracker.user.Role;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService.UserAccount;
 
 /**

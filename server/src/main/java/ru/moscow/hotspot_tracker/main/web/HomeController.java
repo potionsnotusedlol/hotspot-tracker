@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.OkrugCount;
 
-/** Главная со сводкой (FR-WEB-02): всего точек и распределение по округам. */
+/** Home page with a summary (FR-WEB-02): total points and distribution by okrug. */
 @Controller
 class HomeController {
 

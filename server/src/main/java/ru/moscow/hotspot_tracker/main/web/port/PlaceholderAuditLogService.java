@@ -4,7 +4,7 @@ import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
-/** ЗАГЛУШКА веба: журнала аудита пока нет, список пустой. */
+/** WEB PLACEHOLDER: there is no audit log yet, the list is empty. */
 @ConditionalOnProperty(prefix = "hotspot.web", name = "placeholders", havingValue = "true", matchIfMissing = true)
 @Service
 class PlaceholderAuditLogService implements AuditLogService {

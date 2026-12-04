@@ -41,7 +41,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import ru.moscow.hotspot_tracker.main.report.ReportJob;
 import ru.moscow.hotspot_tracker.main.report.ReportService;
 import ru.moscow.hotspot_tracker.main.report.ReportStatus;
-import ru.moscow.hotspot_tracker.main.web.port.Role;
+import ru.moscow.hotspot_tracker.user.Role;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService.Credentials;
 
@@ -112,7 +112,7 @@ class WebApplicationIntegrationTest {
                     email,
                     email);
             Role role = ADMIN.equals(email) ? Role.ADMIN : Role.USER;
-            doReturn(Optional.of(new Credentials(idOf(email), email, "unused", role)))
+            doReturn(Optional.of(new Credentials(idOf(email), email, "unused", role, true)))
                     .when(accounts)
                     .findCredentials(email);
         }

@@ -21,14 +21,14 @@ import ru.moscow.hotspot_tracker.main.web.port.AuditLogService.AuditEntry;
 import ru.moscow.hotspot_tracker.main.web.port.ImportJobService;
 import ru.moscow.hotspot_tracker.main.web.port.ModelParamService;
 import ru.moscow.hotspot_tracker.main.web.port.ModelParamService.ModelParam;
-import ru.moscow.hotspot_tracker.main.web.port.Role;
+import ru.moscow.hotspot_tracker.user.Role;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService.UserAccount;
 import ru.moscow.hotspot_tracker.main.web.port.UsageEventService;
 
 /**
- * Админ-панель (FR-ADM-01…03): пользователи и роли, параметры модели, журналы, сводка использования.
- * Доступ закрыт правилом в SecurityConfig: только роль ADMIN.
+ * Admin panel (FR-ADM-01…03): users and roles, model parameters, logs, usage summary.
+ * Access is restricted by the rule in SecurityConfig: ADMIN role only.
  */
 @Controller
 @RequestMapping("/admin")
@@ -73,7 +73,7 @@ class AdminController {
     String changeRole(@PathVariable UUID id, @RequestParam Role role,
                       Authentication auth, RedirectAttributes redirect) {
         try {
-            // Админ не может снять роль с себя: иначе легко потерять доступ к панели
+            // An admin cannot remove their own role: it would be easy to lose access to the panel
             if (role != Role.ADMIN && isSelf(id, auth)) {
                 throw new IllegalArgumentException("Нельзя снять роль администратора с самого себя");
             }

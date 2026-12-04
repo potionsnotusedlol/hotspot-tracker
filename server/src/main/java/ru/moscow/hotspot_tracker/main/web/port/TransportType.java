@@ -1,6 +1,6 @@
 package ru.moscow.hotspot_tracker.main.web.port;
 
-/** Вид ближайшего транспорта (FR-STAT-03). */
+/** Type of nearest transport (FR-STAT-03). */
 public enum TransportType {
     BUS("Автобус"),
     TRAM("Трамвай"),

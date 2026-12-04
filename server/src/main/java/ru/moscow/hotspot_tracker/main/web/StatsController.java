@@ -15,7 +15,7 @@ import ru.moscow.hotspot_tracker.main.web.port.StatsService.DistrictLoad;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.DistrictCount;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.OkrugCount;
 
-/** Статистика по округам, районам и расстояниям до транспорта (FR-STAT-01…04). */
+/** Statistics by okrug, district and distance to transport (FR-STAT-01…04). */
 @Controller
 class StatsController {
 
