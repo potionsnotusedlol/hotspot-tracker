@@ -17,7 +17,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import java.text.NumberFormat
 import ru.moscow.lineaccess.R
 import ru.moscow.lineaccess.api.model.AccessPoint
 import ru.moscow.lineaccess.api.model.AccessPointStatus
@@ -65,6 +64,13 @@ internal fun PointDetailScreen(
                     PointFacts(point.value)
                     PointPanel(R.string.point_location) { PointMap(point.value.location, loadMap) }
                     PointPanel(R.string.point_stops) { Stops(state.stops) }
+                    PointPanel(R.string.point_hourly) {
+                        Text(stringResource(R.string.point_estimate_note), style = type.bodyMedium,
+                            color = colors.onSurfaceVariant)
+                        HourlyProfile(R.string.point_weekday, state.weekday)
+                        HorizontalDivider()
+                        HourlyProfile(R.string.point_weekend, state.weekend)
+                    }
                 }
             }
             if (state.canRetry) {
@@ -178,6 +184,3 @@ internal fun SectionError(result: DetailResult.Error) {
     Text(stringResource(message), style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
-
-internal fun formatEstimate(value: Double): String = NumberFormat.getNumberInstance()
-    .apply { maximumFractionDigits = 2 }.format(value)
