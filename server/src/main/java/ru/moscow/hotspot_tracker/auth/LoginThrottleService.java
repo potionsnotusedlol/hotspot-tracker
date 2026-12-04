@@ -11,9 +11,11 @@ public interface LoginThrottleService {
     void checkAllowed(String emailNormalized);
 
     /**
-     * Counts a failed attempt. The attempt that crosses the threshold locks the address.
+     * Counts a failed attempt and commits it even if the login request then fails.
+     *
+     * @return true when this attempt locked the address
      */
-    void onFailure(String emailNormalized);
+    boolean onFailure(String emailNormalized);
 
     /**
      * Clears the counter after a successful login.

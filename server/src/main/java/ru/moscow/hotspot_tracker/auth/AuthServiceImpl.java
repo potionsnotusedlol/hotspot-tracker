@@ -111,7 +111,9 @@ public class AuthServiceImpl implements AuthService {
 
         AppUser user = users.findByEmailNormalized(normalized).orElse(null);
         if (user == null || !passwordHasher.matches(password, user.getPasswordHash())) {
-            loginThrottle.onFailure(normalized);
+            if (loginThrottle.onFailure(normalized)) {
+                throw new ApiException(429, ErrorCode.LOGIN_LOCKED, "Too many login attempts. Try again later.");
+            }
             throw new ApiException(401, ErrorCode.INVALID_CREDENTIALS, "Invalid email or password.");
         }
         if (!user.isEnabled()) {
