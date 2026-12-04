@@ -91,7 +91,7 @@ fun CatalogScreen(state: CatalogUiState, isMock: Boolean, onRefresh: () -> Unit)
     }
 }
 
-private fun errorMessage(reason: CatalogError): Int = when (reason) {
+internal fun errorMessage(reason: CatalogError): Int = when (reason) {
     CatalogError.NETWORK -> R.string.error_network
     CatalogError.INVALID_REQUEST -> R.string.error_request
     CatalogError.SIGN_IN_REQUIRED -> R.string.error_sign_in
@@ -100,4 +100,5 @@ private fun errorMessage(reason: CatalogError): Int = when (reason) {
     CatalogError.INVALID_RESPONSE -> R.string.error_response
     CatalogError.SERVER -> R.string.error_server
     CatalogError.NOT_CONFIGURED -> R.string.error_configuration
+    CatalogError.NOT_FOUND -> R.string.point_not_found
 }

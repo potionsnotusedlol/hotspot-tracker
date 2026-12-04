@@ -20,7 +20,7 @@ data class PointSummary(val id: Long, val name: String, val address: String)
 
 enum class CatalogError {
     NETWORK, INVALID_REQUEST, SIGN_IN_REQUIRED, SESSION_EXPIRED, RATE_LIMIT, INVALID_RESPONSE,
-    SERVER, NOT_CONFIGURED
+    SERVER, NOT_CONFIGURED, NOT_FOUND
 }
 
 internal class NetworkCatalogRepository(
@@ -62,6 +62,8 @@ internal suspend fun <T, R> catalogRequest(
             400 -> CatalogError.INVALID_REQUEST
             401 -> if (problem?.type == "/problems/token-invalid") CatalogError.SESSION_EXPIRED
                 else CatalogError.SIGN_IN_REQUIRED
+            403 -> CatalogError.SIGN_IN_REQUIRED
+            404 -> CatalogError.NOT_FOUND
             429 -> CatalogError.RATE_LIMIT
             else -> CatalogError.SERVER
         }
