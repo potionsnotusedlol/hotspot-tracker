@@ -97,6 +97,8 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             case INVALID_CREDENTIALS -> "Invalid credentials";
             case EMAIL_TAKEN -> "Email is already registered";
             case USER_DISABLED -> "User is disabled";
+            case EMAIL_NOT_VERIFIED -> "Email is not confirmed";
+            case INVALID_EMAIL_TOKEN -> "Email token is invalid";
             case UNAUTHORIZED -> "Unauthorized";
             case FORBIDDEN -> "Forbidden";
             case NOT_FOUND -> "Not found";

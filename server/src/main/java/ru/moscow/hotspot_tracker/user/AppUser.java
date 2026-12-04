@@ -44,6 +44,10 @@ public class AppUser {
     @Column(nullable = false)
     private boolean enabled;
 
+    /** False until the address is confirmed. Existing rows stay confirmed. */
+    @Column(name = "email_verified", nullable = false)
+    private boolean emailVerified = true;
+
     /** Access token version. Incrementing it revokes all previously issued tokens. */
     @Column(name = "token_version", nullable = false)
     private long tokenVersion;
@@ -121,6 +125,14 @@ public class AppUser {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerified;
+    }
+
+    public void setEmailVerified(boolean emailVerified) {
+        this.emailVerified = emailVerified;
     }
 
     public long getTokenVersion() {
