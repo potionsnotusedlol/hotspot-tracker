@@ -10,6 +10,8 @@ import ru.moscow.hotspot_tracker.auth.dto.LogoutRequest;
 import ru.moscow.hotspot_tracker.auth.dto.RefreshRequest;
 import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
 import ru.moscow.hotspot_tracker.auth.dto.TokenResponse;
+import ru.moscow.hotspot_tracker.audit.AuditAction;
+import ru.moscow.hotspot_tracker.audit.AuditService;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 import ru.moscow.hotspot_tracker.user.AppUser;
@@ -47,17 +49,20 @@ public class AuthServiceImpl implements AuthService {
     private final RefreshTokenService refreshTokens;
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
+    private final AuditService audit;
 
     public AuthServiceImpl(AppUserRepository users,
                            PasswordHasher passwordHasher,
                            RefreshTokenService refreshTokens,
                            JwtService jwtService,
-                           JwtProperties jwtProperties) {
+                           JwtProperties jwtProperties,
+                           AuditService audit) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.refreshTokens = refreshTokens;
         this.jwtService = jwtService;
         this.jwtProperties = jwtProperties;
+        this.audit = audit;
     }
 
     /**
@@ -112,6 +117,7 @@ public class AuthServiceImpl implements AuthService {
         if (!user.isEnabled()) {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
         }
+        audit.record(user.getId(), AuditAction.LOGIN, "user", user.getId().toString(), "password");
 
         String refreshToken = refreshTokens.issue(user.getId());
         String accessToken = jwtService.issueAccessToken(principalOf(user));
