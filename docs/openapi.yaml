@@ -44,7 +44,7 @@ tags:
   - name: dictionaries
     description: Reference data for filters (administrative areas and districts).
   - name: statistics
-    description: Counts of access points.
+    description: Counts and average load of access points.
 
 security:
   - bearerAuth: []
@@ -799,6 +799,102 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/stats/by-district:
+    get:
+      tags: [statistics]
+      operationId: getStatsByDistrict
+      summary: Number and average load of access points in each district.
+      description: |
+        **Who can call:** anyone. Token is not required. `avgPeakLoad` is for USER and greater.
+
+        **What is counted.** `ACTIVE` and `UNKNOWN` points. `INACTIVE` points are not counted.
+
+        **Rows.** Every district of `GET /api/v1/dictionaries/areas`, also with zero counts, sorted by
+        name. Points without a district make one more row with `district: null` for each administrative
+        area that has them, and one with `admArea: null` for points that have neither. Such rows are the
+        last ones and are absent when there are no such points. So the rows of one administrative area
+        add up to its row in `GET /api/v1/stats/by-adm-area`.
+
+        **Filter.** With `admAreaId` only the rows of that area are returned. An unknown `admAreaId`
+        gives an empty array.
+
+        **Top districts by load** are sorted by the client: all rows come in one response, there are no
+        `sort` and `limit` parameters.
+
+        **Caching:** the same rules as for the catalog: `ETag`, 304 on a matching `If-None-Match`, the
+        response varies by `Authorization`.
+
+        If token is passed but not valid (fake, outdated), response is 401.
+      security:
+        - {}
+        - bearerAuth: []
+      x-access:
+        minRole: GUEST
+        restrictions:
+          GUEST:
+            hiddenResponseFields: [avgPeakLoad]
+      parameters:
+        - name: admAreaId
+          in: query
+          description: Administrative area, `id` from `GET /api/v1/dictionaries/areas`.
+          schema: { type: integer, format: int32, minimum: 1 }
+        - {$ref: '#/components/parameters/ifNoneMatch'}
+      responses:
+        '200':
+          description: One row for each district.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            Vary: { $ref: '#/components/headers/VaryAuthorization' }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DistrictStats' }
+              examples:
+                guest:
+                  summary: A shortened list for a guest, without the load. Illustrative numbers.
+                  value:
+                    - district: { id: 12, name: "Тверской" }
+                      admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                      locationCount: 95
+                      accessPointCount: 120
+                    - district: { id: 11, name: "Якиманка" }
+                      admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                      locationCount: 70
+                      accessPointCount: 88
+                user:
+                  summary: A shortened list of one administrative area for a user. Illustrative numbers.
+                  value:
+                    - district: { id: 12, name: "Тверской" }
+                      admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                      locationCount: 95
+                      accessPointCount: 120
+                      avgPeakLoad: 31.4
+                    - district: { id: 11, name: "Якиманка" }
+                      admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                      locationCount: 70
+                      accessPointCount: 88
+                      avgPeakLoad: 27.6
+                    - district: null
+                      admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                      locationCount: 2
+                      accessPointCount: 2
+                      avgPeakLoad: null
+                unknownArea:
+                  summary: No administrative area with such `admAreaId`.
+                  value: []
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1084,6 +1180,42 @@ components:
           format: int32
           minimum: 0
           description: Number of physical access points at these locations.
+
+    DistrictStats:
+      type: object
+      description: Counts and average load of access points in one district.
+      required: [district, admArea, locationCount, accessPointCount]
+      properties:
+        district:
+          oneOf:
+            - $ref: '#/components/schemas/District'
+            - type: 'null'
+          description: null in a row of the points without a district.
+        admArea:
+          oneOf:
+            - $ref: '#/components/schemas/AdmArea'
+            - type: 'null'
+          description: Administrative area of the row, null for points without one.
+        locationCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Number of locations, the same as entries of the catalog.
+        accessPointCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Number of physical access points at these locations.
+        avgPeakLoad:
+          type: [number, 'null']
+          minimum: 0
+          x-min-role: USER
+          description: |
+            Average `peakLoad` per physical access point: the sum of `peakLoad` multiplied by
+            `accessPointCount` over the locations of the row with a calculated load, divided by the sum of
+            their `accessPointCount`. Rounded to one decimal place. Estimate, not measured traffic.
+
+            For USER and greater, null if there are no such locations. Field is absent for GUEST.
 
     PageOfAccessPoints:
       type: object
