@@ -12,6 +12,8 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
+import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -25,6 +27,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MvcResult;
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.HourlyLoad;
 
@@ -33,10 +36,16 @@ import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.HourlyLoad;
  *
  * <p>Contract from {@link SecurityConfig} and the PR description: catalog, card, map and statistics are public;
  * reports, chat and profile need a login; {@code /admin/**} is for ADMIN only; forms need a CSRF token; CSP has
- * no {@code unsafe-inline}; HSTS and {@code X-Frame-Options: DENY} are set; {@code /api/**} is left to the API
+ * no {@code unsafe-inline}; HSTS and {@code X-Frame-Options: DENY} are set; a disabled account cannot sign in through
+ * the form; {@code /api/**} is left to the API
  * chain.
+ *
+ * <p>The form login uses {@link AccountUserDetailsService}, which the web slice does not pick up by itself.
  */
+@Import(AccountUserDetailsService.class)
 class WebSecurityTest extends WebLayerTestSupport {
+
+    private static final String FORM_PASSWORD = "correct-horse-battery";
 
     private static final UUID USER_ID = UUID.fromString("88888888-8888-8888-8888-888888888888");
     private static final UUID ADMIN_ID = UUID.fromString("99999999-9999-9999-9999-999999999999");
@@ -152,6 +161,30 @@ class WebSecurityTest extends WebLayerTestSupport {
     void failedLoginReturnsToLoginPageWithError() throws Exception {
         mvc.perform(formLogin("/login").user("nobody@example.com").password("wrong-password"))
                 .andExpect(redirectedUrl("/login?error"));
+    }
+
+    /**
+     * An enabled account signs in through the form. The password hash comes from the accounts port; Spring Security
+     * checks the disabled flag before the password, so its format does not matter for the next test.
+     */
+    @Test
+    void enabledAccountSignsInThroughTheForm() throws Exception {
+        when(users.findCredentials("active@example.com")).thenReturn(Optional.of(new UserAccountService.Credentials(
+                UUID.randomUUID(), "active@example.com", "{noop}" + FORM_PASSWORD, Role.USER, true)));
+
+        mvc.perform(formLogin("/login").user("active@example.com").password(FORM_PASSWORD))
+                .andExpect(redirectedUrl("/"))
+                .andExpect(authenticated().withUsername("active@example.com"));
+    }
+
+    @Test
+    void disabledAccountCannotSignInEvenWithTheRightPassword() throws Exception {
+        when(users.findCredentials("blocked@example.com")).thenReturn(Optional.of(new UserAccountService.Credentials(
+                UUID.randomUUID(), "blocked@example.com", "{noop}" + FORM_PASSWORD, Role.USER, false)));
+
+        mvc.perform(formLogin("/login").user("blocked@example.com").password(FORM_PASSWORD))
+                .andExpect(redirectedUrl("/login?error"))
+                .andExpect(unauthenticated());
     }
 
     @Test
