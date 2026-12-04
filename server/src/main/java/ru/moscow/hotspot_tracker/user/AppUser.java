@@ -10,7 +10,6 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
-
 import java.time.Instant;
 import java.util.UUID;
 
@@ -55,8 +54,7 @@ public class AppUser {
     private Instant updatedAt;
 
     /** JPA requires a public or protected no-argument constructor. */
-    public AppUser() {
-    }
+    public AppUser() {}
 
     /** Populates the audit fields on first save. */
     @PrePersist
