@@ -4,7 +4,7 @@ import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
-/** ЗАГЛУШКА веба: импорт ещё не реализован, журнал пустой. */
+/** WEB PLACEHOLDER: import is not implemented yet, the log is empty. */
 @ConditionalOnProperty(prefix = "hotspot.web", name = "placeholders", havingValue = "true", matchIfMissing = true)
 @Service
 class PlaceholderImportJobService implements ImportJobService {

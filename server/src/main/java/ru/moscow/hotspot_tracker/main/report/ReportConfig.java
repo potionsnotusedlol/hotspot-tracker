@@ -6,7 +6,7 @@ import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
-/** Пул для генерации отчётов: не больше четырёх одновременных Excel-задач, очередь на 50. */
+/** Pool for report generation: at most four concurrent Excel jobs, queue of 50. */
 @Configuration
 @EnableAsync
 @EnableScheduling

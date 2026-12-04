@@ -1,7 +1,7 @@
 package ru.moscow.hotspot_tracker.main.web;
 
 import org.junit.jupiter.api.BeforeEach;
-import ru.moscow.hotspot_tracker.main.web.port.Role;
+import ru.moscow.hotspot_tracker.user.Role;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
@@ -60,9 +60,9 @@ class ReportControllerTest extends WebLayerTestSupport {
     @BeforeEach
     void accounts() {
         when(users.findCredentials(OWNER)).thenReturn(
-                Optional.of(new UserAccountService.Credentials(OWNER_ID, OWNER, "hash", Role.USER)));
+                Optional.of(new UserAccountService.Credentials(OWNER_ID, OWNER, "hash", Role.USER, true)));
         when(users.findCredentials(ADMIN)).thenReturn(
-                Optional.of(new UserAccountService.Credentials(ADMIN_ID, ADMIN, "hash", Role.ADMIN)));
+                Optional.of(new UserAccountService.Credentials(ADMIN_ID, ADMIN, "hash", Role.ADMIN, true)));
     }
 
     @TempDir

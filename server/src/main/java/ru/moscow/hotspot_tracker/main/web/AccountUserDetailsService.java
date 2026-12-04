@@ -7,7 +7,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
 
-/** Мост между формой входа Spring Security и учётными записями из порта UserAccountService. */
+/** Bridge between the Spring Security login form and the accounts from the UserAccountService port. */
 @Service
 class AccountUserDetailsService implements UserDetailsService {
 
@@ -23,6 +23,8 @@ class AccountUserDetailsService implements UserDetailsService {
                 .map(c -> User.withUsername(c.email())
                         .password(c.passwordHash())
                         .authorities("ROLE_" + c.role().name())
+                        // A disabled account gets DisabledException from Spring Security instead of signing in
+                        .disabled(!c.enabled())
                         .build())
                 .orElseThrow(() -> new UsernameNotFoundException("Пользователь не найден"));
     }

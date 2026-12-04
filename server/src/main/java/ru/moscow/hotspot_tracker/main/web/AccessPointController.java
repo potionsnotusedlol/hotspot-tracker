@@ -14,7 +14,7 @@ import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.AccessPointVie
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.HourlyLoad;
 import ru.moscow.hotspot_tracker.main.web.port.DayType;
 
-/** Карточка точки (FR-CAT-04): данные, карта, ближайшие остановки и почасовая нагрузка. */
+/** Point card (FR-CAT-04): data, map, nearest stops and hourly load. */
 @Controller
 class AccessPointController {
 
@@ -44,7 +44,7 @@ class AccessPointController {
         return "access-points/card";
     }
 
-    /** Подписи часов: «0:00|1:00|…|23:00». Разделитель «|», потому что подписи содержат двоеточие. */
+    /** Hour labels: “0:00|1:00|…|23:00”. The separator is “|” because the labels contain colons. */
     private static String hourLabels() {
         return IntStream.range(0, 24).mapToObj(h -> h + ":00").reduce((a, b) -> a + "|" + b).orElse("");
     }

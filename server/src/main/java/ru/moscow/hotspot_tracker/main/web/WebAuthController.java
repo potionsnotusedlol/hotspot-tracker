@@ -10,8 +10,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
 
 /**
- * Вход и регистрация (FR-AUTH-01). Сам вход обрабатывает Spring Security по POST /login,
- * здесь только страницы и регистрация.
+ * Sign-in and registration (FR-AUTH-01). Spring Security handles the sign-in itself at POST /login,
+ * this class only serves the pages and handles registration.
  */
 @Controller
 class WebAuthController {
@@ -59,7 +59,7 @@ class WebAuthController {
         return "auth/register";
     }
 
-    /** Текст ошибки для пользователя, или null, если всё верно. Пароль в ответ не возвращаем. */
+    /** Error text for the user, or null if everything is valid. The password is never returned in the response. */
     private static String validate(String email, String password, String passwordRepeat) {
         if (email.isEmpty() || email.length() > MAX_EMAIL || !EMAIL.matcher(email).matches()) {
             return "Введите корректный email";

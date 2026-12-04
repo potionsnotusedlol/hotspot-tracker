@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import ru.moscow.hotspot_tracker.main.web.port.ChatService;
 
-/** Виджет чата (FR-WEB-05): вопрос уходит в ChatService, в ответ приходит кусок HTML для HTMX. */
+/** Chat widget (FR-WEB-05): the question goes to ChatService, and the reply is an HTML fragment for HTMX. */
 @Controller
 class ChatController {
 

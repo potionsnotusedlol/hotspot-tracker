@@ -1,6 +1,6 @@
 package ru.moscow.hotspot_tracker.main.web.port;
 
-/** Относительная шкала расчётной нагрузки по квантилям (FR-LOAD-03). */
+/** Relative scale of estimated load by quantiles (FR-LOAD-03). */
 public enum LoadLevel {
     LOW("Низкая"),
     MEDIUM("Средняя"),

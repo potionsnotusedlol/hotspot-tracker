@@ -9,13 +9,13 @@ import java.util.StringJoiner;
 import org.springframework.util.StringUtils;
 
 /**
- * Параметры отчёта. В базе хранятся строкой запроса вида accessPointId=1&okrug=…,
- * чтобы не тянуть сериализатор JSON в модуль отчётов. Имена и значения кодируются,
- * поэтому символы &, =, +, % и # из названия округа не меняют разбор строки.
+ * Report parameters. The database stores them as a query string such as accessPointId=1&okrug=…,
+ * so that the reports module needs no JSON serializer. Names and values are encoded,
+ * so the characters &, =, +, % and # in a district name do not change how the string is parsed.
  */
 public record ReportParams(Long accessPointId, String okrug, String district, Integer days) {
 
-    /** Проверка до постановки в очередь, чтобы пользователь сразу видел ошибку. */
+    /** Validation before queueing, so the user sees the error immediately. */
     public void validate(ReportType type) {
         switch (type) {
             case ACCESS_POINT -> {
@@ -34,7 +34,7 @@ public record ReportParams(Long accessPointId, String okrug, String district, In
                 }
             }
             case MOSCOW -> {
-                // Параметров нет
+                // No parameters
             }
         }
     }
@@ -53,7 +53,7 @@ public record ReportParams(Long accessPointId, String okrug, String district, In
         if (days != null) {
             query.add(pair("days", days.toString()));
         }
-        // Без параметров (например, сводный отчёт по Москве) строка пустая: в базе это допустимо
+        // Without parameters (for example, the Moscow summary report) the string is empty: this is allowed in the database
         return query.toString();
     }
 

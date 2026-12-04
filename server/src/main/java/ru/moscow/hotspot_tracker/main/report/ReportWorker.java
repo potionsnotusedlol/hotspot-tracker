@@ -12,8 +12,8 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
 /**
- * Фоновая генерация отчёта. Сейчас работает в том же приложении, в пуле reportExecutor.
- * По ТЗ это задача профиля worker, перенос туда не меняет код.
+ * Background report generation. It currently runs in the same application, in the reportExecutor pool.
+ * According to the spec this belongs to the worker profile; moving it there does not change the code.
  */
 @Component
 class ReportWorker {
@@ -42,7 +42,7 @@ class ReportWorker {
             writer.write(job.getReportType(), ReportParams.fromQuery(job.getParameters()), target);
             job.markDone(target.toString(), Instant.now());
         } catch (IllegalArgumentException e) {
-            // Текст этой ошибки написан для пользователя, его можно показать
+            // This error text is written for the user and can be shown
             deleteQuietly(target);
             job.markFailed(e.getMessage(), Instant.now());
         } catch (IOException | RuntimeException e) {

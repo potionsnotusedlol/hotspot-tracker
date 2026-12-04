@@ -22,8 +22,8 @@ import ru.moscow.hotspot_tracker.main.web.port.TransportType;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService;
 
 /**
- * Каталог точек доступа (FR-CAT, FR-WEB-02). Полная страница открывается по /catalog,
- * а HTMX обновляет только таблицу через /catalog/rows и меняет адрес в адресной строке.
+ * Access point catalog (FR-CAT, FR-WEB-02). The full page is opened at /catalog,
+ * while HTMX updates only the table through /catalog/rows and changes the address bar URL.
  */
 @Controller
 class CatalogController {
@@ -48,12 +48,12 @@ class CatalogController {
     @GetMapping("/catalog/rows")
     String rows(CatalogQuery query, Model model, HttpServletResponse response) {
         addCatalogModel(query, model);
-        // Адрес в строке браузера остаётся страницей каталога, а не /catalog/rows
+        // The browser address stays on the catalog page, not /catalog/rows
         response.setHeader("HX-Push-Url", catalogUrl("/catalog", query, null));
         return "catalog/rows :: rows";
     }
 
-    /** Зависимый список районов: выбор округа сбрасывает район. */
+    /** Dependent district list: choosing an okrug resets the district. */
     @GetMapping("/catalog/districts")
     String districts(@RequestParam(required = false) String okrug, Model model) {
         String selected = StringUtils.hasText(okrug) ? okrug : null;
@@ -84,7 +84,7 @@ class CatalogController {
         }
     }
 
-    /** Ссылка с сохранёнными фильтрами: пустые поля в адрес не попадают. */
+    /** Link with saved filters: empty fields are not added to the address. */
     private static String catalogUrl(String path, CatalogQuery query, Integer page) {
         MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
         put(params, "okrug", query.okrug());
@@ -99,7 +99,7 @@ class CatalogController {
         put(params, "size", query.size());
         put(params, "sort", query.sort());
         put(params, "page", page);
-        // Кодируем: в заголовке HX-Push-Url и в href кириллица и пробелы без этого ломают ответ
+        // Encoding is required: without it, Cyrillic text and spaces in the HX-Push-Url header and in href break the response
         return UriComponentsBuilder.fromPath(path).queryParams(params).build().encode().toUriString();
     }
 
@@ -110,8 +110,8 @@ class CatalogController {
     }
 
     /**
-     * Параметры каталога из запроса. Строки пустые означают «не фильтровать».
-     * Размер страницы ограничен, чтобы один запрос не выгрузил весь каталог (FR-CAT-01).
+     * Catalog parameters from the request. Empty strings mean “do not filter”.
+     * Page size is capped so that one request cannot export the whole catalog (FR-CAT-01).
      */
     record CatalogQuery(
             String okrug,

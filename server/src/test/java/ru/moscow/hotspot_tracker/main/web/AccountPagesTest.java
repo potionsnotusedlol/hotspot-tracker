@@ -23,7 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import ru.moscow.hotspot_tracker.main.web.port.Role;
+import ru.moscow.hotspot_tracker.user.Role;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService.UserAccount;
 
 /**

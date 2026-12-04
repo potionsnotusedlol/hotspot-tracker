@@ -1,7 +1,7 @@
 package ru.moscow.hotspot_tracker.main.web;
 
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
-import ru.moscow.hotspot_tracker.main.web.port.Role;
+import ru.moscow.hotspot_tracker.user.Role;
 import org.junit.jupiter.api.BeforeEach;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -45,9 +45,9 @@ class WebSecurityTest extends WebLayerTestSupport {
     @BeforeEach
     void accounts() {
         when(users.findCredentials("user@example.com")).thenReturn(Optional.of(
-                new UserAccountService.Credentials(USER_ID, "user@example.com", "hash", Role.USER)));
+                new UserAccountService.Credentials(USER_ID, "user@example.com", "hash", Role.USER, true)));
         when(users.findCredentials("admin@example.com")).thenReturn(Optional.of(
-                new UserAccountService.Credentials(ADMIN_ID, "admin@example.com", "hash", Role.ADMIN)));
+                new UserAccountService.Credentials(ADMIN_ID, "admin@example.com", "hash", Role.ADMIN, true)));
     }
 
     @ParameterizedTest

@@ -6,7 +6,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 
-/** Профиль: кто вошёл и с какими ролями. Привязка Telegram появится вместе с ботом. */
+/** Profile: who is signed in and with which roles. Telegram linking will come with the bot. */
 @Controller
 class ProfileController {
 

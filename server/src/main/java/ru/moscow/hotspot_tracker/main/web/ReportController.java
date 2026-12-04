@@ -31,7 +31,7 @@ import ru.moscow.hotspot_tracker.main.report.ReportStatus;
 import ru.moscow.hotspot_tracker.main.report.ReportType;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
 
-/** Страница отчётов (FR-REP-01…06): создание, статус и скачивание Excel. */
+/** Reports page (FR-REP-01…06): creation, status and Excel download. */
 @Controller
 class ReportController {
 
@@ -57,7 +57,7 @@ class ReportController {
         return "reports/index";
     }
 
-    /** Форма отправляется через HTMX: в ответ приходит только список. Без JavaScript — обычный redirect. */
+    /** The form is submitted via HTMX: the response contains only the list. Without JavaScript it is a plain redirect. */
     @PostMapping("/reports")
     String create(@RequestParam ReportType type,
                   @RequestParam(required = false) Long accessPointId,
@@ -87,7 +87,7 @@ class ReportController {
         return "reports/list :: list";
     }
 
-    /** Список для опроса статуса. Опрашивается, пока есть отчёты в очереди или в работе. */
+    /** List used for status polling. Polling continues while reports are queued or running. */
     @GetMapping("/reports/list")
     String list(Authentication auth, Model model) {
         model.addAttribute("rows", rows(auth));
@@ -118,7 +118,7 @@ class ReportController {
                 .anyMatch(j -> j.getStatus() == ReportStatus.PENDING || j.getStatus() == ReportStatus.RUNNING);
     }
 
-    /** Id пользователя из таблицы app_user по email, с которым он вошёл. */
+    /** User id from the app_user table, looked up by the email the user signed in with. */
     private UUID currentUserId(Authentication auth) {
         return accounts.findCredentials(auth.getName())
                 .map(UserAccountService.Credentials::id)
@@ -129,7 +129,7 @@ class ReportController {
         return auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
     }
 
-    /** Строка таблицы: всё уже подготовлено для шаблона. */
+    /** Table row: everything is already prepared for the template. */
     record ReportRow(UUID id, String type, String status, String created, boolean ready, boolean failed,
                      String error) {
 

@@ -6,8 +6,8 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
 
 /**
- * Значения, которые нужны всем страницам: путь для подсветки меню и флаг заглушек
- * (если данные демонстрационные, layout покажет предупреждение).
+ * Values needed on every page: the path used to highlight the menu, and the placeholder flag
+ * (if the data is demo data, the layout shows a warning).
  */
 @ControllerAdvice
 class SharedModelAdvice {

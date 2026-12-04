@@ -13,9 +13,9 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.ModelAndView;
 
 /**
- * Ошибки веба показываются HTML-страницей error.html с нужным кодом ответа.
- * Общий обработчик API (common/error) отдаёт JSON и перехватил бы их как 500,
- * поэтому этот обработчик идёт первым и работает только для пакета веба.
+ * Web errors are shown as the HTML page error.html with the matching status code.
+ * The shared API handler (common/error) returns JSON and would catch them as 500,
+ * so this handler goes first and applies only to the web package.
  */
 @ControllerAdvice(basePackages = "ru.moscow.hotspot_tracker.main.web")
 @Order(Ordered.HIGHEST_PRECEDENCE)

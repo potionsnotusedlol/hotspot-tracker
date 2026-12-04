@@ -8,16 +8,16 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
- * Правила доступа веба (FR-AUTH-04, FR-WEB-07). Каталог и статистика открыты всем,
- * отчёты и чат нужны входу, админка только роли ADMIN.
+ * Web access rules (FR-AUTH-04, FR-WEB-07). The catalog and statistics are public,
+ * reports and chat require sign-in, the admin panel requires the ADMIN role only.
  */
 @Configuration("webSecurityConfig")
 @EnableWebSecurity
 class SecurityConfig {
 
     /**
-     * Политика CSP. Скриптов и стилей только со своего домена: inline-код запрещён.
-     * Тайлы карты берём с OpenStreetMap.
+     * CSP policy. Scripts and styles only from our own domain: inline code is forbidden.
+     * Map tiles come from OpenStreetMap.
      */
     private static final String CONTENT_SECURITY_POLICY = String.join("; ",
             "default-src 'self'",
@@ -32,8 +32,8 @@ class SecurityConfig {
             "frame-ancestors 'none'");
 
     /**
-     * Веб-цепочка. Пути /api/** обслуживает отдельная API-цепочка, она идёт первой.
-     * Хэширование паролей задаёт модуль безопасности, здесь отдельного PasswordEncoder нет.
+     * Web filter chain. Paths /api/** are served by a separate API chain, which runs first.
+     * Password hashing is defined by the security module; there is no separate PasswordEncoder here.
      */
     @Bean
     @Order(2)
@@ -42,7 +42,7 @@ class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/", "/catalog", "/catalog/rows", "/catalog/districts", "/access-points/**",
                                 "/map", "/map/points", "/stats", "/stats/**", "/login", "/register",
-                                "/css/**", "/js/**", "/webjars/**", "/error", "/actuator/health/**")
+                                "/css/**", "/js/**", "/webjars/**", "/error", "/actuator/health", "/actuator/health/**")
                         .permitAll()
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())

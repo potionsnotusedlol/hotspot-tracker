@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service;
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.AccessPointView;
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.CatalogFilter;
 
-/** ЗАГЛУШКА веба: статистика по демонстрационным точкам. Отключается с появлением StatsService. */
+/** WEB PLACEHOLDER: statistics over demo points. Turned off once StatsService exists. */
 @ConditionalOnProperty(prefix = "hotspot.web", name = "placeholders", havingValue = "true", matchIfMissing = true)
 @Service
 class PlaceholderStatsService implements StatsService {

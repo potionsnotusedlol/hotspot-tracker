@@ -29,8 +29,10 @@ function initPointMap(element) {
     const lon = Number(element.dataset.lon);
 
     const map = createMap(element).setView([lat, lon], 16);
-    L.marker([lat, lon]).addTo(map).bindTooltip(element.dataset.name);
-    // ↑ Подсказка с названием точки при наведении
+    // Tooltip content is HTML when passed as a string, so the name is set as text instead
+    const label = document.createElement('span');
+    label.textContent = element.dataset.name;
+    L.marker([lat, lon]).addTo(map).bindTooltip(label);
 }
 
 // Карта каталога: точки группируются в кластеры, а цвет показывает нагрузку

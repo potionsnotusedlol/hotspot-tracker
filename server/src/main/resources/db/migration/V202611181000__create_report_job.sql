@@ -1,5 +1,5 @@
--- Задачи генерации отчётов (FR-REP-06). Файлы хранятся 7 суток (FR-REP-07), потом задача удаляется.
--- Владелец задачи: пользователь из app_user (uuid), а не строка email.
+-- Report generation jobs (FR-REP-06). Files are kept for 7 days (FR-REP-07), then the job is deleted.
+-- Job owner: a user from app_user (uuid), not an email string.
 CREATE TABLE report_job (
     id            UUID PRIMARY KEY,
     report_type   VARCHAR(32)   NOT NULL,

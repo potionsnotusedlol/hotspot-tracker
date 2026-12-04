@@ -3,10 +3,10 @@ package ru.moscow.hotspot_tracker.main.web.port;
 import java.time.Instant;
 import java.util.List;
 
-/** Журнал импорта CSV (FR-ADM-03, таблица import_job). Владелец — модуль данных (№2). */
+/** CSV import log (FR-ADM-03, table import_job). Owner: data module (#2). */
 public interface ImportJobService {
 
-    /** Последние запуски импорта, новые сверху. */
+    /** Latest import runs, newest first. */
     List<ImportJob> recent(int limit);
 
     record ImportJob(long id, String dataset, String status, int accepted, int rejected,

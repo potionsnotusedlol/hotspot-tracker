@@ -4,7 +4,7 @@ import java.time.Instant;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
-/** ЗАГЛУШКА веба: события использования пока не пишутся, все счётчики нули. */
+/** WEB PLACEHOLDER: usage events are not recorded yet, all counters are zero. */
 @ConditionalOnProperty(prefix = "hotspot.web", name = "placeholders", havingValue = "true", matchIfMissing = true)
 @Service
 class PlaceholderUsageEventService implements UsageEventService {

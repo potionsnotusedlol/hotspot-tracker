@@ -4,7 +4,7 @@ import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
-/** ЗАГЛУШКА веба: параметров пока нет, изменение честно отклоняем. Отключается с модулем нагрузки. */
+/** WEB PLACEHOLDER: there are no parameters yet, changes are rejected explicitly. Turned off by the load module. */
 @ConditionalOnProperty(prefix = "hotspot.web", name = "placeholders", havingValue = "true", matchIfMissing = true)
 @Service
 class PlaceholderModelParamService implements ModelParamService {

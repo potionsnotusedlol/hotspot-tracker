@@ -5,10 +5,11 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
+import ru.moscow.hotspot_tracker.user.Role;
 
 /**
- * ЗАГЛУШКА веба: учётных записей пока нет. Вход всегда неуспешен, регистрация и роли недоступны.
- * Отключается с модулем безопасности.
+ * WEB PLACEHOLDER: there are no accounts yet. Sign-in always fails; registration and roles are unavailable.
+ * Turned off by the security module.
  */
 @ConditionalOnProperty(prefix = "hotspot.web", name = "placeholders", havingValue = "true", matchIfMissing = true)
 @Service

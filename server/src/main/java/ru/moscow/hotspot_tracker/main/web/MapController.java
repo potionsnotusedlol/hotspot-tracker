@@ -15,11 +15,11 @@ import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.CatalogFilter;
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.MapPoint;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService;
 
-/** Карта точек с кластерами, окрашенными по расчётной нагрузке (FR-WEB-03). */
+/** Map of points with clusters colored by estimated load (FR-WEB-03). */
 @Controller
 class MapController {
 
-    /** Больше точек на карте отдавать не будем: тысячи маркеров тормозят браузер. */
+    /** We do not return more points for the map: thousands of markers slow down the browser. */
     private static final int MAX_POINTS = 2000;
 
     private final AccessPointService accessPoints;
@@ -43,7 +43,7 @@ class MapController {
         return "map/index";
     }
 
-    /** Точки для карты в формате JSON. Открыт всем, как и сама карта. */
+    /** Points for the map in JSON format. Public, like the map itself. */
     @GetMapping(value = "/map/points", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     List<MapPoint> points(@RequestParam(required = false) String okrug) {
