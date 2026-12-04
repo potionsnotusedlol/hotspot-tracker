@@ -35,6 +35,12 @@
     <string name="point_load_low">низкая</string>
     <string name="point_load_medium">средняя</string>
     <string name="point_load_high">высокая</string>
+    <string name="point_location">Расположение</string>
+    <string name="point_map_loading">Загружаем карту…</string>
+    <string name="point_map_unavailable">Предпросмотр карты недоступен.</string>
+    <string name="point_map_description">Карта с отметкой точки доступа, координаты %1$s</string>
+    <string name="point_map_attribution">© OpenStreetMap contributors</string>
+    <string name="point_open_map">Открыть на карте</string>
     <string name="point_bus">Автобус</string>
     <string name="point_tram">Трамвай</string>
     <string name="point_electric_bus">Электробус</string>

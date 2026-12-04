@@ -1,5 +1,6 @@
 package ru.moscow.lineaccess.ui
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -24,12 +25,14 @@ import ru.moscow.lineaccess.api.model.LoadLevel
 import ru.moscow.lineaccess.api.model.TransportType
 import ru.moscow.lineaccess.data.CatalogError
 import ru.moscow.lineaccess.data.DetailResult
+import ru.moscow.lineaccess.data.MapTile
 
 @Composable
 internal fun PointDetailScreen(
     state: PointDetailState,
     onBack: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    loadMap: suspend (MapTile) -> Bitmap?
 ) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
@@ -59,6 +62,7 @@ internal fun PointDetailScreen(
                     Text(point.value.name, Modifier.semantics { heading() },
                         style = type.headlineLarge, color = colors.onBackground)
                     PointFacts(point.value)
+                    PointPanel(R.string.point_location) { PointMap(point.value.location, loadMap) }
                 }
             }
             if (state.canRetry) {
