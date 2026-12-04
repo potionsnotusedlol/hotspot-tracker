@@ -59,6 +59,7 @@ public class SecurityConfig {
                                 "/error")
                         .permitAll()
                         .requestMatchers("/api/v1/auth/me").authenticated()
+                        .requestMatchers("/api/v1/auth/telegram/code").authenticated()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/analytics/**").hasAnyRole("ANALYST", "ADMIN")
                         .anyRequest().permitAll())
