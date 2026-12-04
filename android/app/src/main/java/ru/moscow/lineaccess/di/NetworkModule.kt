@@ -18,10 +18,13 @@ import ru.moscow.lineaccess.data.CatalogError
 import ru.moscow.lineaccess.data.CatalogRepository
 import ru.moscow.lineaccess.data.CatalogResult
 import ru.moscow.lineaccess.data.NetworkCatalogRepository
+import ru.moscow.lineaccess.data.PointContractCompatibility
 
 @Module
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
+    private val json = Json { ignoreUnknownKeys = true }
+
     @Provides
     @Named("baseUrl")
     fun baseUrl(): String = BuildConfig.API_BASE_URL
@@ -32,14 +35,13 @@ object NetworkModule {
         if (baseUrl.isEmpty()) {
             return CatalogRepository { CatalogResult.Failure(CatalogError.NOT_CONFIGURED) }
         }
-        val json = Json { ignoreUnknownKeys = true }
-        val client = OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build()
-        val api = Retrofit.Builder()
+        return NetworkCatalogRepository(retrofit(baseUrl).create(AccessPointsApi::class.java), json)
+    }
+
+    private fun retrofit(baseUrl: String): Retrofit = Retrofit.Builder()
             .baseUrl(baseUrl.trimEnd('/') + "/")
-            .client(client)
+            .client(OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build())
+            .addConverterFactory(PointContractCompatibility(json))
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
-            .create(AccessPointsApi::class.java)
-        return NetworkCatalogRepository(api, json)
-    }
 }
