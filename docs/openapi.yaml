@@ -18,6 +18,18 @@ info:
 
     Max distance is inclusive (up to): `[0, distanceTo]`.
 
+    **Map coloring (web, Android).** A hint for clients. The map is painted with a gradient by the
+    straight-line distance to the nearest `ACTIVE` access point:
+
+    | Distance to the nearest point | Color of the area |
+    |---|---|
+    | up to 25 m | red |
+    | 25-70 m | green |
+    | more than 70 m | gray |
+
+    The change from red to green is a smooth gradient without a sharp edge. The pins have their own colors
+    by status, see `AccessPointStatus`.
+
 servers:
   - url: http://localhost:8080
     description: Local servers
@@ -117,7 +129,7 @@ paths:
             Accessible fields: `admArea`, `district` (both by name), `status`.
             `nearestStopDistance`, `peakLoad` for USER and greater.
             `id` ascending is always applied last, so the order of pages is stable.
-            Points without a value (`nearestStopDistance`, `peakLoad`) come last for both `asc` and `desc`.
+            Points without a value (`admArea`, `district`, `nearestStopDistance`, `peakLoad`) come last for both `asc` and `desc`.
           schema:
             type: array
             maxItems: 3
@@ -140,7 +152,7 @@ paths:
           schema: { type: integer, format: int32, minimum: 1 }
         - name: status
           in: query
-          description: Point status. [Values can be clarified after data analysis]
+          description: "Point status. Without this parameter only `ACTIVE` and `UNKNOWN` points are returned; `INACTIVE` ones only with `status=INACTIVE`. [Values can be clarified after data analysis]"
           schema: { $ref: '#/components/schemas/AccessPointStatus' }
         - name: transportType
           in: query
@@ -270,25 +282,49 @@ paths:
     get:
       tags: [access-points]
       operationId: getAccessPoint
-      summary: Get info for an access point with certain ID.
+      summary: Card of one access point.
       description: |
-        **Who can call:** anyone. Token is required for load level of a point (inherits rules from AccessPoint schema).
+        **Who can call:** anyone. Token is not required.
 
-        Give information of a specific Wi-Fi access point with same restrictions as the list.
+        | Content | Access for GUEST | Access for USER/ANALYST/ADMIN |
+        |---|---|---|
+        | Everything about the point itself, including network name and access conditions | yes | yes |
+        | `nearestStop`, `peakLoad`, `loadLevel`, `loadCalculatedAt` | no (no fields) | yes |
+
+        Nearest stops by transport type and the hourly load profile are separate requests:
+        `/access-points/{id}/nearest-stops` and `/access-points/{id}/load`.
+
+        A point that disappeared from the source is still returned, with status `INACTIVE`.
+        404 means the `id` has never existed.
+
+        If token is passed but not valid (fake, outdated), response is 401.
+
+        **Caching:** the same rules as for the list: `ETag`, 304 on a matching `If-None-Match`,
+        the response varies by `Authorization`.
       security:
         - {}
         - bearerAuth: []
+      x-access:
+        minRole: GUEST
+        restrictions:
+          GUEST:
+            hiddenResponseFields: [nearestStop, peakLoad, loadLevel, loadCalculatedAt]
       parameters:
         - {$ref: '#/components/parameters/id'}
+        - {$ref: '#/components/parameters/ifNoneMatch'}
       responses:
         '200':
           description: Point found and information is available.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Cache-Control: { $ref: '#/components/headers/CacheControl' }
+            Vary: { $ref: '#/components/headers/VaryAuthorization' }
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AccessPoint'}
               examples:
                 guest:
-                  summary: Response for guest, without NearestStop, LoadLevel, PeakLoad.
+                  summary: Response for guest, without the stop and load fields.
                   value:
                     id: 1001
                     name: "Городской Wi-Fi"
@@ -299,6 +335,10 @@ paths:
                     status: ACTIVE
                     accessPointCount: 1
                     coverageRadiusM: 50
+                    externalId: "276298117"
+                    networkName: "Moscow_WiFi_Free"
+                    accessType: "открытая сеть"
+                    sourceUpdatedAt: "2025-06-09"
                 user:
                   summary: Response to authorized user, no fields are absent.
                   value:
@@ -311,9 +351,16 @@ paths:
                     status: ACTIVE
                     accessPointCount: 1
                     coverageRadiusM: 50
+                    externalId: "276298117"
+                    networkName: "Moscow_WiFi_Free"
+                    accessType: "открытая сеть"
+                    sourceUpdatedAt: "2025-06-09"
                     nearestStop: { id: 1234, name: "Парк Горького", types: [BUS, ELECTRIC_BUS], distanceM: 130 }
                     peakLoad: 42.5
                     loadLevel: MEDIUM
+                    loadCalculatedAt: "2026-12-01T03:00:00Z"
+        '304':
+          $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -584,6 +631,17 @@ components:
     AccessPointStatus:
       type: string
       enum: [ACTIVE, INACTIVE, UNKNOWN]
+      description: |
+        Hint for clients that draw points on a map (web, Android). The status sets the color of the **pin** only.
+        The coloring of the area around the points is described in the introduction of this document.
+
+        | Status | Pin color |
+        |---|---|
+        | `ACTIVE` | red |
+        | `UNKNOWN` | blue |
+        | `INACTIVE` | white, with a dark outline so that it stays visible on a light or gray map |
+
+        Color must not be the only sign: show the status as text too. Pins must stay distinguishable above the colored area.
       x-todo: Update values after real data analysis.
     
     LoadLevel:
@@ -616,17 +674,31 @@ components:
           minimum: 0
           description: Distance to public transportation stop in meters.
     
-    AccessPoint:
+    AccessPointSummary:
       type: object
+      description: An access point as an item of a list.
       required: [id, name, address, admArea, district, location, status, accessPointCount, coverageRadiusM]
-      properties: 
-        id: { type: integer, format: int64 }
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Internal ID. Does not change when the data is imported again (matched by the source `global_id`).
         name: { type: string }
         address: { type: string }
-        admArea: { $ref: '#/components/schemas/AdmArea' }
-        district: { $ref: '#/components/schemas/District' }
+        admArea:
+          oneOf:
+            - $ref: '#/components/schemas/AdmArea'
+            - type: 'null'
+          description: null if the source has none and it cannot be determined from the coordinates.
+        district:
+          oneOf:
+            - $ref: '#/components/schemas/District'
+            - type: 'null'
+          description: null if the source has none and it cannot be determined from the coordinates.
         location: { $ref: '#/components/schemas/GeoPoint' }
-        status: { $ref: '#/components/schemas/AccessPointStatus' }
+        status:
+          $ref: '#/components/schemas/AccessPointStatus'
+          description: A point that disappeared from the source is kept with status `INACTIVE`.
         accessPointCount:
           type: integer
           format: int32
@@ -641,6 +713,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/NearestStop'
             - type: 'null'
+          x-min-role: USER
           description: For USER and greater, null if no stop found. Field is absent for GUEST.
         peakLoad:
           oneOf:
@@ -658,10 +731,95 @@ components:
           oneOf:
             - $ref: '#/components/schemas/LoadLevel'
             - type: 'null'
+          x-min-role: USER
           description: |
-              Level of `peakLoad` on the shared scale. For USER and greater, null if not calculated.
+            Level of `peakLoad` on the shared scale. For USER and greater, null if not calculated.
 
-              Field is absent for GUEST.
+            Field is absent for GUEST.
+
+    AccessPoint:
+      type: object
+      description: The card of an access point. Contains every field of `AccessPointSummary` and the details.
+      required: [id, name, address, admArea, district, location, status, accessPointCount, coverageRadiusM, externalId, networkName, accessType, sourceUpdatedAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Internal ID. Does not change when the data is imported again (matched by the source `global_id`).
+        name: { type: string }
+        address: { type: string }
+        admArea:
+          oneOf:
+            - $ref: '#/components/schemas/AdmArea'
+            - type: 'null'
+          description: null if the source has none and it cannot be determined from the coordinates.
+        district:
+          oneOf:
+            - $ref: '#/components/schemas/District'
+            - type: 'null'
+          description: null if the source has none and it cannot be determined from the coordinates.
+        location: { $ref: '#/components/schemas/GeoPoint' }
+        status:
+          $ref: '#/components/schemas/AccessPointStatus'
+          description: A point that disappeared from the source is kept with status `INACTIVE`.
+        accessPointCount:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Number of physical access points installed at this location (one set of coordinates).
+        coverageRadiusM:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Coverage zone of the location in meters.
+        nearestStop:
+          oneOf:
+            - $ref: '#/components/schemas/NearestStop'
+            - type: 'null'
+          x-min-role: USER
+          description: For USER and greater, null if no stop found. Field is absent for GUEST.
+        peakLoad:
+          oneOf:
+            - type: number
+            - type: 'null'
+          x-min-role: USER
+          description: |
+            Estimated people per point at the busiest hour of the WEEKDAY profile
+            (the maximum of `hours[].load` from `GET /access-points/{id}/load`).
+
+            Estimate, not measured traffic.
+
+            For USER and greater, null if the load is not calculated. Field is absent for GUEST.
+        loadLevel:
+          oneOf:
+            - $ref: '#/components/schemas/LoadLevel'
+            - type: 'null'
+          x-min-role: USER
+          description: |
+            Level of `peakLoad` on the shared scale. For USER and greater, null if not calculated.
+
+            Field is absent for GUEST.
+        externalId:
+          type: string
+          description: "`global_id` of the point in the source dataset."
+        networkName:
+          type: string
+          description: Name of the Wi-Fi network to connect to (SSID).
+        accessType:
+          type: string
+          description: Access conditions as given by the source.
+        sourceUpdatedAt:
+          type: [string, 'null']
+          format: date
+          description: Date of the source data this point was last imported from.
+        loadCalculatedAt:
+          type: [string, 'null']
+          format: date-time
+          x-min-role: USER
+          description: |
+            When `peakLoad` was calculated. For USER and greater, null if the load is not calculated.
+
+            Field is absent for GUEST.
 
     AdmArea:
       type: object
@@ -695,7 +853,7 @@ components:
       properties:
         content:
           type: array
-          items: { $ref: '#/components/schemas/AccessPoint' }
+          items: { $ref: '#/components/schemas/AccessPointSummary' }
         page: { type: [integer, 'null'], minimum: 0, description: "Number in page mode, null in cursor mode." }
         size: { type: integer, minimum: 1, description: Requested page size. }
         totalElements: { type: [integer, 'null'], format: int64, minimum: 0, description: "Number in page mode, null in cursor mode." }
