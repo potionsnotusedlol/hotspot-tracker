@@ -36,7 +36,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           # Gradle modules; each one is a separate build with its own wrapper
-          all_modules="server client tgbot"
+          all_modules="server client tgbot android"
 
           # Manual runs and pushes without a usable base build every module
           if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ -z "$BASE_SHA" ] \
@@ -47,7 +47,12 @@ jobs:
             changed=""
             for m in $all_modules; do
               # A change to the workflows rebuilds every module
-              if grep -qE "^($m/|\.github/workflows/)" <<< "$files"; then
+              pattern="^($m/|\.github/workflows/)"
+              # The Android client generates its API code from the OpenAPI contract
+              if [ "$m" = android ]; then
+                pattern="^($m/|\.github/workflows/|docs/openapi\.yaml$)"
+              fi
+              if grep -qE "$pattern" <<< "$files"; then
                 changed="$changed $m"
               fi
             done
