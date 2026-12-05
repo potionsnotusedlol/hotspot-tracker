@@ -1,15 +1,14 @@
 package ru.moscow.hotspot_tracker.auth;
 
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-
-import java.time.Instant;
-import java.util.Optional;
-import java.util.UUID;
 
 /**
  * Access to the refresh_token table (FR-AUTH-02).
@@ -44,8 +43,7 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
      * Revokes all tokens of a user.
      */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update RefreshToken t set t.revokedAt = :revokedAt "
-            + "where t.userId = :userId and t.revokedAt is null")
+    @Query("update RefreshToken t set t.revokedAt = :revokedAt " + "where t.userId = :userId and t.revokedAt is null")
     int revokeAllByUser(@Param("userId") UUID userId, @Param("revokedAt") Instant revokedAt);
 
     /**
