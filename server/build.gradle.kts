@@ -1,6 +1,25 @@
 import com.github.spotbugs.snom.Confidence
 import com.github.spotbugs.snom.Effort
+import org.gradle.api.artifacts.dsl.LockMode
 import net.ltgt.gradle.errorprone.errorprone
+
+// Build plugins resolve to the versions in buildscript-gradle.lockfile (see docs/ops/dependencies.md)
+buildscript {
+	configurations.classpath {
+		resolutionStrategy.activateDependencyLocking()
+	}
+	dependencyLocking {
+		lockMode = org.gradle.api.artifacts.dsl.LockMode.STRICT
+	}
+	// The plugins bring versions with known vulnerabilities (HIGH in Trivy); raise them to the nearest fixed ones
+	dependencies {
+		classpath(platform("com.fasterxml.jackson:jackson-bom:2.22.4"))
+		constraints {
+			classpath("com.google.guava:guava:33.7.2-jre")
+			classpath("org.jsoup:jsoup:1.23.2")
+		}
+	}
+}
 
 plugins {
 	java
@@ -27,6 +46,13 @@ java {
 
 repositories {
 	mavenCentral()
+}
+
+// Every configuration resolves to the versions in gradle.lockfile; how to update it: docs/ops/dependencies.md
+dependencyLocking {
+	lockAllConfigurations()
+	// A missing lock file fails the build instead of resolving any version
+	lockMode = LockMode.STRICT
 }
 
 extra["springModulithVersion"] = "2.1.1"
