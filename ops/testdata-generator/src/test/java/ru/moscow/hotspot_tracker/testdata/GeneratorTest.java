@@ -106,10 +106,10 @@ class GeneratorTest {
         int lat = dataset.column(columns.latitude());
         int lon = dataset.column(columns.longitude());
         List<Integer> geo = columns.geo().stream().map(dataset::column).toList();
-        int region = dataset == Dataset.HOUSES ? dataset.column("region") : -1;
+        boolean houses = dataset == Dataset.HOUSES;
 
         for (List<String> row : Fixtures.data(dataset, Fixtures.generate(dataset, ROWS))) {
-            if (region >= 0 && !row.get(region).equals(HouseRows.MOSCOW)) {
+            if (houses && !moscowHouse(row)) {
                 continue;
             }
             assertTrue(Fixtures.inMoscowRegion(row.get(lat), row.get(lon)), row.toString());
@@ -154,13 +154,79 @@ class GeneratorTest {
     void moscowShareOfHousesCanBeChanged() {
         List<List<String>> rows =
                 Fixtures.data(Dataset.HOUSES, Fixtures.generate(Dataset.HOUSES, 2_000, "--moscow-share", "0.5"));
-        int region = Dataset.HOUSES.column("region");
+        int address = Dataset.HOUSES.column("full_address");
 
         long moscow = rows.stream()
-                .filter(row -> row.get(region).equals(HouseRows.MOSCOW))
+                .filter(row -> row.get(address).startsWith(HouseRows.MOSCOW_ADDRESS))
                 .count();
 
         assertTrue(moscow > 850 && moscow < 1_150, "Moscow rows: " + moscow);
+    }
+
+    /**
+     * About 6 % of the Moscow addresses in houses.csv carry another region (Zelenograd, Shcherbinka, Troitsk, the
+     * settlements of New Moscow) or none, so an import that selects Moscow by region loses them.
+     */
+    @Test
+    void moscowAddressesCarryOtherRegionsAsInTheRealFile() {
+        Dataset houses = Dataset.HOUSES;
+        List<List<String>> rows = Fixtures.data(houses, Fixtures.generate(houses, 20_000, "--moscow-share", "1"));
+        int region = houses.column("region");
+        int locality = houses.column("locality_name");
+        int address = houses.column("full_address");
+
+        List<List<String>> otherRegion = rows.stream()
+                .filter(row -> !row.get(region).equals(HouseRows.MOSCOW))
+                .toList();
+        Set<String> localities = new HashSet<>();
+        otherRegion.forEach(row -> localities.add(row.get(locality)));
+
+        assertTrue(rows.stream().allMatch(row -> row.get(address).startsWith(HouseRows.MOSCOW_ADDRESS)));
+        double share = (double) otherRegion.size() / rows.size();
+        assertTrue(share > 0.04 && share < 0.08, "share of other regions: " + share);
+        assertTrue(localities.containsAll(List.of("Зеленоград", "Щербинка", "Троицк")), localities.toString());
+        assertTrue(otherRegion.stream().anyMatch(row -> row.get(address).contains("Коммунарка")));
+        assertTrue(otherRegion.stream().anyMatch(row -> row.get(region).isEmpty()), "rows without a region");
+    }
+
+    /** A few Moscow addresses have coordinates in another region: the import has to check the coordinates too. */
+    @Test
+    void someMoscowAddressesHaveCoordinatesOutsideMoscow() {
+        Dataset houses = Dataset.HOUSES;
+        List<List<String>> rows = Fixtures.data(houses, Fixtures.generate(houses, 20_000, "--moscow-share", "1"));
+        int lat = houses.column("latitude");
+        int lon = houses.column("longitude");
+
+        List<List<String>> outside = rows.stream()
+                .filter(row -> !Fixtures.inMoscowRegion(row.get(lat), row.get(lon)))
+                .toList();
+
+        assertFalse(outside.isEmpty(), "Moscow addresses with coordinates outside Moscow");
+        assertTrue(outside.size() < rows.size() / 100, "outside Moscow: " + outside.size());
+        assertTrue(outside.stream().allMatch(row -> !moscowHouse(row)), outside.toString());
+    }
+
+    /** The Moscow {@code region} alone does not make a Moscow house: a few such rows are in Moscow Oblast. */
+    @Test
+    void moscowRegionWithoutAMoscowAddressIsNotInMoscow() {
+        Dataset houses = Dataset.HOUSES;
+        List<List<String>> rows = Fixtures.data(houses, Fixtures.generate(houses, 30_000, "--moscow-share", "0"));
+        int region = houses.column("region");
+        int address = houses.column("full_address");
+
+        List<List<String>> moscowRegion = rows.stream()
+                .filter(row -> row.get(region).equals(HouseRows.MOSCOW))
+                .toList();
+
+        assertFalse(moscowRegion.isEmpty(), "rows with the Moscow region outside Moscow");
+        assertTrue(moscowRegion.stream().noneMatch(row -> row.get(address).startsWith(HouseRows.MOSCOW_ADDRESS)));
+    }
+
+    /** A Moscow house as the import must select it: a Moscow address and coordinates inside Moscow. */
+    private static boolean moscowHouse(List<String> row) {
+        Dataset houses = Dataset.HOUSES;
+        return row.get(houses.column("full_address")).startsWith(HouseRows.MOSCOW_ADDRESS)
+                && !HouseRows.FAR_REGIONS.contains(row.get(houses.column("region")));
     }
 
     @Test

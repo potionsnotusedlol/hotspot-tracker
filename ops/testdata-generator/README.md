@@ -35,7 +35,7 @@ On Windows use `gradlew.bat` and `build\install\testdata-generator\bin\testdata-
 | `--line-ending` | as in the real file | `lf` or `crlf` |
 | `--dirty-rate` | `0` | share of broken rows, from 0 to 1 |
 | `--dirty` | all kinds | comma-separated kinds, see below |
-| `--moscow-share` | `0.0446` | houses only: share of Moscow houses |
+| `--moscow-share` | `0.0446` | houses only: share of houses with a Moscow address |
 
 ## Formats
 
@@ -51,7 +51,7 @@ The defaults repeat the real files:
 
 - data.mos.ru rows end with `;`, so the last column is empty. `geoData` repeats the coordinates as `{coordinates=[lon, lat], type=Point}`. Some columns hold `nested data`, as in the real files.
 - Points are spread around the real districts as often as the real stops are, so the spatial density is close to the real city. Metro and MCD exits are next to the real stations; some MCD stations are outside Moscow.
-- `houses` has Moscow and seven other regions with their real shares, so the import has to filter by region. Area and population use spaces between thousands (`2 655.30`), and `—`, empty values and years written as text ("before 1945" in Russian) appear as often as in the real file.
+- `houses` has Moscow and seven other regions with their real shares. As in the real file, Moscow is not the same as `region`: about 6 % of the Moscow addresses (Zelenograd, Shcherbinka, Troitsk, the settlements of New Moscow) carry another region or none, a few Moscow addresses have coordinates in another region, and a few rows with the Moscow region are in Moscow Oblast. The import has to select Moscow by `full_address` (starts with the name of the city and a comma) and by coordinates inside Moscow. Area and population use spaces between thousands (`2 655.30`), and `—`, empty values and years written as text ("before 1945" in Russian) appear as often as in the real file.
 - Identifiers (`global_id`) start above the real ones, so synthetic rows can be loaded next to the real data.
 
 ## Broken rows
