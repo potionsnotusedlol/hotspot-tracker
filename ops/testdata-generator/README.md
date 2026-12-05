@@ -88,4 +88,4 @@ One million rows take 2–3 seconds and about 400–500 MiB on disk; ten million
 python ops/testdata-generator/tools/build_dictionaries.py
 ```
 
-Non-ASCII characters in Java sources are unicode escapes: the repository keeps sources in English.
+Strings in the Java sources and in the tool keep their Cyrillic text as is; comments are in English.

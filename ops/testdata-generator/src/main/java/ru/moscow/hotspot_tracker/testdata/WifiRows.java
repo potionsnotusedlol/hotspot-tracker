@@ -24,7 +24,7 @@ final class WifiRows implements RowSource {
         if (station.inMoscow() && values.chance(0.15)) {
             admArea = station.admArea();
             district = station.district();
-            location = "Станция метро \u00ab" + station.name() + "\u00bb";
+            location = "Станция метро «" + station.name() + "»";
             point = values.near(station.lat(), station.lon(), 0.0008);
         } else {
             Dictionaries.District area = values.district();

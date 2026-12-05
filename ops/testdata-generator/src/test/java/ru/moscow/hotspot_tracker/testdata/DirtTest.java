@@ -67,7 +67,7 @@ class DirtTest {
         int number = dataset.column(dataset.columns().number());
 
         for (List<String> row : rows(dataset, Dirt.DASH_NUMBER)) {
-            assertEquals("\u2014", row.get(number));
+            assertEquals("—", row.get(number));
         }
     }
 

@@ -141,9 +141,9 @@ class GeneratorTest {
         assertEquals(ROWS + 1, text.split("\r\n", -1).length - 1, "every row ends with CRLF");
         assertFalse(text.replace("\r\n", "").contains("\n"));
         for (List<String> row : Fixtures.data(houses, text)) {
-            assertTrue(row.get(houses.column("square")).matches("\\d{1,3}( \\d{3})*\\.\\d{2}|\u2014"), row.toString());
-            assertTrue(row.get(houses.column("population")).matches("\\d{1,3}( \\d{3})*|\u2014|"), row.toString());
-            assertTrue(row.get(houses.column("maintenance_year")).matches("\\d{4}|1|\u2014|до 1945|"));
+            assertTrue(row.get(houses.column("square")).matches("\\d{1,3}( \\d{3})*\\.\\d{2}|—"), row.toString());
+            assertTrue(row.get(houses.column("population")).matches("\\d{1,3}( \\d{3})*|—|"), row.toString());
+            assertTrue(row.get(houses.column("maintenance_year")).matches("\\d{4}|1|—|до 1945|"));
             assertTrue(row.get(houses.column("communal_service_id")).matches("\\d+\\.0"));
             Fixtures.number(row.get(houses.column("latitude")), row);
             Fixtures.number(row.get(houses.column("longitude")), row);

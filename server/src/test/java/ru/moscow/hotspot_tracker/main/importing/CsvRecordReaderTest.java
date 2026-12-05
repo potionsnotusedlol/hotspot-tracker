@@ -31,6 +31,10 @@ import ru.moscow.hotspot_tracker.main.importing.CsvRecordReader.RejectionReason;
 class CsvRecordReaderTest {
 
     private static final int NO_LIMIT = 10_000_000;
+
+    /** The byte order mark, U+FEFF. */
+    private static final String BOM = "" + (char) 0xFEFF;
+
     private static final Charset WINDOWS_1251 = Charset.forName("windows-1251");
 
     @TempDir
@@ -242,16 +246,16 @@ class CsvRecordReaderTest {
 
         @Test
         void leadingBomIsSkipped() throws IOException {
-            assertThat(read("\uFEFFid,name\n").records()).containsExactly(record(1, 1, "id", "name"));
+            assertThat(read(BOM + "id,name\n").records()).containsExactly(record(1, 1, "id", "name"));
         }
 
         @Test
         void bomInsideTheFileIsData() throws IOException {
-            assertThat(read("a\n\uFEFFb\n").records()).containsExactly(record(1, 1, "a"), record(2, 2, "\uFEFFb"));
+            assertThat(read("a\n" + BOM + "b\n").records()).containsExactly(record(1, 1, "a"), record(2, 2, BOM + "b"));
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"", "\uFEFF", "\n", "\r\n\r\n", "\uFEFF\n\n"})
+        @ValueSource(strings = {"", BOM, "\n", "\r\n\r\n", BOM + "\n\n"})
         void fileWithoutRecordsGivesZero(String content) throws IOException {
             Result result = read(content);
 
@@ -361,7 +365,7 @@ class CsvRecordReaderTest {
 
         @Test
         void decodesUtf8() throws IOException {
-            assertThat(read("Имя,\uD83D\uDE00\n").records()).containsExactly(record(1, 1, "Имя", "\uD83D\uDE00"));
+            assertThat(read("Имя,😀\n").records()).containsExactly(record(1, 1, "Имя", "😀"));
         }
     }
 
@@ -426,8 +430,8 @@ class CsvRecordReaderTest {
 
         @Test
         void fieldLengthIsMeasuredInUtf16CodeUnits() throws IOException {
-            assertThat(read("\uD83D\uDE00\n", 2, NO_LIMIT).records()).containsExactly(record(1, 1, "\uD83D\uDE00"));
-            assertThat(read("\uD83D\uDE00\n", 1, NO_LIMIT).rejections())
+            assertThat(read("😀\n", 2, NO_LIMIT).records()).containsExactly(record(1, 1, "😀"));
+            assertThat(read("😀\n", 1, NO_LIMIT).rejections())
                     .extracting(r -> r.rejection().reason())
                     .containsExactly(RejectionReason.FIELD_TOO_LONG);
         }
@@ -454,7 +458,7 @@ class CsvRecordReaderTest {
 
         @Test
         void recordLengthExcludesBomAndTerminatingLineBreak() throws IOException {
-            assertThat(read("\uFEFFabc\r\n", 3, 3).records()).containsExactly(record(1, 1, "abc"));
+            assertThat(read(BOM + "abc\r\n", 3, 3).records()).containsExactly(record(1, 1, "abc"));
         }
 
         @Test
@@ -624,7 +628,7 @@ class CsvRecordReaderTest {
 
         @Test
         void excludesBom() throws IOException {
-            assertThat(read("\uFEFFa\"b\n").rejections())
+            assertThat(read(BOM + "a\"b\n").rejections())
                     .extracting(Rejected::text)
                     .containsExactly("a\"b\n");
         }
