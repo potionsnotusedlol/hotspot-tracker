@@ -29,7 +29,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 
@@ -45,9 +44,8 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  * {@code JwtService}; {@code JwtAuthenticationFilter} (an invalid access token leaves the request anonymous, so
  * public endpoints keep working); the URL rules of {@code SecurityConfig}; {@code AdminUserController}.
  */
-@Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class AuthTokenApiContractTest {
+class AuthTokenApiContractTest extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "correct-horse-battery";
     private static final AtomicInteger COUNTER = new AtomicInteger();

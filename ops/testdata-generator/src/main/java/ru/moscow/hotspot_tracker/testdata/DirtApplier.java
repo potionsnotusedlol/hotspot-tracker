@@ -69,7 +69,7 @@ final class DirtApplier {
                     setCoordinates(fields, "", "");
                 }
             }
-            case DASH_NUMBER -> fields.set(number, "\u2014");
+            case DASH_NUMBER -> fields.set(number, "—");
             case NEWLINE_IN_QUOTES -> {
                 String value = fields.get(name);
                 int middle = value.length() / 2;

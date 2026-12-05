@@ -12,15 +12,13 @@ import java.net.http.HttpResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import ru.moscow.hotspot_tracker.auth.AuthService;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 
 /** Tests that an unexpected failure becomes a 500 problem without internal details. */
-@Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class AuthApiInternalErrorContractTest {
+class AuthApiInternalErrorContractTest extends AbstractIntegrationTest {
 
     private static final String INTERNAL_DETAIL = "connection string with secret-value";
 

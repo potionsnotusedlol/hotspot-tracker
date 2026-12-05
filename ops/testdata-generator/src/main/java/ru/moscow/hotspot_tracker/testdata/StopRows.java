@@ -29,7 +29,7 @@ final class StopRows implements RowSource {
         boolean pavilion = values.chance(0.75);
         List<String> row = new ArrayList<>(17);
         row.add(id);
-        row.add("\u00ab" + stopName + "\u00bb, " + street + " (" + direction + ") (" + id + ")");
+        row.add("«" + stopName + "», " + street + " (" + direction + ") (" + id + ")");
         row.add(lon);
         row.add(lat);
         row.add(area.admArea());
@@ -61,6 +61,6 @@ final class StopRows implements RowSource {
     }
 
     private String operator() {
-        return values.chance(0.95) ? "ГУП \u00abМосгортранс\u00bb" : "ГУП \u00abМосковский Метрополитен\u00bb";
+        return values.chance(0.95) ? "ГУП «Мосгортранс»" : "ГУП «Московский Метрополитен»";
     }
 }

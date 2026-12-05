@@ -27,7 +27,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import ru.moscow.hotspot_tracker.auth.PasswordHasher;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
@@ -38,10 +37,9 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  * <p>Error codes are compared ignoring case: the contract describes them both as
  * {@code ErrorCode} constants and as lower-case values such as {@code email_taken}.
  */
-@Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ExtendWith(OutputCaptureExtension.class)
-class AuthApiContractTest {
+class AuthApiContractTest extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "correct-horse-battery";
     private static final AtomicInteger COUNTER = new AtomicInteger();
