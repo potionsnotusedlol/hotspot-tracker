@@ -2,6 +2,7 @@ plugins {
 	java
 	id("org.springframework.boot") version "4.1.2"
 	id("io.spring.dependency-management") version "1.1.7"
+	jacoco
     id("org.sonarqube") version "7.6.0.18749"
 }
 
@@ -38,6 +39,13 @@ dependencies {
 	implementation("org.springframework.modulith:spring-modulith-starter-core")
 	implementation("org.springframework.modulith:spring-modulith-starter-jpa")
 	implementation("org.thymeleaf.extras:thymeleaf-extras-springsecurity6")
+	implementation("org.apache.poi:poi:6.0.0")
+	implementation("org.apache.poi:poi-ooxml:6.0.0")
+	implementation("org.webjars:webjars-locator-core")
+	implementation("org.webjars.npm:htmx.org:4.0.2")
+	implementation("org.webjars.npm:chart.js:4.6.1")
+	implementation("org.webjars:leaflet:1.9.4")
+	implementation("org.webjars.npm:leaflet.markercluster:1.5.3")
 	developmentOnly("org.springframework.boot:spring-boot-docker-compose")
 	runtimeOnly("org.postgresql:postgresql")
 	runtimeOnly("org.springframework.modulith:spring-modulith-actuator")
@@ -67,8 +75,23 @@ dependencyManagement {
 	}
 }
 
+// Шаблоны и статика из client/ попадают в jar: templates/ и static/ в корне classpath
+tasks.processResources {
+	from("../client/templates") { into("templates") }
+	from("../client/static") { into("static") }
+}
+
 tasks.withType<Test> {
 	useJUnitPlatform()
+	finalizedBy(tasks.jacocoTestReport)
+}
+
+// XML report for SonarQube coverage of new code
+tasks.jacocoTestReport {
+	reports {
+		xml.required = true
+		html.required = false
+	}
 }
 
 sonar {
