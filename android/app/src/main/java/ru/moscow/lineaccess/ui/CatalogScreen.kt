@@ -25,7 +25,12 @@ import ru.moscow.lineaccess.data.CatalogError
 import ru.moscow.lineaccess.data.CatalogResult
 
 @Composable
-fun CatalogScreen(state: CatalogUiState, isMock: Boolean, onRefresh: () -> Unit) {
+fun CatalogScreen(
+    state: CatalogUiState,
+    isMock: Boolean,
+    onOpenPoint: ((Long) -> Unit)? = null,
+    onRefresh: () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     Box(
@@ -87,11 +92,29 @@ fun CatalogScreen(state: CatalogUiState, isMock: Boolean, onRefresh: () -> Unit)
                     Text(stringResource(if (failure == null) R.string.refresh else R.string.retry))
                 }
             }
+            val points = (state.result as? CatalogResult.Count)?.points.orEmpty()
+            if (onOpenPoint != null && points.isNotEmpty()) {
+                Spacer(Modifier.height(24.dp))
+                Text(stringResource(R.string.catalog_first_page), Modifier.semantics { heading() },
+                    style = typography.titleLarge)
+                Spacer(Modifier.height(8.dp))
+                points.distinctBy { it.id }.forEach { point ->
+                    OutlinedCard(
+                        onClick = { onOpenPoint(point.id) },
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(point.name, style = typography.titleMedium)
+                            Text(point.address, style = typography.bodyMedium, color = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
-private fun errorMessage(reason: CatalogError): Int = when (reason) {
+internal fun errorMessage(reason: CatalogError): Int = when (reason) {
     CatalogError.NETWORK -> R.string.error_network
     CatalogError.INVALID_REQUEST -> R.string.error_request
     CatalogError.SIGN_IN_REQUIRED -> R.string.error_sign_in
@@ -100,4 +123,5 @@ private fun errorMessage(reason: CatalogError): Int = when (reason) {
     CatalogError.INVALID_RESPONSE -> R.string.error_response
     CatalogError.SERVER -> R.string.error_server
     CatalogError.NOT_CONFIGURED -> R.string.error_configuration
+    CatalogError.NOT_FOUND -> R.string.point_not_found
 }
