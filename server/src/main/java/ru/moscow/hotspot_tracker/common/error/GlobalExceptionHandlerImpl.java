@@ -104,6 +104,7 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             case TOKEN_EXPIRED -> "Access token is expired";
             case INVALID_REFRESH_TOKEN -> "Refresh token is invalid";
             case REFRESH_TOKEN_REUSED -> "Refresh token was already used";
+            case LOGIN_LOCKED -> "Too many login attempts";
             case INTERNAL_ERROR -> "Internal server error";
             default -> "Request failed";
         };
