@@ -41,7 +41,7 @@ final class Generator {
 
     static Summary generate(Options options, Writer out) throws IOException {
         if (options.bom()) {
-            out.write('\ufeff');
+            out.write(0xFEFF);
         }
         CsvWriter csv = new CsvWriter(out, options.layout());
         for (List<String> header : options.dataset().header()) {
