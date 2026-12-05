@@ -4,6 +4,12 @@
 #   docker build -f server/Dockerfile -t hotspot-server .
 # Base images are pinned by exact version and digest: change the tag and the digest together.
 
+# Gradle dependency cache that the build reads instead of downloading (GRADLE_RO_DEP_CACHE):
+# a directory with modules-2 inside. Empty by default. CI passes the cache of the runner with
+#   docker build --build-context gradle-ro-cache=<dir> ...
+# so the image build doesn't download hundreds of files from Maven Central on every run.
+FROM scratch AS gradle-ro-cache
+
 # Build stage: compiles the application and splits the jar into layers
 FROM eclipse-temurin:25.0.5.1_2-jdk-alpine-3.24@sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78 AS build
 WORKDIR /workspace/server
@@ -21,7 +27,9 @@ RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon --console=plai
 COPY client /workspace/client
 COPY server/src src
 RUN --mount=type=cache,target=/root/.gradle \
-    ./gradlew --no-daemon --console=plain bootJar \
+    --mount=type=bind,from=gradle-ro-cache,target=/gradle-ro-cache \
+    if [ -d /gradle-ro-cache/modules-2 ]; then export GRADLE_RO_DEP_CACHE=/gradle-ro-cache; fi \
+    && ./gradlew --no-daemon --console=plain bootJar \
     && jar="$(find build/libs -maxdepth 1 -name '*.jar' ! -name '*-plain.jar')" \
     && java -Djarmode=tools -jar "$jar" extract --layers --destination /extracted \
     && mv "/extracted/application/$(basename "$jar")" /extracted/application/app.jar
