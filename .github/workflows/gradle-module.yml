@@ -58,8 +58,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.reports.outputs.name }}
+          # Multi-project builds (android/app, android/api) keep reports in each subproject
           path: |
-            ${{ inputs.module }}/build/reports/
-            ${{ inputs.module }}/build/test-results/
+            ${{ inputs.module }}/**/build/reports/
+            ${{ inputs.module }}/**/build/test-results/
           if-no-files-found: ignore
           retention-days: 14
