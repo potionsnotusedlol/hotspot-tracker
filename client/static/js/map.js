@@ -1,29 +1,27 @@
-// Карты (Leaflet): карточка точки и карта с кластерами. Данные берём из data-атрибутов и JSON-ответа
+// Maps (Leaflet): the access point card and the clustered map. Data comes from data attributes and a JSON response
 
-// Цвет по уровню нагрузки. Уровень также выводится текстом (легенда и таблица), не только цветом
+// Color by load level. The level is also shown as text (legend and table), not only as color
 const LOAD_COLORS = {
     LOW: '#27ae60',
     MEDIUM: '#f39c12',
     HIGH: '#e74c3c'
 };
 
-// Центр Москвы, если точек ещё нет
+// Center of Moscow, used before any points are loaded
 const MOSCOW_CENTER = [55.7558, 37.6173];
 
 function createMap(element) {
     const map = L.map(element);
-    // ↑ Создаём карту внутри переданного элемента
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '© OpenStreetMap contributors',
         maxZoom: 19
     }).addTo(map);
-    // ↑ Слой с картинками плиток (дороги, дома)
 
     return map;
 }
 
-// Карточка точки: одна метка в её координатах
+// Access point card: one marker at the point's coordinates
 function initPointMap(element) {
     const lat = Number(element.dataset.lat);
     const lon = Number(element.dataset.lon);
@@ -35,14 +33,14 @@ function initPointMap(element) {
     L.marker([lat, lon]).addTo(map).bindTooltip(label);
 }
 
-// Карта каталога: точки группируются в кластеры, а цвет показывает нагрузку
+// Catalog map: points are grouped into clusters, and the color shows the load
 function initClusterMap(element) {
     const map = createMap(element).setView(MOSCOW_CENTER, 11);
     const clusters = L.markerClusterGroup();
     map.addLayer(clusters);
 
+    // Element that shows how many points are on the map
     const counter = document.getElementById(element.dataset.counter);
-    // ↑ Элемент, где пишем, сколько точек показано
 
     fetch(element.dataset.source, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
         .then(function(response) {
@@ -74,7 +72,7 @@ function initClusterMap(element) {
         });
 }
 
-// Всплывающее окно строим через DOM: название точки не должно стать HTML
+// The popup is built through the DOM so that the point name is never treated as HTML
 function buildPopup(point) {
     const box = document.createElement('div');
 
@@ -91,7 +89,7 @@ function buildPopup(point) {
     return box;
 }
 
-// Инициализация карт внутри root. Каждую карту создаём один раз
+// Initializes the maps inside root. Each map is created once
 function initMaps(root = document) {
     root.querySelectorAll('[data-map="point"]').forEach(function(element) {
         if (!element.dataset.ready) {

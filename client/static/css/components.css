@@ -1,6 +1,6 @@
-/* Компоненты страниц: фильтры, таблицы, бейджи, отчёты, админка, чат */
+/* Page components: filters, tables, badges, reports, admin, chat */
 
-/* Индикатор загрузки htmx (вместо собственного <style> от htmx) */
+/* htmx loading indicator (replaces the <style> htmx would inject) */
 .htmx-indicator {
     opacity: 0;
     transition: opacity 200ms ease-in;
@@ -11,7 +11,7 @@
     opacity: 1;
 }
 
-/* Фильтры каталога */
+/* Catalog filters */
 .filters {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -63,8 +63,8 @@
 }
 
 .table-wrap {
+    /* A wide table scrolls inside its block, not the whole page */
     overflow-x: auto;
-    /* ↑ Широкая таблица прокручивается внутри блока, а не всей страницы */
 }
 
 .pagination {
@@ -97,7 +97,7 @@
     color: var(--text-secondary);
 }
 
-/* Бейджи уровня нагрузки: цвет и текст вместе, не только цвет (WCAG) */
+/* Load level badges: color and text together, not color alone (WCAG) */
 .badge {
     display: inline-block;
     margin-left: var(--spacing-xs);
@@ -120,7 +120,7 @@
     background-color: #f5b7b1;
 }
 
-/* Формы входа, регистрации, отчётов, профиля */
+/* Sign-in, registration, report and profile forms */
 .page-narrow {
     max-width: 480px;
 }
@@ -150,7 +150,7 @@
     border: 1px solid var(--success-color);
 }
 
-/* Карточка точки и карта */
+/* Access point card and map */
 .card-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -236,7 +236,7 @@ dl.facts dd {
     background-color: #e74c3c;
 }
 
-/* Виджет чата */
+/* Chat widget */
 .chat-widget {
     position: fixed;
     right: var(--spacing-md);
@@ -292,7 +292,7 @@ dl.facts dd {
     width: auto;
 }
 
-/* Таблицы статистики и админки */
+/* Statistics and admin tables */
 .section-title {
     margin: var(--spacing-2xl) 0 var(--spacing-md);
     font-size: var(--font-size-xl);

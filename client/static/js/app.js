@@ -1,60 +1,41 @@
-// Инициализация приложения
+// Application setup
 document.addEventListener('DOMContentLoaded', function() {
-    // ↑ Ждём, пока всё в HTML загрузится, потом запускаем код
-    
     console.log('App initialized');
-    // ↑ Вывод в консоль браузера (F12 → Console)
-    
-    // HTMX конфигурация
-    htmx.config.includeIndicatorCSS = false;
-    // ↑ htmx по умолчанию вставляет свой <style>, CSP его запрещает.
-    //   Стили индикатора лежат в components.css. Замена по умолчанию (innerHTML) уже задана в htmx
 
-    // Слушаем HTMX события
+    // htmx injects its own <style> by default, and the CSP forbids it.
+    // Indicator styles live in components.css. The default swap (innerHTML) is already set by htmx
+    htmx.config.includeIndicatorCSS = false;
+
+    // Send the CSRF token with every htmx request
     document.body.addEventListener('htmx:config:request', function(event) {
-        // ↑ Перед каждым запросом HTMX
-        
-        // Добавляем CSRF токен если есть
         const token = document.querySelector('meta[name="_csrf"]')?.getAttribute('content');
         const header = document.querySelector('meta[name="_csrf_header"]')?.getAttribute('content');
-        // ↑ CSRF = защита от подделки запросов
-        
+
         if (token && header) {
             event.detail.ctx.request.headers[header] = token;
-            // ↑ Добавляем токен в заголовок запроса
         }
     });
 
-    // Очищаем поле чата после успешной отправки
+    // Clear the chat input after a successful send
     document.body.addEventListener('htmx:after:request', function(event) {
+        // htmx 4 dispatches the event on the element that started the request
         const form = event.target;
-        // ↑ htmx 4 шлёт событие на элемент, который запустил запрос
         const response = event.detail.ctx.response;
         if (form.classList.contains('chat-form') && response && response.status < 400) {
+            // The CSP does not allow hx-on for this, so it is done here
             form.reset();
-            // ↑ hx-on для этого CSP не разрешает, поэтому делаем здесь
         }
     });
 });
 
-// Утилита для показа сообщений
+// Shows a message for 3 seconds. type: 'info', 'success', 'error' or 'warning'
 function showNotification(message, type = 'info') {
-    // ↑ type может быть: 'info', 'success', 'error', 'warning'
-    
     const notification = document.createElement('div');
-    // ↑ Создаём новый элемент div
-    
     notification.className = `notification notification-${type}`;
-    // ↑ Добавляем CSS класс для стилизации
-    
     notification.textContent = message;
-    // ↑ Кладём текст сообщения
-    
     document.body.appendChild(notification);
-    // ↑ Добавляем элемент в страницу
-    
+
     setTimeout(() => {
         notification.remove();
-        // ↑ Через 3 секунды удаляем сообщение
     }, 3000);
 }

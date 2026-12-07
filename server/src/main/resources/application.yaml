@@ -3,16 +3,16 @@ spring:
     name: main
   jpa:
     open-in-view: false
-  # Шаблоны и статика из client/ копируются в jar при сборке (build.gradle.kts, processResources),
-  # поэтому работают и из jar, и в Docker-образе. Отдельных путей к файлам не задаём.
+  # Templates and static files from client/ are copied into the jar at build time
+  # (build.gradle.kts, processResources), so they work from the jar and in the Docker image.
 
 hotspot:
   web:
-    # true: веб работает на заглушках портов (web/port). Модуль, который подключил
-    # свою реализацию порта, ставит false, иначе будет два бина одного интерфейса
+    # true: the web uses placeholder implementations of the ports (web/port). A module that
+    # provides its own implementation sets false, otherwise there are two beans of one interface
     placeholders: ${WEB_PLACEHOLDERS:true}
   reports:
-    # Готовые Excel-файлы, по умолчанию в var/ в корне репозитория
+    # Generated Excel files, var/ in the repository root by default
     storage-dir: ${REPORTS_DIR:../var/reports}
 
 app:
