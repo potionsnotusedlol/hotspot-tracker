@@ -4,48 +4,49 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Контракт FR-IMP-03: настраиваемое сопоставление колонок CSV целевым полям.
- * Связанная задача: Issue #23. Реализация отсутствует: операции и конструкторы
- * с проверками являются заглушками и выбрасывают UnsupportedOperationException.
+ * Configurable mapping from CSV columns to target fields (FR-IMP-03).
+ * Related issue: #23. The mapping operations and constructors that perform validation
+ * are stubs and throw {@link UnsupportedOperationException}.
  *
- * <p>Сначала вызывающий код передаёт конфигурацию набора и первую запись-заголовок
- * в {@link #resolve}. Полученный план переиспользуется для записей этого файла.
- * Затем {@link #map} преобразует одну запись за вызов. Состояние файла,
- * накопление записей, чтение CSV и запись в БД не входят в обязанности маппера.
+ * <p>The caller passes the dataset configuration and the first header record to
+ * {@link #resolve}. The resulting plan is reused for records from the same file.
+ * {@link #map} then maps one record per call. The mapper does not manage file state,
+ * accumulate records, read CSV files, or write to the database.
  *
- * <p>Контракт зависит от {@link CsvRecordReader.Record}: в resolve передаётся
- * первая запись-заголовок, в map — план и очередная запись данных. Маппер использует
- * fields(), number() и sourceLine() без повторного разбора CSV. Ридер нумерует непустые логические
- * записи с 1, включая заголовки. Вызывающий код пропускает headerRecords записей:
- * первая содержит имена колонок, вторая, если предусмотрена, — подписи data.mos.ru.
- * Обе записи учитываются в нумерации; они не выдаются как результат маппинга.
+ * <p>Both operations accept a {@link CsvRecordReader.Record}: the first header record
+ * for {@code resolve}, and the next data record, together with the plan, for {@code map}.
+ * The mapper uses {@code fields()}, {@code number()}, and {@code sourceLine()} without
+ * parsing the CSV again. The reader numbers nonblank logical records from 1, including
+ * headers. The caller skips the configured number of header records. The first header
+ * contains column names and the optional second header contains data.mos.ru labels.
+ * Both count toward record numbering and neither produces a mapped result.
  *
- * <p>На каждый файл нужен новый план, даже если конфигурация набора та же:
- * порядок колонок может измениться. Поддержка отсутствующего заголовка, загрузка
- * конфигурации из YAML/JSON и распознавание набора по содержимому не входят в API.
+ * <p>Build a new plan for each file, even when reusing the dataset configuration,
+ * because column order can change. Headerless files, loading configuration from YAML
+ * or JSON, and identifying the dataset from file contents are outside this API.
  *
- * <p>Значения остаются строками: пробелы, пустые строки и Unicode сохраняются.
- * Преобразование типов, значения по умолчанию, предметная валидация (FR-IMP-05),
- * нормализация (FR-IMP-06), COPY и upsert (FR-IMP-04) выполняются далее.
- * Целевые имена — ключи согласованной схемы импорта, а не произвольный SQL;
- * их допустимость относительно схемы БД проверяет вызывающий слой.
+ * <p>Values remain strings. Whitespace, empty strings, and Unicode are preserved.
+ * Type conversion, default values, business validation (FR-IMP-05), normalization
+ * (FR-IMP-06), COPY, and upsert (FR-IMP-04) are handled later. Target names are keys
+ * in the import schema, not arbitrary SQL. The calling layer checks them against
+ * the database schema.
  */
 public final class CsvColumnMapper {
 
     /**
-     * Соответствие одной именованной исходной колонки одному целевому полю.
-     * Сравнение имён точное, с учётом регистра, без trim и замены символов.
+     * Maps one named source column to one target field.
+     * Names are matched exactly, with no case folding, trimming, or character replacement.
      *
-     * @param sourceColumn исходное имя колонки, не null и не blank
-     * @param targetField целевой ключ поля, не null и не blank
+     * @param sourceColumn the source column name, neither null nor blank
+     * @param targetField the target field key, neither null nor blank
      */
     public record ColumnMapping(String sourceColumn, String targetField) {
         /**
-         * Проверяет имена, не нормализуя их.
+         * Validates the names without normalizing them.
          *
-         * @throws NullPointerException если имя равно null
-         * @throws IllegalArgumentException если имя пустое или состоит из пробелов
-         * @throws UnsupportedOperationException пока конструктор не реализован
+         * @throws NullPointerException if either name is null
+         * @throws IllegalArgumentException if either name is blank
+         * @throws UnsupportedOperationException while this constructor is a stub
          */
         public ColumnMapping {
             throw new UnsupportedOperationException("Not implemented");
@@ -53,30 +54,31 @@ public final class CsvColumnMapper {
     }
 
     /**
-     * Конфигурация отдельного набора данных, не зависящая от порядка колонок.
-     * Все указанные sourceColumn должны присутствовать в заголовке; необязательность
-     * значения поля относится к последующей валидации, а не к поиску колонки.
-     * Несопоставленные колонки игнорируются, но участвуют в проверке ширины записи.
+     * Configuration for a dataset, independent of the order of its CSV columns.
+     * Every configured source column must exist in the header. Whether a value is
+     * optional is determined by downstream validation. Unmapped columns are ignored
+     * for mapping but still count toward the record width.
      *
-     * @param datasetId непустой и не blank идентификатор набора, не null
-     * @param columns непустой список соответствий без null; targetField уникальны;
-     *                одну исходную колонку можно направить в несколько разных полей
-     * @param headerRecords число заголовочных записей: 1 либо 2; первая содержит
-     *                      имена, вторая при наличии содержит поясняющие подписи
-     * @param trailingTechnicalColumn если true, последняя колонка заголовка должна
-     *                                иметь имя "", а в каждой записи данных — значение "";
-     *                                она исключается из результата только по этой настройке
+     * @param datasetId the dataset identifier, neither null nor blank
+     * @param columns a nonempty list of mappings with no null elements and unique
+     *                target field keys. One source column may feed multiple distinct targets
+     * @param headerRecords the number of header records, either 1 or 2. The first contains
+     *                      column names and the optional second contains descriptive labels
+     * @param trailingTechnicalColumn if true, the last column must have an empty header
+     *                                name and an empty value in every data record.
+     *                                It is excluded from the result only when enabled
      */
     public record Options(String datasetId, List<ColumnMapping> columns,
                           int headerRecords, boolean trailingTechnicalColumn) {
         /**
-         * Проверяет настройки до анализа заголовка и сохраняет неизменяемую копию списка.
-         * Последующая мутация исходного списка не должна менять конфигурацию.
+         * Validates the configuration before any header is inspected and stores an
+         * immutable copy of the mapping list. Later changes to the original list do not
+         * affect the configuration.
          *
-         * @throws NullPointerException если datasetId, список или элемент равен null
-         * @throws IllegalArgumentException если datasetId blank, список пуст,
-         *         targetField повторяется или headerRecords отличается от 1 и 2
-         * @throws UnsupportedOperationException пока конструктор не реализован
+         * @throws NullPointerException if the dataset identifier, list, or any element is null
+         * @throws IllegalArgumentException if the dataset identifier is blank, the list is empty,
+         *         a target field key is repeated, or the header count is neither 1 nor 2
+         * @throws UnsupportedOperationException while this constructor is a stub
          */
         public Options {
             throw new UnsupportedOperationException("Not implemented");
@@ -84,23 +86,23 @@ public final class CsvColumnMapper {
     }
 
     /**
-     * Неизменяемый план сопоставления для конкретного заголовка файла.
+     * An immutable mapping plan for a specific file header.
      *
-     * @param options исходная конфигурация, не null
-     * @param header неизменяемый снимок всего заголовка, включая техническую колонку
-     * @param sourceIndexes индексы исходных колонок с 0, в порядке options.columns;
-     *                      список той же длины, без null, каждый индекс указывает
-     *                      на точное sourceColumn соответствующего элемента конфигурации
+     * @param options the dataset configuration, not null
+     * @param header an immutable snapshot of the complete header, including the technical column
+     * @param sourceIndexes zero-based source column indexes in configuration order.
+     *                      The list has one non-null index per mapping, and each index
+     *                      points to the exact source column name for that mapping
      */
     public record ResolvedMapping(Options options, List<String> header, List<Integer> sourceIndexes) {
         /**
-         * Сохраняет защитные копии списков и проверяет согласованность всего плана.
-         * Проверки заголовка такие же, как в resolve. Прямая сборка плана не позволяет
-         * обойти проверку индексов, имён, технической колонки или конфигурации.
+         * Makes defensive copies of the lists and validates the entire plan.
+         * Uses the same header checks as {@link CsvColumnMapper#resolve}. Direct construction
+         * enforces the same checks on indexes, names, the technical column, and configuration.
          *
-         * @throws NullPointerException если аргумент или элемент списка равен null
-         * @throws ConfigurationException если заголовок или индексы не согласованы с options
-         * @throws UnsupportedOperationException пока конструктор не реализован
+         * @throws NullPointerException if an argument or any list element is null
+         * @throws ConfigurationException if the header or indexes are inconsistent with the configuration
+         * @throws UnsupportedOperationException while this constructor is a stub
          */
         public ResolvedMapping {
             throw new UnsupportedOperationException("Not implemented");
@@ -108,178 +110,205 @@ public final class CsvColumnMapper {
     }
 
     /**
-     * Результат одной записи для последующей валидации и загрузки в staging.
+     * The result for one record, for downstream validation and staging.
      *
-     * @param number исходный номер логической записи с 1, включая заголовки и пропуски
-     *               номеров из-за отклонений ридера; не перенумеровывается
-     * @param sourceLine исходная физическая строка начала записи с 1
-     * @param values целевые ключи и исходные строковые значения без null;
-     *               порядок обхода соответствует options.columns; пустые строки сохраняются
+     * @param number the original one-based logical record number, including headers and
+     *               gaps due to reader rejections. The record is never renumbered
+     * @param sourceLine the original one-based physical line where the record starts
+     * @param values target field keys and original string values, with no null keys or values.
+     *               Iteration follows configuration order and empty strings are preserved
      */
     public record MappedRecord(long number, long sourceLine, Map<String, String> values) {
         /**
-         * Проверяет метаданные и создаёт неизменяемый снимок значений с сохранением порядка.
+         * Validates the metadata and makes an immutable snapshot of the values that
+         * preserves their iteration order.
          *
-         * @throws NullPointerException если карта, её ключ или значение равны null
-         * @throws IllegalArgumentException если number или sourceLine меньше 1
-         * @throws UnsupportedOperationException пока конструктор не реализован
+         * @throws NullPointerException if the map or any of its keys or values is null
+         * @throws IllegalArgumentException if the record number or source line is less than 1
+         * @throws UnsupportedOperationException while this constructor is a stub
          */
         public MappedRecord {
             throw new UnsupportedOperationException("Not implemented");
         }
     }
 
-    /** Причина ошибки настройки, заголовка или вручную составленного плана. */
+    /** The reason a configuration, header, or manually constructed plan was rejected. */
     public enum ConfigurationFailure {
-        /** Заголовок пуст или содержит пустое/blank имя вне технической колонки. */
+        /** The header is empty or contains a blank name outside the technical column. */
         INVALID_HEADER,
-        /** Нет ожидаемой последней колонки с пустым именем. */
+        /** The expected final column with an empty name is missing. */
         INVALID_TECHNICAL_COLUMN,
-        /** Повторяется непустое имя, даже если эта колонка не используется в маппинге. */
+        /** A nonempty header name is repeated, even if the column is unused. */
         DUPLICATE_HEADER,
-        /** Указанного в конфигурации исходного имени нет в заголовке. */
+        /** A configured source column name is absent from the header. */
         MISSING_SOURCE_COLUMN,
-        /** Размер списка индексов или соответствие индексов именам некорректны. */
+        /** The index count is wrong or an index does not match its configured source column. */
         INVALID_PLAN
     }
 
-    /** Причина отклонения отдельной синтаксически корректной записи CSV. */
+    /** The reason an individual syntactically valid CSV record was rejected. */
     public enum RecordFailure {
-        /** Число полей не равно ширине всего исходного заголовка. */
+        /** The number of fields does not match the full width of the original header. */
         FIELD_COUNT_MISMATCH,
-        /** Ожидаемая последняя техническая колонка содержит непустое значение. */
+        /** The configured trailing technical column contains a nonempty value. */
         NON_EMPTY_TECHNICAL_COLUMN
     }
 
     /**
-     * Фатальная ошибка подготовки плана: запись данных ещё не обрабатывается.
-     * После неё план не возвращается; конфигурацию или заголовок необходимо исправить.
-     * Сообщение содержит datasetId и причину, но не значения записей данных.
+     * A fatal error during plan preparation, before data records are mapped.
+     * No plan is returned. The configuration or header must be corrected before mapping
+     * can proceed. The message includes the dataset identifier and reason and omits data values.
      */
     public static final class ConfigurationException extends IllegalArgumentException {
         private static final long serialVersionUID = 1L;
 
         /**
-         * Создаёт ошибку с машиночитаемой причиной.
+         * Creates an exception with a machine-readable reason.
          *
-         * @param datasetId идентификатор набора, не null и не blank
-         * @param reason причина, не null
-         * @throws NullPointerException если аргумент равен null
-         * @throws IllegalArgumentException если datasetId blank
-         * @throws UnsupportedOperationException пока конструктор не реализован
+         * @param datasetId the dataset identifier, neither null nor blank
+         * @param reason the reason, not null
+         * @throws NullPointerException if either argument is null
+         * @throws IllegalArgumentException if the dataset identifier is blank
+         * @throws UnsupportedOperationException while this constructor is a stub
          */
         public ConfigurationException(String datasetId, ConfigurationFailure reason) {
             throw new UnsupportedOperationException("Not implemented");
         }
 
-        /** @return причина ошибки; заглушка выбрасывает UnsupportedOperationException */
+        /**
+         * Provides the machine-readable reason for this failure.
+         *
+         * @return the reason for the failure
+         * @throws UnsupportedOperationException while this method is a stub
+         */
         public ConfigurationFailure reason() {
             throw new UnsupportedOperationException("Not implemented");
         }
     }
 
     /**
-     * Ошибка одной записи, которую вызывающий код может отклонить и продолжить импорт.
-     * map не вызывает обработчики и не пропускает записи самостоятельно.
-     * Сообщение содержит datasetId, number, sourceLine и причину, без значений полей.
-     * Исходная запись остаётся у вызывающего кода для отчёта FR-IMP-08.
+     * A failure for a single record, which the caller may reject and then continue
+     * the import. The mapper does not invoke handlers or skip records on its own.
+     * The message includes the dataset identifier, record number, source line, and
+     * reason and omits field values. The caller retains the original record for
+     * reporting (FR-IMP-08).
      */
     public static final class RecordMappingException extends Exception {
         private static final long serialVersionUID = 1L;
 
         /**
-         * Создаёт диагностическую ошибку одной записи.
+         * Creates a diagnostic exception for one record.
          *
-         * @param datasetId идентификатор набора, не null и не blank
-         * @param number исходный номер записи с 1
-         * @param sourceLine исходная физическая строка с 1
-         * @param reason причина, не null
-         * @throws NullPointerException если datasetId или reason равны null
-         * @throws IllegalArgumentException если datasetId blank либо номер/строка меньше 1
-         * @throws UnsupportedOperationException пока конструктор не реализован
+         * @param datasetId the dataset identifier, neither null nor blank
+         * @param number the original one-based record number
+         * @param sourceLine the original one-based physical line where the record starts
+         * @param reason the reason, not null
+         * @throws NullPointerException if the dataset identifier or reason is null
+         * @throws IllegalArgumentException if the dataset identifier is blank or the record
+         *         number or source line is less than 1
+         * @throws UnsupportedOperationException while this constructor is a stub
          */
         public RecordMappingException(String datasetId, long number, long sourceLine, RecordFailure reason) {
             throw new UnsupportedOperationException("Not implemented");
         }
 
-        /** @return причина; заглушка выбрасывает UnsupportedOperationException */
+        /**
+         * Provides the machine-readable reason for this failure.
+         *
+         * @return the reason for the failure
+         * @throws UnsupportedOperationException while this method is a stub
+         */
         public RecordFailure reason() {
             throw new UnsupportedOperationException("Not implemented");
         }
 
-        /** @return исходный номер записи; заглушка выбрасывает UnsupportedOperationException */
+        /**
+         * Provides the record number assigned by the reader.
+         *
+         * @return the original record number
+         * @throws UnsupportedOperationException while this method is a stub
+         */
         public long number() {
             throw new UnsupportedOperationException("Not implemented");
         }
 
-        /** @return физическая строка начала записи; заглушка выбрасывает UnsupportedOperationException */
+        /**
+         * Provides the source line assigned by the reader.
+         *
+         * @return the physical line where the record starts
+         * @throws UnsupportedOperationException while this method is a stub
+         */
         public long sourceLine() {
             throw new UnsupportedOperationException("Not implemented");
         }
     }
 
     /**
-     * Разрешает имена колонок один раз по первому заголовку конкретного файла.
+     * Resolves column names once, against the first header record of a file.
      *
-     * <p>Порядок колонок произволен. Весь заголовок проверяется до построения плана:
-     * он должен содержать хотя бы одну именованную колонку; null недопустим.
-     * При trailingTechnicalColumn последняя колонка должна иметь ровно пустое имя
-     * и не участвует в поиске; иначе пустое имя является ошибкой. Остальные имена
-     * не blank и уникальны. Все sourceColumn из конфигурации должны существовать.
-     * Несопоставленные именованные колонки допустимы. Заголовок не нормализуется.
+     * <p>Columns can appear in any order. The entire header is checked before a plan is built.
+     * It must contain at least one named column and cannot contain null names. When
+     * {@code trailingTechnicalColumn} is enabled, the last column must have an exactly
+     * empty name and is excluded from name lookup. Otherwise, an empty name is an error.
+     * All other names must be nonblank and unique. Every configured source name must be
+     * present. Unmapped named columns are allowed. Header names are kept as supplied.
      *
-     * <p>При нескольких нарушениях приоритет: INVALID_HEADER,
-     * INVALID_TECHNICAL_COLUMN, DUPLICATE_HEADER, MISSING_SOURCE_COLUMN.
-     * При проверке ResolvedMapping INVALID_PLAN идёт после проверок заголовка.
-     * Ошибки null проверяются до содержательных проверок. Индексы хранятся в порядке
-     * конфигурации. Данные и объекты БД не читаются и не изменяются.
+     * <p>If several checks fail, the order of precedence is {@code INVALID_HEADER},
+     * {@code INVALID_TECHNICAL_COLUMN}, {@code DUPLICATE_HEADER}, then
+     * {@code MISSING_SOURCE_COLUMN}. When a {@code ResolvedMapping} is validated,
+     * {@code INVALID_PLAN} comes after the header checks. Nulls are checked before
+     * content validation. Indexes are stored in configuration order. Data records and
+     * database objects are neither read nor changed.
      *
-     * @param options настройки набора, не null
-     * @param header первая заголовочная запись, не null; number() равен 1,
-     *               sourceLine() не менее 1; fields() содержит имена колонок
-     * @return неизменяемый согласованный план; не null
-     * @throws NullPointerException если аргумент равен null
-     * @throws IllegalArgumentException если number() заголовка не равен 1
-     *         либо sourceLine() меньше 1; метаданные проверяются до содержимого заголовка
-     * @throws ConfigurationException если заголовок не соответствует конфигурации
-     * @throws UnsupportedOperationException пока метод не реализован;
-     *         заглушка не проверяет аргументы
+     * @param options the dataset configuration, not null
+     * @param header the first header record, not null. Its {@code number()} is 1,
+     *               its {@code sourceLine()} is at least 1, and its {@code fields()}
+     *               contain the column names
+     * @return an immutable, validated mapping plan, never null
+     * @throws NullPointerException if either argument is null
+     * @throws IllegalArgumentException if the header record number is not 1 or the
+     *         source line is less than 1. Metadata is checked before header content
+     * @throws ConfigurationException if the header does not match the configuration
+     * @throws UnsupportedOperationException while this method is a stub. The stub does
+     *         not validate its arguments
      */
     public ResolvedMapping resolve(Options options, CsvRecordReader.Record header) {
         throw new UnsupportedOperationException("Not implemented");
     }
 
     /**
-     * Сопоставляет одну запись данных по ранее построенному плану.
+     * Maps one data record using an existing plan.
      *
-     * <p>Вызывающий код уже пропустил заголовочные записи. Номер записи должен быть
-     * больше mapping.options().headerRecords(); передача заголовка — ошибка вызова.
-     * Ширина записи должна совпадать с mapping.header().size(), включая техническую
-     * и несопоставленные колонки. Сначала проверяется ширина, затем пустота технической
-     * колонки. Даже пробел в технической колонке — непустое значение, которое нельзя
-     * молча удалить. Значения остальных несопоставленных колонок игнорируются.
+     * <p>The caller has already skipped the configured header records. The record number
+     * must exceed {@code mapping.options().headerRecords()}. Passing a header is a caller
+     * error. The record width must equal {@code mapping.header().size()}, including the
+     * technical and unmapped columns. Width is checked before the technical column's
+     * value. Even a single space in the technical column is a nonempty value and cannot
+     * be silently discarded. Values in the remaining unmapped columns are ignored.
      *
-     * <p>Пустые значения сопоставленных полей сохраняются; обязательность значений
-     * и их типы здесь не проверяются. Результат содержит ровно настроенные targetField
-     * в порядке конфигурации. Метаданные не меняются. Снимки входных данных не могут
-     * менять уже выданные результаты. Накопления записей нет: память ограничена
-     * планом и результатом текущей записи и не зависит от размера файла.
+     * <p>Empty values in mapped fields are preserved. Required values and types are
+     * validated downstream. The result contains exactly the configured target fields,
+     * in configuration order, with the original metadata. Later changes to inputs
+     * cannot change results already returned. The mapper does not accumulate records.
+     * Memory use is limited to the plan and the current result, regardless of file size.
      *
-     * <p>После RecordMappingException вызывающий код может зарегистрировать отказ
-     * и вызвать map для следующей записи с тем же планом. Ошибки синтаксиса CSV
-     * обрабатываются ридером до вызова map; ошибки обработчика импорт прекращают
-     * согласно контракту ридера. Ни ридер, ни обработчики здесь не вызываются.
+     * <p>After a {@link RecordMappingException}, the caller can report the rejection
+     * and call {@code map} for the next record with the same plan. CSV syntax errors
+     * are handled by the reader before mapping. Handler exceptions stop the import
+     * according to the reader contract. The mapper calls neither the reader nor its handlers.
      *
-     * @param mapping неизменяемый план для этого файла, не null
-     * @param record запись ридера, не null; number() больше числа заголовков,
-     *               sourceLine() не менее 1; fields() содержит исходные значения
-     * @return неизменяемый результат с исходными строковыми значениями, не null
-     * @throws NullPointerException если mapping или record равен null
-     * @throws IllegalArgumentException если метаданные некорректны либо передан номер заголовка
-     * @throws RecordMappingException если ширина записи не совпадает с заголовком
-     *         либо техническая колонка непустая
-     * @throws UnsupportedOperationException пока метод не реализован;
-     *         заглушка не проверяет аргументы и не создаёт результат
+     * @param mapping the immutable plan for this file, not null
+     * @param record the reader record, not null. Its {@code number()} exceeds the
+     *               header count, its {@code sourceLine()} is at least 1, and its
+     *               {@code fields()} contain the original values
+     * @return an immutable result with the original string values, never null
+     * @throws NullPointerException if the plan or record is null
+     * @throws IllegalArgumentException if the metadata is invalid or the record number
+     *         belongs to a header
+     * @throws RecordMappingException if the width differs from the header or the
+     *         technical column is nonempty
+     * @throws UnsupportedOperationException while this method is a stub. The stub does
+     *         not validate arguments or produce a result
      */
     public MappedRecord map(ResolvedMapping mapping, CsvRecordReader.Record record)
             throws RecordMappingException {
