@@ -538,7 +538,7 @@ class CsvColumnMapperTest {
 
         @Test
         void unicodeValuesArePreserved() throws RecordMappingException {
-            String value = "\u0418\u043C\u044F \uD83D\uDE00";
+            String value = "Имя 😀";
 
             assertThat(mapper.map(mapping, record(2, 2, value, "", "")).values()).containsEntry("x", value);
         }
@@ -656,7 +656,7 @@ class CsvColumnMapperTest {
         @Test
         void mapsADataMosRuFileReadByTheReader() throws IOException {
             String content = "\"id\";\"Name\";\"Skip\";\r\n"
-                    + "\"\u041A\u043E\u0434\";\"\u0418\u043C\u044F\";\"-\";\r\n"
+                    + "\"Код\";\"Имя\";\"-\";\r\n"
                     + "\"1\";\"Point; A\";\"z\";\r\n"
                     + "\r\n"
                     + "\"2\";\"\";\"z\";\r\n";
