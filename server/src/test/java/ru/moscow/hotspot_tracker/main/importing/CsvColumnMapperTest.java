@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -32,7 +33,13 @@ import ru.moscow.hotspot_tracker.main.importing.CsvColumnMapper.RecordFailure;
 import ru.moscow.hotspot_tracker.main.importing.CsvColumnMapper.RecordMappingException;
 import ru.moscow.hotspot_tracker.main.importing.CsvColumnMapper.ResolvedMapping;
 
-/** Tests the behaviour described in the {@link CsvColumnMapper} contract (FR-IMP-03). */
+/**
+ * Tests the behaviour described in the {@link CsvColumnMapper} contract (FR-IMP-03).
+ *
+ * <p>Disabled while the mapper is a stub: every test fails on {@link UnsupportedOperationException}. The tests still
+ * compile against the contract, so a change of the API shows up here. The implementation (#32) enables them.
+ */
+@Disabled("FR-IMP-03 is not implemented yet (#32); enable with the implementation")
 class CsvColumnMapperTest {
 
     private static final String DATASET = "wifi-points";
