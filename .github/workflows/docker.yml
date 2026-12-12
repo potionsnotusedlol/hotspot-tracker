@@ -43,12 +43,43 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Builds server/Dockerfile and waits until the application healthcheck reports UP,
+      # The image build downloads its dependencies from Maven Central, which often answers
+      # 429 Too Many Requests to the shared runner addresses. The runner keeps a Gradle cache
+      # between runs (setup-gradle), so the dependencies are downloaded here and passed to the
+      # image build as a read-only cache.
+      - name: Set up JDK 25
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Download the dependencies of the server
+        working-directory: server
+        run: ./gradlew bootJar --console=plain
+
+      # Hard links instead of a copy; a read-only Gradle cache must not contain lock files
+      - name: Prepare the read-only dependency cache
+        run: |
+          ro_cache="$RUNNER_TEMP/gradle-ro-cache"
+          mkdir -p "$ro_cache"
+          cp -al "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2" "$ro_cache/modules-2"
+          find "$ro_cache/modules-2" \( -name '*.lock' -o -name gc.properties \) -delete
+          echo "GRADLE_RO_CACHE=$ro_cache" >> "$GITHUB_ENV"
+
+      - name: Build the image
+        run: >-
+          docker build --file server/Dockerfile --tag hotspot-server:local
+          --build-context gradle-ro-cache="$GRADLE_RO_CACHE" .
+
+      # Starts the image built above and waits until the application healthcheck reports UP,
       # so a broken image or a wrong environment fails the pull request
       - name: Start the stack
         run: |
           cp ops/compose/.env.example ops/compose/.env
-          docker compose --profile app up -d --build --wait --wait-timeout 300 app
+          docker compose --profile app up -d --no-build --wait --wait-timeout 300 app
 
       - name: Show logs
         if: ${{ failure() }}

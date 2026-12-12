@@ -105,6 +105,7 @@ curl http://localhost:8080/actuator/health
 - Without compose: `docker build -f server/Dockerfile -t hotspot-server .` from the repository root.
 - If the build cannot download Gradle on a network without IPv6, pass `--build-arg GRADLE_OPTS=-Djava.net.preferIPv4Stack=true` to `docker build` (or set it under `build.args` in the compose file for a local run).
 - On `master` the image is published to GitHub Container Registry as `ghcr.io/potionsnotusedlol/hotspot-tracker/server`, tagged `sha-<commit>` and `master`.
+- The build can read the dependencies from an existing Gradle cache instead of downloading them: `--build-context gradle-ro-cache=<dir>`, where `<dir>` contains `modules-2` from a Gradle home without the `*.lock` files. CI does this with the cache of the runner, because Maven Central often answers 429 Too Many Requests to GitHub runners. Without the option the build downloads everything as before.
 
 ### Monitoring
 
