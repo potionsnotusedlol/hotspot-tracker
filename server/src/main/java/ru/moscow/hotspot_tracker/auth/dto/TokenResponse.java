@@ -5,10 +5,4 @@ package ru.moscow.hotspot_tracker.auth.dto;
  * Lifetime values are in seconds.
  */
 public record TokenResponse(
-        String accessToken,
-        String refreshToken,
-        String tokenType,
-        long expiresIn,
-        long refreshExpiresIn
-) {
-}
+        String accessToken, String refreshToken, String tokenType, long expiresIn, long refreshExpiresIn) {}

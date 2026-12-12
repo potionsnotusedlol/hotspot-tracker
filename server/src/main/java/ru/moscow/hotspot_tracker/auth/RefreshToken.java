@@ -7,7 +7,6 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
-
 import java.time.Instant;
 import java.util.UUID;
 
@@ -50,8 +49,7 @@ public class RefreshToken {
     @Column(name = "replaced_by")
     private UUID replacedBy;
 
-    public RefreshToken() {
-    }
+    public RefreshToken() {}
 
     /** Sets the issue date if the service did not provide one. */
     @PrePersist

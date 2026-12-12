@@ -3,6 +3,8 @@
 !server/gradlew
 !server/settings.gradle.kts
 !server/build.gradle.kts
+!server/gradle.lockfile
+!server/buildscript-gradle.lockfile
 !server/gradle/
 !server/src/
 !client/

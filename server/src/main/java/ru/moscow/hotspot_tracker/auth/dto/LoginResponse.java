@@ -1,8 +1,7 @@
 package ru.moscow.hotspot_tracker.auth.dto;
 
-import ru.moscow.hotspot_tracker.user.Role;
-
 import java.util.UUID;
+import ru.moscow.hotspot_tracker.user.Role;
 
 /**
  * Response to a successful login (FR-AUTH-01, FR-AUTH-02).
@@ -22,6 +21,4 @@ public record LoginResponse(
         String refreshToken,
         String tokenType,
         long expiresIn,
-        long refreshExpiresIn
-) {
-}
+        long refreshExpiresIn) {}

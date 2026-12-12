@@ -12,8 +12,8 @@ WORKDIR /workspace/server
 # on a network without IPv6 (pass with --build-arg GRADLE_OPTS=...)
 ARG GRADLE_OPTS=""
 
-# The wrapper and the build scripts change rarely, so this layer is cached between builds
-COPY server/gradlew server/settings.gradle.kts server/build.gradle.kts ./
+# The wrapper, the build scripts and the dependency lock files change rarely, so this layer is cached between builds
+COPY server/gradlew server/settings.gradle.kts server/build.gradle.kts server/gradle.lockfile server/buildscript-gradle.lockfile ./
 COPY server/gradle gradle
 RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon --console=plain --version
 

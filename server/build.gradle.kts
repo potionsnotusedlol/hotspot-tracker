@@ -1,8 +1,38 @@
+import com.github.spotbugs.snom.Confidence
+import com.github.spotbugs.snom.Effort
+import org.gradle.api.artifacts.dsl.LockMode
+import net.ltgt.gradle.errorprone.errorprone
+
+// Build plugins resolve to the versions in buildscript-gradle.lockfile (see docs/ops/dependencies.md)
+buildscript {
+	configurations.classpath {
+		resolutionStrategy.activateDependencyLocking()
+	}
+	dependencyLocking {
+		lockMode = org.gradle.api.artifacts.dsl.LockMode.STRICT
+	}
+	// The plugins bring versions with known vulnerabilities (HIGH in Trivy); raise them to the nearest fixed ones
+	dependencies {
+		classpath(platform("com.fasterxml.jackson:jackson-bom:2.22.4"))
+		constraints {
+			classpath("com.google.guava:guava:33.7.2-jre")
+			classpath("org.jsoup:jsoup:1.23.2")
+		}
+	}
+}
+
 plugins {
 	java
+	checkstyle
+	jacoco
+	pmd
 	id("org.springframework.boot") version "4.1.2"
 	id("io.spring.dependency-management") version "1.1.7"
-    id("org.sonarqube") version "7.6.0.18749"
+	id("com.diffplug.spotless") version "8.11.0"
+	id("com.github.spotbugs") version "6.5.13"
+	id("net.ltgt.errorprone") version "5.2.0"
+	id("org.owasp.dependencycheck") version "13.0.0"
+	id("org.sonarqube") version "7.6.0.18749"
 }
 
 group = "ru.moscow.hotspot-tracker"
@@ -16,6 +46,13 @@ java {
 
 repositories {
 	mavenCentral()
+}
+
+// Every configuration resolves to the versions in gradle.lockfile; how to update it: docs/ops/dependencies.md
+dependencyLocking {
+	lockAllConfigurations()
+	// A missing lock file fails the build instead of resolving any version
+	lockMode = LockMode.STRICT
 }
 
 extra["springModulithVersion"] = "2.1.1"
@@ -59,6 +96,7 @@ dependencies {
 	testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 	testImplementation("org.testcontainers:testcontainers-postgresql")
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+	errorprone("com.google.errorprone:error_prone_core:2.52.0")
 }
 
 dependencyManagement {
@@ -71,9 +109,137 @@ tasks.withType<Test> {
 	useJUnitPlatform()
 }
 
+// Tests tagged "integration" (see AbstractIntegrationTest) need Docker for Testcontainers.
+// "test" stays fast and Docker-free; "integrationTest" runs the tagged ones; "check" and "build" run both.
+tasks.test {
+	useJUnitPlatform {
+		excludeTags("integration")
+	}
+}
+
+val integrationTest by tasks.registering(Test::class) {
+	description = "Runs the integration tests (Testcontainers, needs Docker)."
+	group = "verification"
+	testClassesDirs = sourceSets.test.get().output.classesDirs
+	classpath = sourceSets.test.get().runtimeClasspath
+	useJUnitPlatform {
+		includeTags("integration")
+	}
+	shouldRunAfter(tasks.test)
+}
+
+tasks.check {
+	dependsOn(integrationTest)
+}
+
+spotless {
+	java {
+		target("src/**/*.java")
+		palantirJavaFormat("2.103.0")
+		removeUnusedImports()
+		trimTrailingWhitespace()
+		endWithNewline()
+	}
+}
+
+checkstyle {
+	toolVersion = "14.4.0"
+	configFile = file("config/checkstyle/checkstyle.xml")
+	maxWarnings = 0
+}
+
+pmd {
+	toolVersion = "7.29.0"
+	isConsoleOutput = true
+	ruleSets = emptyList()
+	ruleSetFiles = files("config/pmd/ruleset.xml")
+}
+
+spotbugs {
+	toolVersion = "4.10.5"
+	effort = Effort.MAX
+	reportLevel = Confidence.MEDIUM
+	excludeFilter = file("config/spotbugs/exclude.xml")
+}
+
+// Tests are checked by Checkstyle and Error Prone; PMD and SpotBugs are for production code
+tasks.named("pmdTest") { enabled = false }
+tasks.named("spotbugsTest") { enabled = false }
+
+tasks.withType<JavaCompile>().configureEach {
+	options.errorprone.disableWarningsInGeneratedCode = true
+}
+
+jacoco {
+	toolVersion = "0.8.16"
+}
+
+// Coverage comes from both test tasks; only the files that exist are read, so "test" alone still works
+val jacocoExecutionData = fileTree(layout.buildDirectory.dir("jacoco")) {
+	include("test.exec", "integrationTest.exec")
+}
+
+tasks.test {
+	finalizedBy(tasks.jacocoTestReport)
+}
+
+integrationTest {
+	finalizedBy(tasks.jacocoTestReport)
+}
+
+tasks.jacocoTestReport {
+	dependsOn(tasks.test)
+	mustRunAfter(integrationTest)
+	executionData.setFrom(jacocoExecutionData)
+	reports {
+		xml.required = true
+		html.required = true
+	}
+}
+
+// NFR-MNT-01: 70% of lines for the service layer, 85% for authorization and the load model
+tasks.jacocoTestCoverageVerification {
+	dependsOn(tasks.test, integrationTest)
+	executionData.setFrom(jacocoExecutionData)
+	violationRules {
+		rule {
+			element = "CLASS"
+			includes = listOf("ru.moscow.hotspot_tracker.*Service*")
+			limit {
+				counter = "LINE"
+				minimum = "0.70".toBigDecimal()
+			}
+		}
+		rule {
+			element = "PACKAGE"
+			includes = listOf("ru.moscow.hotspot_tracker.auth*", "ru.moscow.hotspot_tracker.load*")
+			limit {
+				counter = "LINE"
+				minimum = "0.85".toBigDecimal()
+			}
+		}
+	}
+}
+
+tasks.check {
+	dependsOn(tasks.jacocoTestCoverageVerification)
+}
+
+// NFR-SEC-06: fail on known vulnerabilities with CVSS 7 or higher in what the application ships
+dependencyCheck {
+	failBuildOnCVSS = 7.0f
+	scanConfigurations = listOf("runtimeClasspath")
+	formats = listOf("HTML", "JSON")
+	nvd {
+		apiKey = System.getenv("NVD_API_KEY")
+	}
+}
+
 sonar {
     properties {
         property("sonar.projectKey", "potionsnotusedlol_hotspot-tracker")
         property("sonar.organization", "potionsnotusedlol")
+        // The entry point only starts Spring; tests cover the context, not main()
+        property("sonar.coverage.exclusions", "**/MainApplication.java")
     }
 }
