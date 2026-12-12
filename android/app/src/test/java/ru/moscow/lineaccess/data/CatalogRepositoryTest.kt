@@ -27,12 +27,12 @@ class CatalogRepositoryTest {
     @Test
     fun readsGuestPageAndKeepsTheInt64Total() = runTest {
         server.enqueue(okPage(total = 3_200_000_001))
-        assertEquals(CatalogResult.Count(3_200_000_001), repository.getPointCount())
+        assertEquals(countWithPoint(3_200_000_001), repository.getPointCount())
         val request = requireNotNull(server.takeRequest(1, TimeUnit.SECONDS))
         assertEquals("GET", request.method)
         assertEquals("/api/v1/access-points", request.requestUrl?.encodedPath)
         assertEquals("0", request.requestUrl?.queryParameter("page"))
-        assertEquals("1", request.requestUrl?.queryParameter("size"))
+        assertEquals("20", request.requestUrl?.queryParameter("size"))
         assertNull(request.requestUrl?.queryParameter("cursor"))
         assertNull(request.getHeader("Authorization"))
     }
@@ -44,7 +44,7 @@ class CatalogRepositoryTest {
             "peakLoad":42.5,"loadLevel":"MEDIUM"
         """.trimIndent()
         server.enqueue(okPage(total = 2, extra = extra))
-        assertEquals(CatalogResult.Count(2), repository.getPointCount())
+        assertEquals(countWithPoint(2), repository.getPointCount())
     }
 
     @Test
@@ -75,7 +75,7 @@ class CatalogRepositoryTest {
         server.enqueue(MockResponse().setBody("""{"content":[]}"""))
         server.enqueue(okPage(total = 1))
         assertEquals(CatalogResult.Failure(CatalogError.INVALID_RESPONSE), repository.getPointCount())
-        assertEquals(CatalogResult.Count(1), repository.getPointCount())
+        assertEquals(countWithPoint(1), repository.getPointCount())
     }
 
     @Test
@@ -84,6 +84,9 @@ class CatalogRepositoryTest {
         assertEquals(CatalogResult.Failure(CatalogError.NOT_CONFIGURED), unconfigured.getPointCount())
         assertEquals(0, server.requestCount)
     }
+
+    private fun countWithPoint(total: Long) =
+        CatalogResult.Count(total, listOf(PointSummary(1001, "Точка у парка", "Тестовый адрес")))
 
     private fun okPage(total: Long, extra: String = ""): MockResponse {
         val json = """
