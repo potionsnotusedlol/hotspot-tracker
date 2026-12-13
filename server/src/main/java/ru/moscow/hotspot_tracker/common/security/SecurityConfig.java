@@ -17,9 +17,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * <p>The API chain is stateless: the client sends an access token in the
  * Authorization header, which a browser does not attach on its own.
  * CSRF protection does not help those requests, so it is ignored only
- * for {@code /api/**} and {@code /actuator/**}. Browser pages keep the
- * default CSRF filter and session policy, so a form login cannot be
- * forged from another site.
+ * for {@code /api/**} and {@code /actuator/**}. This chain does not match
+ * browser pages: the web module owns that chain and keeps CSRF.
  *
  * <p>{@link JwtAuthenticationFilter} turns the token into {@code ROLE_<role>},
  * after which both URL rules and {@code @PreAuthorize} work.
@@ -75,20 +74,6 @@ public class SecurityConfig {
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable);
-        return http.build();
-    }
-
-    /**
-     * Everything outside the API, including future form pages.
-     * CSRF stays at the framework default.
-     */
-    @Bean
-    @Order(2)
-    public SecurityFilterChain browserSecurity(HttpSecurity http) throws Exception {
-        http
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/error").permitAll()
-                        .anyRequest().permitAll());
         return http.build();
     }
 }
