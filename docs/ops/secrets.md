@@ -17,6 +17,7 @@ Secrets never go into git, logs, issues, PR comments or AI assistants (NFR-SEC-0
 | PostgreSQL passwords (superuser, migration role, application role) | Database, server | yes | no: Testcontainers creates its own | yes |
 | JWT signing keys | Server | yes | no | yes |
 | `BOT_TOKEN` | Telegram bot | test bot only | no | yes |
+| `TELEGRAM_BOT_TOKEN` | Server, checked on `POST /api/v1/auth/telegram/link` | yes | no | yes |
 | LLM provider API key | Chat bot | own key if needed | no: tests use a fake model | yes |
 | OAuth client secret | Server | if needed | no | yes |
 | `NVD_API_KEY` | Dependency-Check | no | yes | no |
