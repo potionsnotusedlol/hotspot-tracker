@@ -70,8 +70,11 @@ public class OAuthLoginService {
     }
 
     @Transactional
-    public LoginResponse callback(String providerName, String code, String state) {
+    public LoginResponse callback(String providerName, String code, String state, String cookieState) {
         OAuthIdentityProvider provider = providers.require(providerName);
+        if (!sameState(cookieState, state)) {
+            throw new ApiException(401, ErrorCode.INVALID_OAUTH_STATE, "OAuth state is invalid.");
+        }
         OAuthState stored = states.findById(state == null ? "" : state)
                 .filter(row -> row.getProvider().equals(provider.name()))
                 .filter(row -> row.getExpiresAt().isAfter(Instant.now()))
@@ -127,6 +130,23 @@ public class OAuthLoginService {
         user.setRole(Role.USER);
         user.setEnabled(true);
         return users.save(user);
+    }
+
+    private static boolean sameState(String cookieState, String queryState) {
+        if (cookieState == null || cookieState.isBlank() || queryState == null || queryState.isBlank()) {
+            return false;
+        }
+        byte[] left = sha256(cookieState);
+        byte[] right = sha256(queryState);
+        return MessageDigest.isEqual(left, right);
+    }
+
+    private static byte[] sha256(String value) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is not available", ex);
+        }
     }
 
     /** S256 challenge for the verifier stored with the state. */
