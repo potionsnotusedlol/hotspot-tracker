@@ -11,11 +11,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import ru.moscow.hotspot_tracker.auth.dto.LoginResponse;
 import ru.moscow.hotspot_tracker.auth.dto.OAuthStartResponse;
-import ru.moscow.hotspot_tracker.common.error.ApiException;
-import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.Duration;
 
 /**
@@ -54,25 +50,8 @@ public class OAuthController {
                                   @RequestParam(required = false) String code,
                                   @RequestParam(required = false) String state,
                                   @CookieValue(name = STATE_COOKIE, required = false) String cookieState) {
-        if (!same(cookieState, state)) {
-            throw new ApiException(401, ErrorCode.INVALID_OAUTH_STATE, "OAuth state is invalid.");
-        }
-        return oauth.callback(provider, code, state);
+        return oauth.callback(provider, code, state, cookieState);
     }
 
     private static final String STATE_COOKIE = "oauth_state";
-
-    private static boolean same(String cookieState, String queryState) {
-        byte[] left = sha256(cookieState == null ? "" : cookieState);
-        byte[] right = sha256(queryState == null ? "" : queryState);
-        return MessageDigest.isEqual(left, right) && cookieState != null && !cookieState.isBlank();
-    }
-
-    private static byte[] sha256(String value) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
-        } catch (java.security.NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 is not available", ex);
-        }
-    }
 }
