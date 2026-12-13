@@ -2,6 +2,7 @@ package ru.moscow.hotspot_tracker.common.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -11,16 +12,18 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * REST API security configuration (FR-AUTH-01, FR-AUTH-04).
+ * Security configuration (FR-AUTH-01, FR-AUTH-04).
  *
- * <p>Sessions and CSRF are not used: the client sends the access token
- * in the Authorization header. {@link JwtAuthenticationFilter} turns the
- * token into {@code ROLE_<role>}, after which both URL rules
- * and {@code @PreAuthorize} work.
+ * <p>The API chain is stateless: the client sends an access token in the
+ * Authorization header, which a browser does not attach on its own.
+ * CSRF protection does not help those requests, so it is ignored only
+ * for {@code /api/**} and {@code /actuator/**}. This chain does not match
+ * browser pages: the web module owns that chain and keeps CSRF.
  *
- * <p>The role hierarchy is defined explicitly: ADMIN includes ANALYST and USER,
- * ANALYST includes USER, USER includes GUEST. Therefore "USER and above"
- * uses {@code hasAnyRole("USER", "ANALYST", "ADMIN")}.
+ * <p>{@link JwtAuthenticationFilter} turns the token into {@code ROLE_<role>},
+ * after which both URL rules and {@code @PreAuthorize} work.
+ * ADMIN includes ANALYST and USER, ANALYST includes USER, USER includes GUEST,
+ * so "USER and above" is {@code hasAnyRole("USER", "ANALYST", "ADMIN")}.
  */
 @Configuration
 @EnableWebSecurity
@@ -39,10 +42,16 @@ public class SecurityConfig {
         this.accessDeniedHandler = accessDeniedHandler;
     }
 
+    /**
+     * Stateless API. CSRF is not disabled for the whole application:
+     * it is skipped only for paths this chain matches.
+     */
     @Bean
+    @Order(1)
     public SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
         http
-                .csrf(AbstractHttpConfigurer::disable)
+                .securityMatcher("/api/**", "/actuator/**")
+                .csrf(csrf -> csrf.ignoringRequestMatchers("/api/**", "/actuator/**"))
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(exceptions -> exceptions
@@ -55,8 +64,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/refresh",
                                 "/api/v1/auth/logout",
                                 "/actuator/health",
-                                "/actuator/health/**",
-                                "/error")
+                                "/actuator/health/**")
                         .permitAll()
                         .requestMatchers("/api/v1/auth/me").authenticated()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
