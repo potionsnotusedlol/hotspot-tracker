@@ -252,7 +252,13 @@ class OAuthLoginFlowContractTest {
     }
 
     private Response callback(String provider, String code, String state) throws IOException, InterruptedException {
-        return get("/api/v1/auth/oauth/%s/callback?code=%s&state=%s".formatted(provider, code, state), null);
+        HttpRequest request = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/api/v1/auth/oauth/%s/callback?code=%s&state=%s"
+                                .formatted(provider, code, state)))
+                .header("Cookie", "oauth_state=" + state)
+                .GET()
+                .build();
+        return send(request);
     }
 
     private int usersWithEmail(String email) {
