@@ -19,7 +19,7 @@ import java.nio.charset.StandardCharsets;
  */
 public class HttpOAuthIdentityProvider implements OAuthIdentityProvider {
 
-    private static final Logger log = LoggerFactory.getLogger(HttpOAuthIdentityProvider.class);
+    private static final Logger LOG = LoggerFactory.getLogger(HttpOAuthIdentityProvider.class);
 
     private final String name;
     private final String authorizeUrl;
@@ -114,7 +114,7 @@ public class HttpOAuthIdentityProvider implements OAuthIdentityProvider {
         } catch (ApiException ex) {
             throw ex;
         } catch (RestClientException | tools.jackson.core.JacksonException ex) {
-            log.warn("OAuth provider {} rejected the code exchange: {}", name, ex.getClass().getSimpleName());
+            LOG.warn("OAuth provider {} rejected the code exchange: {}", name, ex.getClass().getSimpleName());
             throw providerError();
         }
     }
