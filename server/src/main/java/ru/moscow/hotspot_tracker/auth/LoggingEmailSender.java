@@ -10,10 +10,10 @@ import org.springframework.stereotype.Component;
 @Component
 public class LoggingEmailSender implements EmailSender {
 
-    private static final Logger log = LoggerFactory.getLogger(LoggingEmailSender.class);
+    private static final Logger LOG = LoggerFactory.getLogger(LoggingEmailSender.class);
 
     @Override
     public void send(String email, String subject, String text) {
-        log.info("Mail is not configured; a {} message was not delivered", subject);
+        LOG.info("Mail is not configured; a {} message was not delivered", subject);
     }
 }
