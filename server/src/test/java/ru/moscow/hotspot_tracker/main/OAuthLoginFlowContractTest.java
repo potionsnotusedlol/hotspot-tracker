@@ -43,6 +43,10 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  * provider did not confirm is 403 and neither creates nor links an account; the authorization uses PKCE: the
  * provider gets the S256 challenge with the state and the matching verifier with the code.
  *
+ * <p>The {@code state} is bound to the browser that started the flow: {@code start} stores it in the HttpOnly
+ * {@code oauth_state} cookie, and the callback accepts it only together with the same cookie. A rejected callback
+ * from another browser does not spend the {@code state}.
+ *
  * <p>The expiry is simulated by moving {@code oauth_state.expires_at} into the past.
  */
 @Import(TestcontainersConfiguration.class)
@@ -245,6 +249,42 @@ class OAuthLoginFlowContractTest {
         assertThat(response.body()).doesNotContain("accessToken");
     }
 
+    @Test
+    void startBindsTheStateToTheBrowserWithACookie() throws Exception {
+        HttpResponse<String> response = HTTP.send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/auth/oauth/google/start"))
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        String state = JsonPath.read(response.body(), "$.state");
+
+        assertThat(response.headers().firstValue("Set-Cookie").orElse(""))
+                .startsWith("oauth_state=" + state + ";")
+                .contains("HttpOnly", "SameSite=Lax", "Path=/api/v1/auth/oauth", "Max-Age=600");
+    }
+
+    @Test
+    void callbackWithoutTheStateCookieIsRejected() throws Exception {
+        String email = newEmail();
+        String state = start("google");
+        String code = google.willReturn(new OAuthIdentity(subject(), email, true));
+
+        assertProblem(callback("google", code, state, null), 401, ErrorCode.INVALID_OAUTH_STATE);
+        assertThat(usersWithEmail(email)).isZero();
+    }
+
+    @Test
+    void callbackInAnotherBrowserIsRejectedAndKeepsTheState() throws Exception {
+        String email = newEmail();
+        String state = start("google");
+        String otherBrowser = start("google");
+        String code = google.willReturn(new OAuthIdentity(subject(), email, true));
+
+        assertProblem(callback("google", code, state, otherBrowser), 401, ErrorCode.INVALID_OAUTH_STATE);
+        assertThat(usersWithEmail(email)).isZero();
+        assertThat(callback("google", code, state).status()).isEqualTo(200);
+    }
+
     private String start(String provider) throws IOException, InterruptedException {
         Response response = get("/api/v1/auth/oauth/" + provider + "/start", null);
         assertThat(response.status()).isEqualTo(200);
@@ -252,13 +292,19 @@ class OAuthLoginFlowContractTest {
     }
 
     private Response callback(String provider, String code, String state) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(
+        return callback(provider, code, state, state);
+    }
+
+    private Response callback(String provider, String code, String state, String cookieState)
+            throws IOException, InterruptedException {
+        HttpRequest.Builder request = HttpRequest.newBuilder(
                         URI.create("http://localhost:" + port + "/api/v1/auth/oauth/%s/callback?code=%s&state=%s"
                                 .formatted(provider, code, state)))
-                .header("Cookie", "oauth_state=" + state)
-                .GET()
-                .build();
-        return send(request);
+                .GET();
+        if (cookieState != null) {
+            request.header("Cookie", "oauth_state=" + cookieState);
+        }
+        return send(request.build());
     }
 
     private int usersWithEmail(String email) {
