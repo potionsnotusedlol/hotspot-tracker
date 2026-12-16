@@ -66,6 +66,17 @@ services:
       SPRING_FLYWAY_USER: ${DB_MIGRATION_USER:-hotspot_migrator}
       SPRING_FLYWAY_PASSWORD: ${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD in ops/compose/.env}
       SPRING_DATA_REDIS_HOST: redis
+      # No value: the variable reaches the container only if it is set in .env or in the shell.
+      # An empty string would override the defaults of the application.
+      JWT_PRIVATE_KEY:
+      JWT_PUBLIC_KEY:
+      TELEGRAM_BOT_TOKEN:
+      GOOGLE_CLIENT_ID:
+      GOOGLE_CLIENT_SECRET:
+      GOOGLE_REDIRECT_URI:
+      YANDEX_CLIENT_ID:
+      YANDEX_CLIENT_SECRET:
+      YANDEX_REDIRECT_URI:
     depends_on:
       postgres:
         condition: service_healthy
