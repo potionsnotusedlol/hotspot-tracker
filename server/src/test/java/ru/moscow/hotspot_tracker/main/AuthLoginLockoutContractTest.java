@@ -33,7 +33,8 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  * the address is locked, even with the right password, get 429 {@code login_locked} in Problem Details; the lock lasts
  * {@code lock-duration} (15 minutes); a successful login resets the counter, and after the lock expires counting starts
  * again. The lock is checked before the account, so the answer does not reveal whether the address is registered.
- * Concurrent failures for an address seen for the first time are all counted and never end in a server error.
+ * Concurrent failures for an address seen for the first time are all counted and never end in a server error. Failures
+ * of many addresses at once are all answered: counting must not exhaust the database connections.
  *
  * <p>The expiry is simulated by moving {@code login_throttle.locked_until} into the past instead of waiting.
  */
@@ -168,6 +169,32 @@ class AuthLoginLockoutContractTest {
         }
 
         assertLocked(login(email, PASSWORD));
+    }
+
+    @Test
+    void failedLoginsOfManyAddressesAtOnceAreAllAnswered() throws Exception {
+        int clients = 30;
+        List<String> emails = new ArrayList<>();
+        for (int i = 0; i < clients; i++) {
+            emails.add(registered());
+        }
+        ExecutorService pool = Executors.newFixedThreadPool(clients);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<Integer>> answers = new ArrayList<>();
+            for (String email : emails) {
+                answers.add(pool.submit(() -> {
+                    start.await();
+                    return login(email, WRONG).status();
+                }));
+            }
+            start.countDown();
+            for (Future<Integer> answer : answers) {
+                assertThat(answer.get(20, TimeUnit.SECONDS)).isEqualTo(401);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
