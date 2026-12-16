@@ -10,3 +10,7 @@ app:
     refresh-ttl: 30d
     private-key: ${JWT_PRIVATE_KEY:}
     public-key: ${JWT_PUBLIC_KEY:}
+  auth:
+    lockout:
+      max-attempts: 5
+      lock-duration: 15m
