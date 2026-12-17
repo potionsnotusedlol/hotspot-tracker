@@ -1071,6 +1071,97 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/reports/{id}:
+    get:
+      tags: [reports]
+      operationId: getReport
+      summary: State of an ordered report.
+      description: |
+        **Who can call:** the user who ordered the report, and ADMIN. For anyone else the report does not
+        exist: 404, the same as for an unknown `id`. An `id` that is not a UUID is 400 `invalid-id`.
+
+        **Fields by status.** `downloadUrl` and `expiresAt` are always present:
+
+        | `status` | `downloadUrl` | `expiresAt` | Meaning |
+        |---|---|---|---|
+        | `PENDING`, `RUNNING` | `null` | `null` | Not ready yet |
+        | `DONE` | link | date and time | The file can be downloaded |
+        | `FAILED` | `null` | `null` | Generation failed. The reason is in the logs only |
+        | `EXPIRED` | `null` | `null` | 7 days have passed since the file became ready, it is deleted |
+
+        **Download.** `downloadUrl` is `/api/v1/reports/{id}/file`. It needs the same token and has the
+        same access rules as this request, there are no public links.
+
+        **Polling.** While the report is `PENDING` or `RUNNING`, the response has `Retry-After: 5`: the
+        client asks again in 5 seconds, not earlier.
+
+        **Caching:** the status changes, so the response is never cached: `Cache-Control: no-store`, no `ETag`.
+      x-access: {minRole: USER}
+      parameters:
+        - {$ref: '#/components/parameters/reportId'}
+      responses:
+        '200':
+          description: The report and its state.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The state changes and is never stored.
+              example: no-store
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+              description: Seconds until the next request. Only while the report is `PENDING` or `RUNNING`.
+              example: 5
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportDetails' }
+              examples:
+                running:
+                  summary: Still being generated.
+                  value:
+                    id: 7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41
+                    type: DISTRICT
+                    status: RUNNING
+                    createdAt: '2026-12-17T12:30:00Z'
+                    expiresAt: null
+                    downloadUrl: null
+                done:
+                  summary: Ready to download.
+                  value:
+                    id: 7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41
+                    type: DISTRICT
+                    status: DONE
+                    createdAt: '2026-12-17T12:30:00Z'
+                    expiresAt: '2026-12-24T12:31:10Z'
+                    downloadUrl: /api/v1/reports/7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41/file
+                failed:
+                  summary: Generation failed.
+                  value:
+                    id: 7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41
+                    type: DISTRICT
+                    status: FAILED
+                    createdAt: '2026-12-17T12:30:00Z'
+                    expiresAt: null
+                    downloadUrl: null
+                expired:
+                  summary: The file was deleted after 7 days.
+                  value:
+                    id: 7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41
+                    type: DISTRICT
+                    status: EXPIRED
+                    createdAt: '2026-12-17T12:30:00Z'
+                    expiresAt: null
+                    downloadUrl: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1529,8 +1620,11 @@ components:
 
     ReportStatus:
       type: string
-      enum: [PENDING, RUNNING, DONE, FAILED]
-      description: "`PENDING` waits for a worker, `RUNNING` is being generated, then `DONE` or `FAILED`."
+      enum: [PENDING, RUNNING, DONE, FAILED, EXPIRED]
+      description: |
+        `PENDING` waits for a worker, `RUNNING` is being generated, then `DONE` or `FAILED`.
+        A `DONE` report becomes `EXPIRED` 7 days after the file became ready: the file is deleted,
+        the report itself stays visible.
 
     Report:
       type: object
@@ -1546,6 +1640,29 @@ components:
           type: string
           format: date-time
           description: When the report was ordered.
+
+    ReportDetails:
+      type: object
+      description: The state of an ordered report. Contains every field of `Report` and the file.
+      required: [id, type, status, createdAt, expiresAt, downloadUrl]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type: { $ref: '#/components/schemas/ReportType' }
+        status: { $ref: '#/components/schemas/ReportStatus' }
+        createdAt:
+          type: string
+          format: date-time
+          description: When the report was ordered.
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: Until when the file can be downloaded. null unless the status is `DONE`.
+        downloadUrl:
+          type: [string, 'null']
+          format: uri-reference
+          description: Where to download the file. null unless the status is `DONE`.
 
     PageOfAccessPoints:
       type: object
@@ -1818,3 +1935,9 @@ components:
       in: path
       description: Access point ID from internal database.
       schema: {type: integer, format: int64, minimum: 1}
+    reportId:
+      name: id
+      required: true
+      in: path
+      description: Report ID, from the response of `POST /api/v1/reports`.
+      schema: {type: string, format: uuid}
