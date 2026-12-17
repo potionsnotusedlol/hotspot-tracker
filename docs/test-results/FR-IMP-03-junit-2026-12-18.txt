@@ -1,0 +1,37 @@
+FR-IMP-03 | 2026-12-18 | implementation #32 | contract #23, PR #87
+Source and tests from 303f665046b6669041df5b85205839fb89ab600a
+Java 27, javac --release 25, JUnit Platform Launcher 6.0.3
+Each class was selected separately via selectClass with this launcher parameter
+junit.jupiter.conditions.deactivate=org.junit.jupiter.engine.extension.DisabledCondition
+This enabled the disabled mapper suite for this run only. No test files changed.
+Direct JUnit execution outside Gradle and CI.
+
+CsvColumnMapperTest
+Test run finished after 212 ms
+[        19 containers found      ]
+[         0 containers skipped    ]
+[        19 containers started    ]
+[         0 containers aborted    ]
+[        19 containers successful ]
+[         0 containers failed     ]
+[        81 tests found           ]
+[         0 tests skipped         ]
+[        81 tests started         ]
+[         0 tests aborted         ]
+[        81 tests successful      ]
+[         0 tests failed          ]
+
+CsvRecordReaderTest
+Test run finished after 286 ms
+[        16 containers found      ]
+[         0 containers skipped    ]
+[        16 containers started    ]
+[         0 containers aborted    ]
+[        16 containers successful ]
+[         0 containers failed     ]
+[        99 tests found           ]
+[         0 tests skipped         ]
+[        99 tests started         ]
+[         0 tests aborted         ]
+[        99 tests successful      ]
+[         0 tests failed          ]
