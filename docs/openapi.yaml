@@ -895,6 +895,78 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/stats/by-stop-distance:
+    get:
+      tags: [statistics]
+      operationId: getStatsByStopDistance
+      summary: Number of access points by the distance to the nearest public transportation stop.
+      description: |
+        **Who can call:** only authorized users. No token results in 401 response code.
+
+        **What is counted.** `ACTIVE` and `UNKNOWN` points. `INACTIVE` points are not counted.
+
+        **Series.** One response has all of them: `anyType` by the distance to the nearest stop of any
+        type, and `byTransportType` by the distance to the nearest stop that serves the type, in the order
+        of the `TransportType` values. A type with no stops in the data is absent. With no stops in the
+        data at all, `anyType` has zero counts and `byTransportType` is empty.
+
+        **Buckets.** 0-100, 100-250, 250-500, 500-1000 and more than 1000 meters. All five are always
+        present, also with zero counts, the nearest first. The upper bound is inclusive: 100 m is in the
+        first bucket, 101 m is in the second one.
+
+        **Distance** is the same as `distanceM` in `GET /api/v1/access-points/{id}/nearest-stops`: for rail
+        it is measured to the nearest exit that is not closed. It is not limited by any search radius.
+
+        **Caching:** `ETag` and 304 on a matching `If-None-Match`. Only private caches may keep the response.
+      x-access: {minRole: USER}
+      parameters:
+        - {$ref: '#/components/parameters/ifNoneMatch'}
+      responses:
+        '200':
+          description: Counts for every bucket of every series.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Cache-Control:
+              schema: { type: string }
+              description: Private, the endpoint is for authorized users only.
+              example: private, max-age=3600
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StopDistanceStats' }
+              examples:
+                counts:
+                  summary: Two transport types of six. Illustrative numbers.
+                  value:
+                    anyType:
+                      - { fromM: 0, toM: 100, locationCount: 900, accessPointCount: 1100 }
+                      - { fromM: 100, toM: 250, locationCount: 850, accessPointCount: 1100 }
+                      - { fromM: 250, toM: 500, locationCount: 500, accessPointCount: 650 }
+                      - { fromM: 500, toM: 1000, locationCount: 200, accessPointCount: 290 }
+                      - { fromM: 1000, toM: null, locationCount: 50, accessPointCount: 60 }
+                    byTransportType:
+                      - transportType: BUS
+                        buckets:
+                          - { fromM: 0, toM: 100, locationCount: 700, accessPointCount: 850 }
+                          - { fromM: 100, toM: 250, locationCount: 880, accessPointCount: 1150 }
+                          - { fromM: 250, toM: 500, locationCount: 580, accessPointCount: 760 }
+                          - { fromM: 500, toM: 1000, locationCount: 270, accessPointCount: 350 }
+                          - { fromM: 1000, toM: null, locationCount: 70, accessPointCount: 90 }
+                      - transportType: METRO
+                        buckets:
+                          - { fromM: 0, toM: 100, locationCount: 150, accessPointCount: 210 }
+                          - { fromM: 100, toM: 250, locationCount: 380, accessPointCount: 520 }
+                          - { fromM: 250, toM: 500, locationCount: 720, accessPointCount: 930 }
+                          - { fromM: 500, toM: 1000, locationCount: 800, accessPointCount: 990 }
+                          - { fromM: 1000, toM: null, locationCount: 450, accessPointCount: 550 }
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1216,6 +1288,61 @@ components:
             their `accessPointCount`. Rounded to one decimal place. Estimate, not measured traffic.
 
             For USER and greater, null if there are no such locations. Field is absent for GUEST.
+
+    StopDistanceStats:
+      type: object
+      description: Access points by the distance to the nearest public transportation stop.
+      required: [anyType, byTransportType]
+      properties:
+        anyType:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items: { $ref: '#/components/schemas/StopDistanceBucket' }
+          description: By the distance to the nearest stop of any type.
+        byTransportType:
+          type: array
+          items: { $ref: '#/components/schemas/TransportTypeStopDistances' }
+          description: By the distance to the nearest stop that serves the type.
+
+    TransportTypeStopDistances:
+      type: object
+      required: [transportType, buckets]
+      properties:
+        transportType: { $ref: '#/components/schemas/TransportType' }
+        buckets:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items: { $ref: '#/components/schemas/StopDistanceBucket' }
+
+    StopDistanceBucket:
+      type: object
+      description: |
+        Locations with the distance greater than `fromM` and up to `toM` inclusive.
+        The first bucket also has the distance 0.
+      required: [fromM, toM, locationCount, accessPointCount]
+      properties:
+        fromM:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Lower bound in meters.
+        toM:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: Upper bound in meters, inclusive. null in the last bucket, it has no upper bound.
+        locationCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Number of locations, the same as entries of the catalog.
+        accessPointCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Number of physical access points at these locations.
 
     PageOfAccessPoints:
       type: object
