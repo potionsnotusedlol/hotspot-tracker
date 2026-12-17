@@ -45,6 +45,8 @@ tags:
     description: Reference data for filters (administrative areas and districts).
   - name: statistics
     description: Counts and average load of access points.
+  - name: reports
+    description: Excel reports, generated in the background.
 
 security:
   - bearerAuth: []
@@ -967,6 +969,108 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/reports:
+    post:
+      tags: [reports]
+      operationId: createReport
+      summary: Order an Excel report.
+      description: |
+        **Who can call:** only authorized users. Which reports can be ordered depends on the role:
+
+        | `type` | The report | Who can order |
+        |---|---|---|
+        | `ACCESS_POINT` | One access point | USER and greater |
+        | `ADM_AREA` | Access points, statistics and load of an administrative area | ANALYST and greater |
+        | `DISTRICT` | Access points, statistics and load of a district | ANALYST and greater |
+        | `CITY` | Statistics of Moscow: administrative areas, districts, distances to public transportation | ANALYST and greater |
+        | `USAGE` | Usage of the system for a period | ADMIN |
+
+        The file is always `.xlsx`. It is generated in the background, the response comes before it is ready.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401;
+        2. a body that cannot be read or has an unknown `type` is 400;
+        3. a role that is not enough for the `type` is 403;
+        4. any other problem of the body is 400, including an `accessPointId`, `admAreaId` or `districtId`
+           that does not exist and a field that does not belong to the `type`.
+
+        The role is checked before the ids, so the response does not tell which ids exist to someone who
+        cannot order the report.
+
+        **Repeated requests.** If the same user already has an unfinished report (`PENDING` or `RUNNING`)
+        with the same body, no new one is created: the response is 202 with the existing report.
+
+        **Limit.** A user can have at most 3 unfinished reports. A request for one more is 429 with `Retry-After`.
+
+        **Ownership.** The report belongs to the user who ordered it. For anyone else except ADMIN it does
+        not exist: a request for it by `id` gets 404, the same as for an unknown `id`. It is never 403,
+        which would confirm that the report exists.
+      x-access:
+        minRole: USER
+        minRoleByType:
+          ACCESS_POINT: USER
+          ADM_AREA: ANALYST
+          DISTRICT: ANALYST
+          CITY: ANALYST
+          USAGE: ADMIN
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportRequest' }
+            examples:
+              accessPoint:
+                summary: One access point.
+                value: { type: ACCESS_POINT, accessPointId: 1001 }
+              admArea:
+                summary: An administrative area.
+                value: { type: ADM_AREA, admAreaId: 1 }
+              district:
+                summary: A district.
+                value: { type: DISTRICT, districtId: 12 }
+              city:
+                summary: Moscow as a whole, no parameters.
+                value: { type: CITY }
+              usage:
+                summary: Usage of the system in November.
+                value: { type: USAGE, from: '2026-11-01', to: '2026-11-30' }
+      responses:
+        '202':
+          description: The report is accepted for generation, or the same one is already being generated.
+          headers:
+            Location:
+              schema: { type: string, format: uri-reference }
+              description: Address of the report.
+              example: /api/v1/reports/7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Report' }
+              examples:
+                accepted:
+                  summary: A new report.
+                  value:
+                    id: 7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41
+                    type: DISTRICT
+                    status: PENDING
+                    createdAt: '2026-12-17T12:30:00Z'
+                alreadyRunning:
+                  summary: The same report was ordered a minute ago and is being generated.
+                  value:
+                    id: 7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41
+                    type: DISTRICT
+                    status: RUNNING
+                    createdAt: '2026-12-17T12:29:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1343,6 +1447,105 @@ components:
           format: int32
           minimum: 0
           description: Number of physical access points at these locations.
+
+    ReportRequest:
+      description: What to build the report about. The fields depend on `type`.
+      oneOf:
+        - $ref: '#/components/schemas/AccessPointReportRequest'
+        - $ref: '#/components/schemas/AdmAreaReportRequest'
+        - $ref: '#/components/schemas/DistrictReportRequest'
+        - $ref: '#/components/schemas/CityReportRequest'
+        - $ref: '#/components/schemas/UsageReportRequest'
+      discriminator:
+        propertyName: type
+        mapping:
+          ACCESS_POINT: '#/components/schemas/AccessPointReportRequest'
+          ADM_AREA: '#/components/schemas/AdmAreaReportRequest'
+          DISTRICT: '#/components/schemas/DistrictReportRequest'
+          CITY: '#/components/schemas/CityReportRequest'
+          USAGE: '#/components/schemas/UsageReportRequest'
+
+    AccessPointReportRequest:
+      type: object
+      additionalProperties: false
+      required: [type, accessPointId]
+      properties:
+        type: { type: string, enum: [ACCESS_POINT] }
+        accessPointId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: "`id` of the access point."
+
+    AdmAreaReportRequest:
+      type: object
+      additionalProperties: false
+      required: [type, admAreaId]
+      properties:
+        type: { type: string, enum: [ADM_AREA] }
+        admAreaId:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Administrative area, `id` from `GET /api/v1/dictionaries/areas`.
+
+    DistrictReportRequest:
+      type: object
+      additionalProperties: false
+      required: [type, districtId]
+      properties:
+        type: { type: string, enum: [DISTRICT] }
+        districtId:
+          type: integer
+          format: int32
+          minimum: 1
+          description: District, `id` from `GET /api/v1/dictionaries/areas`.
+
+    CityReportRequest:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { type: string, enum: [CITY] }
+
+    UsageReportRequest:
+      type: object
+      additionalProperties: false
+      required: [type, from, to]
+      properties:
+        type: { type: string, enum: [USAGE] }
+        from:
+          type: string
+          format: date
+          description: First day of the period, Moscow time.
+        to:
+          type: string
+          format: date
+          description: Last day of the period, inclusive, Moscow time. Not before `from`. The period is at most 366 days.
+
+    ReportType:
+      type: string
+      enum: [ACCESS_POINT, ADM_AREA, DISTRICT, CITY, USAGE]
+
+    ReportStatus:
+      type: string
+      enum: [PENDING, RUNNING, DONE, FAILED]
+      description: "`PENDING` waits for a worker, `RUNNING` is being generated, then `DONE` or `FAILED`."
+
+    Report:
+      type: object
+      description: An ordered report.
+      required: [id, type, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type: { $ref: '#/components/schemas/ReportType' }
+        status: { $ref: '#/components/schemas/ReportStatus' }
+        createdAt:
+          type: string
+          format: date-time
+          description: When the report was ordered.
 
     PageOfAccessPoints:
       type: object
