@@ -1,12 +1,17 @@
 package ru.moscow.hotspot_tracker.main.importing;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Configurable mapping from CSV columns to target fields (FR-IMP-03).
- * Related issue: #23. The mapping operations and constructors that perform validation
- * are stubs and throw {@link UnsupportedOperationException}.
+ * Contract: issue #23. Implementation: issue #32.
  *
  * <p>The caller passes the dataset configuration and the first header record to
  * {@link #resolve}. The resulting plan is reused for records from the same file.
@@ -46,10 +51,12 @@ public final class CsvColumnMapper {
          *
          * @throws NullPointerException if either name is null
          * @throws IllegalArgumentException if either name is blank
-         * @throws UnsupportedOperationException while this constructor is a stub
          */
         public ColumnMapping {
-            throw new UnsupportedOperationException("Not implemented");
+            Objects.requireNonNull(sourceColumn, "sourceColumn");
+            Objects.requireNonNull(targetField, "targetField");
+            requireNonBlank(sourceColumn, "sourceColumn");
+            requireNonBlank(targetField, "targetField");
         }
     }
 
@@ -78,10 +85,23 @@ public final class CsvColumnMapper {
          * @throws NullPointerException if the dataset identifier, list, or any element is null
          * @throws IllegalArgumentException if the dataset identifier is blank, the list is empty,
          *         a target field key is repeated, or the header count is neither 1 nor 2
-         * @throws UnsupportedOperationException while this constructor is a stub
          */
         public Options {
-            throw new UnsupportedOperationException("Not implemented");
+            Objects.requireNonNull(datasetId, "datasetId");
+            columns = List.copyOf(columns);
+            requireNonBlank(datasetId, "datasetId");
+            if (columns.isEmpty()) {
+                throw new IllegalArgumentException("columns must not be empty");
+            }
+            if (headerRecords != 1 && headerRecords != 2) {
+                throw new IllegalArgumentException("headerRecords must be 1 or 2");
+            }
+            var targets = new HashSet<String>();
+            for (ColumnMapping column : columns) {
+                if (!targets.add(column.targetField())) {
+                    throw new IllegalArgumentException("Duplicate target field");
+                }
+            }
         }
     }
 
@@ -102,10 +122,15 @@ public final class CsvColumnMapper {
          *
          * @throws NullPointerException if an argument or any list element is null
          * @throws ConfigurationException if the header or indexes are inconsistent with the configuration
-         * @throws UnsupportedOperationException while this constructor is a stub
          */
         public ResolvedMapping {
-            throw new UnsupportedOperationException("Not implemented");
+            Objects.requireNonNull(options, "options");
+            header = List.copyOf(header);
+            sourceIndexes = List.copyOf(sourceIndexes);
+            List<Integer> expected = resolveIndexes(options, header);
+            if (!sourceIndexes.equals(expected)) {
+                throw new ConfigurationException(options.datasetId(), ConfigurationFailure.INVALID_PLAN);
+            }
         }
     }
 
@@ -125,10 +150,15 @@ public final class CsvColumnMapper {
          *
          * @throws NullPointerException if the map or any of its keys or values is null
          * @throws IllegalArgumentException if the record number or source line is less than 1
-         * @throws UnsupportedOperationException while this constructor is a stub
          */
         public MappedRecord {
-            throw new UnsupportedOperationException("Not implemented");
+            Objects.requireNonNull(values, "values");
+            var snapshot = new LinkedHashMap<String, String>();
+            values.forEach((key, value) -> snapshot.put(
+                    Objects.requireNonNull(key, "targetField"),
+                    Objects.requireNonNull(value, "value")));
+            requireMetadata(number, sourceLine);
+            values = Collections.unmodifiableMap(snapshot);
         }
     }
 
@@ -161,6 +191,7 @@ public final class CsvColumnMapper {
      */
     public static final class ConfigurationException extends IllegalArgumentException {
         private static final long serialVersionUID = 1L;
+        private final ConfigurationFailure reason;
 
         /**
          * Creates an exception with a machine-readable reason.
@@ -169,20 +200,19 @@ public final class CsvColumnMapper {
          * @param reason the reason, not null
          * @throws NullPointerException if either argument is null
          * @throws IllegalArgumentException if the dataset identifier is blank
-         * @throws UnsupportedOperationException while this constructor is a stub
          */
         public ConfigurationException(String datasetId, ConfigurationFailure reason) {
-            throw new UnsupportedOperationException("Not implemented");
+            super(configurationMessage(datasetId, reason));
+            this.reason = reason;
         }
 
         /**
          * Provides the machine-readable reason for this failure.
          *
          * @return the reason for the failure
-         * @throws UnsupportedOperationException while this method is a stub
          */
         public ConfigurationFailure reason() {
-            throw new UnsupportedOperationException("Not implemented");
+            return reason;
         }
     }
 
@@ -195,6 +225,9 @@ public final class CsvColumnMapper {
      */
     public static final class RecordMappingException extends Exception {
         private static final long serialVersionUID = 1L;
+        private final RecordFailure reason;
+        private final long number;
+        private final long sourceLine;
 
         /**
          * Creates a diagnostic exception for one record.
@@ -206,40 +239,39 @@ public final class CsvColumnMapper {
          * @throws NullPointerException if the dataset identifier or reason is null
          * @throws IllegalArgumentException if the dataset identifier is blank or the record
          *         number or source line is less than 1
-         * @throws UnsupportedOperationException while this constructor is a stub
          */
         public RecordMappingException(String datasetId, long number, long sourceLine, RecordFailure reason) {
-            throw new UnsupportedOperationException("Not implemented");
+            super(recordMessage(datasetId, number, sourceLine, reason));
+            this.reason = reason;
+            this.number = number;
+            this.sourceLine = sourceLine;
         }
 
         /**
          * Provides the machine-readable reason for this failure.
          *
          * @return the reason for the failure
-         * @throws UnsupportedOperationException while this method is a stub
          */
         public RecordFailure reason() {
-            throw new UnsupportedOperationException("Not implemented");
+            return reason;
         }
 
         /**
          * Provides the record number assigned by the reader.
          *
          * @return the original record number
-         * @throws UnsupportedOperationException while this method is a stub
          */
         public long number() {
-            throw new UnsupportedOperationException("Not implemented");
+            return number;
         }
 
         /**
          * Provides the source line assigned by the reader.
          *
          * @return the physical line where the record starts
-         * @throws UnsupportedOperationException while this method is a stub
          */
         public long sourceLine() {
-            throw new UnsupportedOperationException("Not implemented");
+            return sourceLine;
         }
     }
 
@@ -269,11 +301,15 @@ public final class CsvColumnMapper {
      * @throws IllegalArgumentException if the header record number is not 1 or the
      *         source line is less than 1. Metadata is checked before header content
      * @throws ConfigurationException if the header does not match the configuration
-     * @throws UnsupportedOperationException while this method is a stub. The stub does
-     *         not validate its arguments
      */
     public ResolvedMapping resolve(Options options, CsvRecordReader.Record header) {
-        throw new UnsupportedOperationException("Not implemented");
+        Objects.requireNonNull(options, "options");
+        Objects.requireNonNull(header, "header");
+        requireMetadata(header.number(), header.sourceLine());
+        if (header.number() != 1) {
+            throw new IllegalArgumentException("Header record number must be 1");
+        }
+        return new ResolvedMapping(options, header.fields(), resolveIndexes(options, header.fields()));
     }
 
     /**
@@ -307,11 +343,87 @@ public final class CsvColumnMapper {
      *         belongs to a header
      * @throws RecordMappingException if the width differs from the header or the
      *         technical column is nonempty
-     * @throws UnsupportedOperationException while this method is a stub. The stub does
-     *         not validate arguments or produce a result
      */
     public MappedRecord map(ResolvedMapping mapping, CsvRecordReader.Record record)
             throws RecordMappingException {
-        throw new UnsupportedOperationException("Not implemented");
+        Objects.requireNonNull(mapping, "mapping");
+        Objects.requireNonNull(record, "record");
+        requireMetadata(record.number(), record.sourceLine());
+        Options options = mapping.options();
+        if (record.number() <= options.headerRecords()) {
+            throw new IllegalArgumentException("Header record cannot be mapped as data");
+        }
+        List<String> fields = record.fields();
+        if (fields.size() != mapping.header().size()) {
+            throw new RecordMappingException(options.datasetId(), record.number(), record.sourceLine(),
+                    RecordFailure.FIELD_COUNT_MISMATCH);
+        }
+        if (options.trailingTechnicalColumn() && !fields.get(fields.size() - 1).isEmpty()) {
+            throw new RecordMappingException(options.datasetId(), record.number(), record.sourceLine(),
+                    RecordFailure.NON_EMPTY_TECHNICAL_COLUMN);
+        }
+        var values = new LinkedHashMap<String, String>();
+        for (int i = 0; i < options.columns().size(); i++) {
+            values.put(options.columns().get(i).targetField(), fields.get(mapping.sourceIndexes().get(i)));
+        }
+        return new MappedRecord(record.number(), record.sourceLine(), values);
+    }
+
+    /** Validates the entire header before looking up columns, preserving error precedence. */
+    private static List<Integer> resolveIndexes(Options options, List<String> header) {
+        int namedColumns = header.size() - (options.trailingTechnicalColumn() ? 1 : 0);
+        if (namedColumns < 1) {
+            throw new ConfigurationException(options.datasetId(), ConfigurationFailure.INVALID_HEADER);
+        }
+        for (int i = 0; i < namedColumns; i++) {
+            if (header.get(i).isBlank()) {
+                throw new ConfigurationException(options.datasetId(), ConfigurationFailure.INVALID_HEADER);
+            }
+        }
+        if (options.trailingTechnicalColumn() && !header.get(header.size() - 1).isEmpty()) {
+            throw new ConfigurationException(options.datasetId(), ConfigurationFailure.INVALID_TECHNICAL_COLUMN);
+        }
+        var indexesByName = new HashMap<String, Integer>();
+        for (int i = 0; i < namedColumns; i++) {
+            if (indexesByName.put(header.get(i), i) != null) {
+                throw new ConfigurationException(options.datasetId(), ConfigurationFailure.DUPLICATE_HEADER);
+            }
+        }
+        var indexes = new ArrayList<Integer>(options.columns().size());
+        for (ColumnMapping column : options.columns()) {
+            Integer index = indexesByName.get(column.sourceColumn());
+            if (index == null) {
+                throw new ConfigurationException(options.datasetId(), ConfigurationFailure.MISSING_SOURCE_COLUMN);
+            }
+            indexes.add(index);
+        }
+        return indexes;
+    }
+
+    private static void requireNonBlank(String value, String name) {
+        if (value.isBlank()) {
+            throw new IllegalArgumentException(name + " must not be blank");
+        }
+    }
+
+    private static void requireMetadata(long number, long sourceLine) {
+        if (number < 1 || sourceLine < 1) {
+            throw new IllegalArgumentException("number and sourceLine must be positive");
+        }
+    }
+
+    private static String configurationMessage(String datasetId, ConfigurationFailure reason) {
+        Objects.requireNonNull(datasetId, "datasetId");
+        Objects.requireNonNull(reason, "reason");
+        requireNonBlank(datasetId, "datasetId");
+        return "Dataset " + datasetId + ": " + reason;
+    }
+
+    private static String recordMessage(String datasetId, long number, long sourceLine, RecordFailure reason) {
+        Objects.requireNonNull(datasetId, "datasetId");
+        Objects.requireNonNull(reason, "reason");
+        requireNonBlank(datasetId, "datasetId");
+        requireMetadata(number, sourceLine);
+        return "Dataset " + datasetId + ": record " + number + ", source line " + sourceLine + ": " + reason;
     }
 }
