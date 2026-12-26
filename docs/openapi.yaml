@@ -1329,6 +1329,125 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Log in with email and password.
+      description: |
+        **Who can call:** anyone, no token is needed. A token in `Authorization` is ignored.
+
+        **Fields.** Spaces around `email` are removed, letter case does not matter. The format of the email
+        and the rules for passwords are not checked here, so a change of the rules does not shut out old
+        accounts. A missing field, or one longer than the limit, is 400. Any other wrong value is 401.
+
+        **Tokens.** The access token lives 15 minutes and goes to `Authorization: Bearer`. The refresh token
+        lives 30 days. Each login starts its own chain of refresh tokens, so logging in on another device
+        does not log out the first one. Tokens come in the body only, no cookies are set.
+
+        **Checks**, in this order:
+        1. more than 30 requests in 15 minutes from one IP address is 429 `rate-limit`;
+        2. a body that is missing, is not JSON, misses a field or has a too long one is 400;
+        3. a locked email is 429 `login-locked`, even with the correct password;
+        4. an unknown email or a wrong password is 401 `invalid-credentials`, one response for both;
+        5. a disabled account is 403 `user-disabled`, so it is told only to those who know the password.
+
+        **Lock.** The fifth failed attempt in a row for one email locks it for 15 minutes and is itself
+        answered with 429 `login-locked`. Emails without an account are locked the same way, so the lock
+        does not tell which emails are registered. A successful login resets the count.
+
+        **Caching:** the response holds tokens and is never stored: `Cache-Control: no-store`.
+      security: []
+      x-access: {minRole: GUEST}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+            example: { email: ivan@example.com, password: correct horse battery }
+      responses:
+        '200':
+          description: The account and a new pair of tokens.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: Tokens are never stored by caches.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+              example:
+                id: 3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10
+                email: ivan@example.com
+                role: USER
+                accessToken: <access-token>
+                refreshToken: <refresh-token>
+                tokenType: Bearer
+                expiresIn: 900
+                refreshExpiresIn: 2592000
+        '400':
+          description: The body is missing or is not JSON, a field is missing or too long.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/validation-error
+                title: Invalid request parameters.
+                status: 400
+                detail: One or more parameters did not pass validation.
+                instance: /api/v1/auth/login
+                errors:
+                  - { field: password, message: "is required" }
+        '401':
+          description: There is no account with this email and password.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/invalid-credentials
+                title: Invalid email or password.
+                status: 401
+                instance: /api/v1/auth/login
+        '403':
+          description: The password is correct, but the account is disabled.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/user-disabled
+                title: Account is disabled.
+                status: 403
+                instance: /api/v1/auth/login
+        '429':
+          description: The email is locked, or there are too many requests from one IP address.
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+              description: Seconds until the next attempt makes sense.
+              example: 900
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                locked:
+                  summary: Five failed attempts in a row for this email.
+                  value:
+                    type: /problems/login-locked
+                    title: Too many login attempts.
+                    status: 429
+                    detail: Try again in 15 minutes.
+                    instance: /api/v1/auth/login
+                rateLimit:
+                  summary: Too many requests from one IP address.
+                  value:
+                    type: /problems/rate-limit
+                    title: Too many Requests
+                    status: 429
+                    detail: Retry the request later.
+                    instance: /api/v1/auth/login
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1866,6 +1985,50 @@ components:
           description: As entered at registration, without surrounding spaces.
         role: { $ref: '#/components/schemas/Role' }
 
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          maxLength: 254
+          description: Email of the account.
+        password:
+          type: string
+          format: password
+          maxLength: 128
+          writeOnly: true
+
+    TokenPair:
+      type: object
+      required: [accessToken, refreshToken, tokenType, expiresIn, refreshExpiresIn]
+      properties:
+        accessToken:
+          type: string
+          description: "JWT for `Authorization: Bearer`."
+        refreshToken:
+          type: string
+          description: Opaque string that gets a new pair when the access token expires.
+        tokenType:
+          type: string
+          enum: [Bearer]
+        expiresIn:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Lifetime of the access token, seconds.
+        refreshExpiresIn:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Lifetime of the refresh token, seconds.
+
+    LoginResponse:
+      description: The account together with its tokens.
+      allOf:
+        - $ref: '#/components/schemas/UserProfile'
+        - $ref: '#/components/schemas/TokenPair'
+
     PageOfAccessPoints:
       type: object
       required: [content, page, size, totalElements, totalPages, nextCursor]
@@ -1899,6 +2062,9 @@ components:
         * `report-failed` when the generation of a report failed and it has no file
         * `report-expired` when the file of a report was deleted after its storage period
         * `email-taken` when an account with this email already exists
+        * `invalid-credentials` when there is no account with this email and password
+        * `login-locked` when an email is locked after failed login attempts
+        * `user-disabled` when the account is disabled
         * `rate-limit` when too many requests are coming from the same client
         * `internal` when there is a server error
       required: [type, title, status]
