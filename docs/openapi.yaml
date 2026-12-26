@@ -1359,7 +1359,7 @@ paths:
         **Lock.** The fifth failed attempt in a row for one email locks it for 15 minutes and is itself
         answered with 429 `login-locked`. Emails without an account are locked the same way, so the lock
         does not tell which emails are registered. A successful login resets the count. Wrong passwords given
-        to end sessions count towards the same lock.
+        to confirm an action, such as ending sessions, count towards the same lock.
 
         **Caching:** the response holds tokens and is never stored: `Cache-Control: no-store`.
       security: []
@@ -1714,7 +1714,8 @@ paths:
 
         **Effect.** Every session of the account ends, the current one included: all refresh tokens are
         revoked and all access tokens stop working at once. The client deletes its tokens and shows the login
-        screen.
+        screen. A linked Telegram account is not a session and stays, `POST /api/v1/auth/telegram/unlink`
+        removes it.
 
         **Checks**, in this order:
         1. no token or a token that is not valid is 401;
@@ -1774,6 +1775,129 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/telegram/link-code:
+    post:
+      tags: [auth]
+      operationId: createTelegramLinkCode
+      summary: Get a one-time code that links a Telegram account.
+      description: |
+        **Who can call:** authorized users, for their own account. The password has to be entered again:
+        otherwise a stolen access token would give lasting access to the account through Telegram.
+
+        **The code** is 8 capital Latin letters and digits without look-alikes (`0` and `O`, `1` and `I`).
+        It lives 10 minutes and works once. A new code cancels the previous one.
+
+        **Linking.** The user sends `/link <code>` to the bot, and the bot confirms the code inside the
+        server: there is no REST request for that. A new Telegram account replaces the one linked before.
+        A Telegram account that is linked to another user is refused.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401;
+        2. a body that is missing, is not JSON, misses `password` or has one longer than 128 characters is 400;
+        3. a locked account is 429 `login-locked`;
+        4. a wrong password is 403 `wrong-password`;
+        5. more than 5 codes in an hour for one account is 429 `rate-limit`.
+
+        **Wrong passwords** count towards the same lock as failed logins: the fifth in a row locks the
+        account for 15 minutes and is answered with 429 `login-locked`.
+
+        **Caching:** `Cache-Control: no-store`.
+      x-access: {minRole: USER}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordConfirmation' }
+            example: { password: correct horse battery }
+      responses:
+        '200':
+          description: The code to send to the bot.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The code is never stored by caches.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TelegramLinkCode' }
+              example: { code: K7MPQ2RA, expiresIn: 600 }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/WrongPassword'
+        '429':
+          description: The account is locked after wrong passwords, or it has asked for too many codes.
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+              description: Seconds until the next attempt makes sense.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                locked:
+                  summary: Five wrong passwords in a row.
+                  value:
+                    type: /problems/login-locked
+                    title: Too many login attempts.
+                    status: 429
+                    detail: Try again in 15 minutes.
+                    instance: /api/v1/auth/telegram/link-code
+                tooManyCodes:
+                  summary: A sixth code within an hour.
+                  value:
+                    type: /problems/rate-limit
+                    title: Too many Requests
+                    status: 429
+                    detail: Retry the request later.
+                    instance: /api/v1/auth/telegram/link-code
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/telegram/unlink:
+    post:
+      tags: [auth]
+      operationId: unlinkTelegram
+      summary: Unlink the Telegram account.
+      description: |
+        **Who can call:** authorized users, for their own account. The password has to be entered again.
+
+        **Effect.** For the bot the linked Telegram account is a guest at once, a code that is not used yet is
+        cancelled. Sessions are not touched.
+
+        **Repeated calls.** The response is 204 also when nothing is linked.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401;
+        2. a body that is missing, is not JSON, misses `password` or has one longer than 128 characters is 400;
+        3. a locked account is 429 `login-locked`;
+        4. a wrong password is 403 `wrong-password`.
+
+        **Wrong passwords** count towards the same lock as failed logins: the fifth in a row locks the
+        account for 15 minutes and is answered with 429 `login-locked`.
+      x-access: {minRole: USER}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordConfirmation' }
+            example: { password: correct horse battery }
+      responses:
+        '204':
+          description: No Telegram account is linked now.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/WrongPassword'
+        '429':
+          $ref: '#/components/responses/PasswordLocked'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2402,6 +2526,19 @@ components:
           maxLength: 128
           writeOnly: true
           description: Password of the account, entered again.
+
+    TelegramLinkCode:
+      type: object
+      required: [code, expiresIn]
+      properties:
+        code:
+          type: string
+          pattern: '^[A-HJ-NP-Z2-9]{8}$'
+          description: The code to send to the bot.
+        expiresIn:
+          type: integer
+          minimum: 1
+          description: Seconds until the code expires.
 
     LoginResponse:
       description: The account together with its tokens.
