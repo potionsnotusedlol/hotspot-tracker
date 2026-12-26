@@ -1996,7 +1996,7 @@ paths:
 
         **File.** CSV in UTF-8 or Windows-1251, at most 5 GB (5 368 709 120 bytes). The delimiter is `;`,
         `,`, `|` or a tab. Without `encoding` or `delimiter` the server detects them from the file.
-        Archives are not accepted.
+        Archives are not accepted. Columns the dataset does not use are ignored.
 
         **Checks**, in this order, all before the import is accepted:
         1. no token or a token that is not valid is 401, a role below ADMIN is 403;
@@ -2123,6 +2123,7 @@ paths:
 
         **Errors.** `errors` holds the first 100 rejected rows in the order of the file, `rejected` is how
         many there are in all. A row that repeats the external id of an earlier row of the file is rejected.
+        All of them as a file: `GET /api/v1/admin/imports/{id}/rejected`.
 
         **Failure.** `failureReason` is filled for a `FAILED` import only.
 
@@ -2221,6 +2222,97 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/imports/{id}/rejected:
+    get:
+      tags: [imports]
+      operationId: downloadRejectedRows
+      summary: Download the rejected rows of a finished import.
+      description: |
+        **Who can call:** ADMIN.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401, a role below ADMIN is 403;
+        2. an `id` that is not a UUID is 400 `invalid-id`;
+        3. an unknown `id` is 404;
+        4. a `PENDING` or `RUNNING` import is 409 `import-not-finished`;
+        5. an import that finished more than 30 days ago is 410 `rejected-file-expired`. The counters and
+           `errors` of the import stay.
+
+        **File.** CSV in UTF-8 with a byte order mark, with the delimiter of the source file. The header
+        lines and the rejected rows are as in the source, two columns are put in front of them:
+        `import_line`, the line of the row in the source, and `import_error`, the column and what is wrong
+        with it. A row that could not be split into columns is written whole into the first column of the
+        source. Rows skipped as outside Moscow are not here. With nothing rejected the file has the header
+        lines only.
+
+        **Excel.** A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return and is not a
+        number gets an apostrophe in front, so that a spreadsheet does not run it as a formula.
+
+        **Loading again.** The corrected file can be sent to `POST /api/v1/admin/imports`: the two added
+        columns are not read, and the apostrophe added for Excel is removed. A later download replaces
+        these columns, they are never there twice.
+
+        **Name:** `rejected-<dataset>-<date>.csv`, the date of the import in Moscow time:
+        `rejected-access-points-2026-12-26.csv`. Range requests are not supported.
+
+        **Caching:** `Cache-Control: no-store`.
+      x-access: {minRole: ADMIN}
+      parameters:
+        - {$ref: '#/components/parameters/importId'}
+      responses:
+        '200':
+          description: The rejected rows.
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: The file is saved, not shown.
+              example: attachment; filename="rejected-access-points-2026-12-26.csv"
+            Cache-Control:
+              schema: { type: string }
+              description: The file is never stored by caches.
+              example: no-store
+          content:
+            text/csv:
+              schema: { type: string }
+              example: |
+                import_line;import_error;"global_id";"Name"
+                57;"global_id: repeats line 12";"1001";"Городской Wi-Fi"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The import is not finished yet.
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+              description: Seconds until the next attempt makes sense.
+              example: 5
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/import-not-finished
+                title: The import is not finished.
+                status: 409
+                instance: /api/v1/admin/imports/7f3c1a52-9d40-4b8e-a1c6-2e5b8f0d4c11/rejected
+        '410':
+          description: The file of rejected rows is deleted after its storage period.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/rejected-file-expired
+                title: The file is no longer stored.
+                status: 410
+                instance: /api/v1/admin/imports/7f3c1a52-9d40-4b8e-a1c6-2e5b8f0d4c11/rejected
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -3049,6 +3141,8 @@ components:
         * `chat-unavailable` when the model of the assistant does not answer
         * `import-in-progress` when an import of the same dataset is not finished
         * `file-too-large` when an uploaded file is bigger than allowed
+        * `import-not-finished` when the rejected rows of an import that is still running are asked for
+        * `rejected-file-expired` when the file of rejected rows was deleted after its storage period
         * `internal` when there is a server error
       required: [type, title, status]
       properties: 
