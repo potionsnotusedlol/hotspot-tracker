@@ -1974,6 +1974,84 @@ paths:
                 instance: /api/v1/chat
 
   /api/v1/admin/imports:
+    get:
+      tags: [imports]
+      operationId: listImports
+      summary: Journal of imports.
+      description: |
+        **Who can call:** ADMIN.
+
+        All imports, the ones started from the command line or by schedule included. Newest first, by
+        `createdAt`. Records are never deleted.
+
+        **Filters** `dataset` and `status` are optional and work together.
+
+        **Pagination** as in the catalog: `page` from 0, `size` 20 by default and 100 at most. There is no
+        cursor. A page after the last one is empty.
+
+        **Rows** have everything `GET /api/v1/admin/imports/{id}` returns except `errors`.
+
+        **Caching:** `Cache-Control: no-store`. There is no `Retry-After`: the progress of one import is
+        followed by its `id`.
+      x-access: {minRole: ADMIN}
+      parameters:
+        - name: dataset
+          in: query
+          description: Only imports of this dataset.
+          schema: { $ref: '#/components/schemas/ImportDataset' }
+        - name: status
+          in: query
+          description: Only imports with this status.
+          schema: { $ref: '#/components/schemas/ImportStatus' }
+        - name: page
+          in: query
+          description: Page number, 0-based.
+          schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+        - name: size
+          in: query
+          description: Page size.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200':
+          description: One page of the journal.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The journal changes while imports run and is never stored.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageOfImports' }
+              example:
+                content:
+                  - id: 7f3c1a52-9d40-4b8e-a1c6-2e5b8f0d4c11
+                    dataset: HOUSES
+                    fileName: houses.csv
+                    status: DONE
+                    stage: null
+                    startedBy: admin@example.com
+                    createdAt: '2026-12-26T10:00:00Z'
+                    startedAt: '2026-12-26T10:00:05Z'
+                    finishedAt: '2026-12-26T10:14:00Z'
+                    rowsRead: 590707
+                    rejected: 1
+                    skippedOutsideMoscow: 562906
+                    inserted: 27800
+                    updated: 0
+                    failureReason: null
+                page: 0
+                size: 20
+                totalElements: 1
+                totalPages: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
     post:
       tags: [imports]
       operationId: createImport
@@ -3042,12 +3120,13 @@ components:
           description: Column of the file. null when the whole row is broken.
         message: { type: string }
 
-    ImportJobDetails:
+    ImportSummary:
+      description: A row of the journal.
       allOf:
         - $ref: '#/components/schemas/ImportJob'
         - type: object
           required: [stage, startedBy, startedAt, finishedAt, rowsRead, rejected, skippedOutsideMoscow,
-                     inserted, updated, errors, failureReason]
+                     inserted, updated, failureReason]
           properties:
             stage:
               oneOf:
@@ -3084,13 +3163,32 @@ components:
               type: [integer, 'null']
               format: int64
               minimum: 0
+            failureReason:
+              type: [string, 'null']
+              description: Text for the administrator, without internal details.
+
+    ImportJobDetails:
+      allOf:
+        - $ref: '#/components/schemas/ImportSummary'
+        - type: object
+          required: [errors]
+          properties:
             errors:
               type: array
               maxItems: 100
               items: { $ref: '#/components/schemas/ImportError' }
-            failureReason:
-              type: [string, 'null']
-              description: Text for the administrator, without internal details.
+
+    PageOfImports:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/ImportSummary' }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, description: Requested page size. }
+        totalElements: { type: integer, format: int64, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
 
     LoginResponse:
       description: The account together with its tokens.
