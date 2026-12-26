@@ -55,6 +55,8 @@ tags:
     description: Loading of the source data from CSV files.
   - name: model
     description: Parameters of the load model.
+  - name: users
+    description: Accounts, managed by ADMIN.
 
 security:
   - bearerAuth: []
@@ -2589,6 +2591,78 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/admin/users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: List of accounts.
+      description: |
+        **Who can call:** ADMIN.
+
+        Accounts, newest first.
+
+        **Filters** are optional and work together. `email` is a part of the address: letter case is
+        ignored and every character is taken literally.
+
+        **Pagination** as in the journal of imports: `page` from 0, `size` 20 by default and 100 at most.
+        A page after the last one is empty.
+
+        **Personal data.** The value of `email` is not written to the logs of the application or of the
+        web server. Every reading of the list is recorded in the audit: who and when, without the
+        addresses.
+
+        **Caching:** `Cache-Control: no-store`.
+      x-access: {minRole: ADMIN}
+      parameters:
+        - name: email
+          in: query
+          description: A part of the email address.
+          schema: { type: string, minLength: 1, maxLength: 254 }
+        - name: role
+          in: query
+          schema: { $ref: '#/components/schemas/Role' }
+        - name: enabled
+          in: query
+          schema: { type: boolean }
+        - name: page
+          in: query
+          description: Page number, 0-based.
+          schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+        - name: size
+          in: query
+          description: Page size.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200':
+          description: One page of accounts.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: Personal data is never stored by caches.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageOfUsers' }
+              example:
+                content:
+                  - id: 3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10
+                    email: ivan@example.com
+                    role: ANALYST
+                    enabled: true
+                    createdAt: '2026-11-20T09:15:00Z'
+                page: 0
+                size: 20
+                totalElements: 1
+                totalPages: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -3095,6 +3169,37 @@ components:
       type: string
       enum: [USER, ANALYST, ADMIN]
       description: Role of an account. GUEST is a caller without a token, no account has it.
+
+    AdminUser:
+      type: object
+      description: An account as an ADMIN sees it.
+      required: [id, email, role, enabled, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role: { $ref: '#/components/schemas/Role' }
+        enabled:
+          type: boolean
+          description: A disabled account cannot log in.
+        createdAt:
+          type: string
+          format: date-time
+
+    PageOfUsers:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/AdminUser' }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, description: Requested page size. }
+        totalElements: { type: integer, format: int64, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
 
     RegisterRequest:
       type: object
