@@ -1550,6 +1550,54 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Log out of this session.
+      description: |
+        **Who can call:** anyone who has a refresh token. No access token is needed, a token in
+        `Authorization` is ignored, so one can log out with an expired access token.
+
+        **What ends.** The session of this refresh token: its whole chain is revoked. Sessions on other
+        devices stay.
+
+        **Access tokens.** When the request ends an active session, the access tokens already issued to the
+        account stop working at once. Other devices get one 401 and take a new one with their refresh token.
+
+        **Repeated calls.** The response is 204 also for an unknown, expired or already revoked token, and
+        nothing changes then. It tells nothing about the token.
+
+        **Limit:** 60 requests in a minute from one IP address, one more is 429 `rate-limit`.
+      security: []
+      x-access: {minRole: GUEST}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshTokenRequest' }
+            example: { refreshToken: <refresh-token> }
+      responses:
+        '204':
+          description: Logged out, or there was nothing to end.
+        '400':
+          description: The body is missing or is not JSON, `refreshToken` is missing or too long.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/validation-error
+                title: Invalid request parameters.
+                status: 400
+                detail: One or more parameters did not pass validation.
+                instance: /api/v1/auth/logout
+                errors:
+                  - { field: refreshToken, message: "is required" }
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
