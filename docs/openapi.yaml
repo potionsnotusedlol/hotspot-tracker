@@ -2468,6 +2468,127 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+    put:
+      tags: [model]
+      operationId: updateModelParams
+      summary: Change the parameters of the load model.
+      description: |
+        **Who can call:** ADMIN.
+
+        **The body** has all values, there is no partial update, and the `version` that was edited. If the
+        parameters have been changed since, the request is refused: two administrators do not overwrite
+        each other.
+
+        **Bounds.**
+
+        | Value | Allowed |
+        |---|---|
+        | `houseRadius`, `stopRadius` | 10-1000 m |
+        | `minDistance` | from 1 m to the smaller of the two radii |
+        | shares | 0-1, exactly 24 values in every list |
+        | `dailyFlow` | 0-100 000 |
+        | quantiles | `0 < lowQuantile < mediumQuantile < 1` |
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401, a role below ADMIN is 403;
+        2. a body that is missing or is not JSON, misses a value or has one out of bounds is 400, `errors`
+           names the fields;
+        3. a `version` that is not the current one is 409 `version-conflict`.
+
+        **Recalculation** runs in the background, the response does not wait for it: it has the new
+        `version`, one higher, and `calculatedVersion` follows when the loads are recalculated, see
+        `GET /api/v1/admin/model-params`. Until then the previous result is read as a whole, the new one
+        replaces it at once. A change made during a recalculation is accepted, only the latest version is
+        calculated.
+
+        **The same values** as the current ones change nothing: 200 with the same `version`. If the last
+        recalculation has failed, it starts again, this is how to retry it.
+
+        **Audit.** Who changed the parameters, when, the old and the new values are recorded. There is no
+        separate rollback: the old values are sent again.
+      x-access: {minRole: ADMIN}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModelParamsUpdate' }
+            example:
+              version: '2'
+              houseRadius: 250
+              stopRadius: 300
+              minDistance: 10
+              residentShare:
+                weekday: [0.02, 0.01, 0.01, 0.01, 0.01, 0.02, 0.03, 0.05, 0.04, 0.03, 0.03, 0.03,
+                          0.04, 0.04, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.1, 0.09, 0.06, 0.03]
+                weekend: [0.03, 0.02, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.03, 0.05, 0.06, 0.07,
+                          0.07, 0.07, 0.07, 0.07, 0.07, 0.08, 0.09, 0.1, 0.1, 0.09, 0.07, 0.05]
+              transitShare:
+                weekday: [0.001, 0.001, 0, 0, 0, 0.001, 0.003, 0.008, 0.012, 0.008, 0.005, 0.004,
+                          0.005, 0.005, 0.005, 0.006, 0.007, 0.01, 0.01, 0.006, 0.004, 0.003, 0.002, 0.001]
+                weekend: [0.001, 0.001, 0, 0, 0, 0, 0.001, 0.002, 0.003, 0.005, 0.006, 0.007,
+                          0.007, 0.007, 0.007, 0.007, 0.007, 0.007, 0.006, 0.005, 0.004, 0.003, 0.002, 0.001]
+              dailyFlow: { BUS: 300, TRAM: 400, ELECTRIC_BUS: 300, METRO: 5000, MCD: 2000, MCC: 2000 }
+              lowQuantile: 0.33
+              mediumQuantile: 0.66
+      responses:
+        '200':
+          description: The parameters in effect after the request.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModelParams' }
+              example:
+                version: '3'
+                updatedAt: '2026-12-26T11:00:00Z'
+                updatedBy: admin@example.com
+                calculatedVersion: '2'
+                calculatedAt: '2026-12-26T10:20:00Z'
+                houseRadius: 250
+                stopRadius: 300
+                minDistance: 10
+                residentShare:
+                  weekday: [0.02, 0.01, 0.01, 0.01, 0.01, 0.02, 0.03, 0.05, 0.04, 0.03, 0.03, 0.03,
+                            0.04, 0.04, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.1, 0.09, 0.06, 0.03]
+                  weekend: [0.03, 0.02, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.03, 0.05, 0.06, 0.07,
+                            0.07, 0.07, 0.07, 0.07, 0.07, 0.08, 0.09, 0.1, 0.1, 0.09, 0.07, 0.05]
+                transitShare:
+                  weekday: [0.001, 0.001, 0, 0, 0, 0.001, 0.003, 0.008, 0.012, 0.008, 0.005, 0.004,
+                            0.005, 0.005, 0.005, 0.006, 0.007, 0.01, 0.01, 0.006, 0.004, 0.003, 0.002, 0.001]
+                  weekend: [0.001, 0.001, 0, 0, 0, 0, 0.001, 0.002, 0.003, 0.005, 0.006, 0.007,
+                            0.007, 0.007, 0.007, 0.007, 0.007, 0.007, 0.006, 0.005, 0.004, 0.003, 0.002, 0.001]
+                dailyFlow: { BUS: 300, TRAM: 400, ELECTRIC_BUS: 300, METRO: 5000, MCD: 2000, MCC: 2000 }
+                lowQuantile: 0.33
+                mediumQuantile: 0.66
+        '400':
+          description: A value is missing or out of bounds.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/validation-error
+                title: Invalid request parameters.
+                status: 400
+                detail: One or more parameters did not pass validation.
+                instance: /api/v1/admin/model-params
+                errors:
+                  - { field: houseRadius, message: "must be between 10 and 1000" }
+                  - { field: mediumQuantile, message: "must be greater than lowQuantile" }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The parameters have been changed since the edited version.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/version-conflict
+                title: The parameters have been changed by someone else.
+                status: 409
+                instance: /api/v1/admin/model-params
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -3284,9 +3405,9 @@ components:
       required: [houseRadius, stopRadius, minDistance, residentShare, transitShare, dailyFlow,
                  lowQuantile, mediumQuantile]
       properties:
-        houseRadius: { type: integer, minimum: 1, description: Meters. }
-        stopRadius: { type: integer, minimum: 1, description: Meters. }
-        minDistance: { type: integer, minimum: 1, description: Meters. }
+        houseRadius: { type: integer, minimum: 10, maximum: 1000, description: Meters. }
+        stopRadius: { type: integer, minimum: 10, maximum: 1000, description: Meters. }
+        minDistance: { type: integer, minimum: 1, maximum: 1000, description: "Meters, not above a radius." }
         residentShare: { $ref: '#/components/schemas/DayShares' }
         transitShare: { $ref: '#/components/schemas/DayShares' }
         dailyFlow:
@@ -3294,22 +3415,32 @@ components:
           description: Passengers a day by transport type.
           required: [BUS, TRAM, ELECTRIC_BUS, MCC, MCD, METRO]
           properties:
-            BUS: { type: integer, minimum: 0 }
-            TRAM: { type: integer, minimum: 0 }
-            ELECTRIC_BUS: { type: integer, minimum: 0 }
-            MCC: { type: integer, minimum: 0 }
-            MCD: { type: integer, minimum: 0 }
-            METRO: { type: integer, minimum: 0 }
+            BUS: { type: integer, minimum: 0, maximum: 100000 }
+            TRAM: { type: integer, minimum: 0, maximum: 100000 }
+            ELECTRIC_BUS: { type: integer, minimum: 0, maximum: 100000 }
+            MCC: { type: integer, minimum: 0, maximum: 100000 }
+            MCD: { type: integer, minimum: 0, maximum: 100000 }
+            METRO: { type: integer, minimum: 0, maximum: 100000 }
         lowQuantile:
           type: number
-          minimum: 0
-          maximum: 1
+          exclusiveMinimum: 0
+          exclusiveMaximum: 1
           description: Hourly values up to this quantile are `LOW`.
         mediumQuantile:
           type: number
-          minimum: 0
-          maximum: 1
+          exclusiveMinimum: 0
+          exclusiveMaximum: 1
           description: Hourly values up to this quantile are `MEDIUM`, above it `HIGH`.
+
+    ModelParamsUpdate:
+      allOf:
+        - $ref: '#/components/schemas/ModelParamValues'
+        - type: object
+          required: [version]
+          properties:
+            version:
+              type: string
+              description: Version of the values that were edited.
 
     ModelParams:
       allOf:
@@ -3384,6 +3515,7 @@ components:
         * `file-too-large` when an uploaded file is bigger than allowed
         * `import-not-finished` when the rejected rows of an import that is still running are asked for
         * `rejected-file-expired` when the file of rejected rows was deleted after its storage period
+        * `version-conflict` when the values were changed by someone else since they were read
         * `internal` when there is a server error
       required: [type, title, status]
       properties: 
