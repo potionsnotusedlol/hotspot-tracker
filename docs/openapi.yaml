@@ -1342,8 +1342,9 @@ paths:
         accounts. A missing field, or one longer than the limit, is 400. Any other wrong value is 401.
 
         **Tokens.** The access token lives 15 minutes and goes to `Authorization: Bearer`. The refresh token
-        lives 30 days. Each login starts its own chain of refresh tokens, so logging in on another device
-        does not log out the first one. Tokens come in the body only, no cookies are set.
+        lives 30 days and is replaced at each `POST /api/v1/auth/refresh`, the session ends 90 days after
+        the login at the latest. Each login starts its own chain of refresh tokens, so logging in on another
+        device does not log out the first one. Tokens come in the body only, no cookies are set.
 
         **Checks**, in this order:
         1. more than 30 requests in 15 minutes from one IP address is 429 `rate-limit`;
@@ -1445,6 +1446,107 @@ paths:
                     status: 429
                     detail: Retry the request later.
                     instance: /api/v1/auth/login
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refresh
+      summary: Get a new pair of tokens.
+      description: |
+        **Who can call:** anyone who has a refresh token. No access token is needed, a token in
+        `Authorization` is ignored.
+
+        **Single use.** Every refresh token works once: the response brings the next one. A token presented
+        a second time is taken as stolen, the whole chain of this login is revoked. So a client sends one
+        refresh at a time: two parallel requests with one token log the user out. There is no grace period,
+        and a client that lost the response has to log in again.
+
+        **Lifetime.** A refresh token lives 30 days. The session ends 90 days after the login at the latest,
+        then the password is needed again; close to that limit `refreshExpiresIn` is less than 30 days.
+
+        **Role.** The new access token takes the role from the database, so a changed role applies from here.
+
+        **Checks**, in this order:
+        1. more than 60 requests in a minute from one IP address is 429 `rate-limit`;
+        2. a body that is missing, is not JSON, misses `refreshToken` or has one longer than 128 characters
+           is 400;
+        3. an unknown, expired or revoked token is 401 `invalid-refresh-token`, one response for all three;
+        4. a token that was already used is 401 `refresh-token-reused`, and the chain is revoked;
+        5. a disabled account is 403 `user-disabled`.
+
+        **Caching:** the response holds tokens and is never stored: `Cache-Control: no-store`.
+      security: []
+      x-access: {minRole: GUEST}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshTokenRequest' }
+            example: { refreshToken: <refresh-token> }
+      responses:
+        '200':
+          description: A new pair of tokens. The old refresh token is not valid any more.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: Tokens are never stored by caches.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenPair' }
+              example:
+                accessToken: <access-token>
+                refreshToken: <next-refresh-token>
+                tokenType: Bearer
+                expiresIn: 900
+                refreshExpiresIn: 2592000
+        '400':
+          description: The body is missing or is not JSON, `refreshToken` is missing or too long.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/validation-error
+                title: Invalid request parameters.
+                status: 400
+                detail: One or more parameters did not pass validation.
+                instance: /api/v1/auth/refresh
+                errors:
+                  - { field: refreshToken, message: "is required" }
+        '401':
+          description: The refresh token cannot be used, the user has to log in again.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                invalid:
+                  summary: Unknown, expired or revoked token, or a session older than 90 days.
+                  value:
+                    type: /problems/invalid-refresh-token
+                    title: Refresh token is invalid.
+                    status: 401
+                    instance: /api/v1/auth/refresh
+                reused:
+                  summary: The token was already used, the whole chain is revoked now.
+                  value:
+                    type: /problems/refresh-token-reused
+                    title: Refresh token was already used.
+                    status: 401
+                    instance: /api/v1/auth/refresh
+        '403':
+          description: The account is disabled.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/user-disabled
+                title: Account is disabled.
+                status: 403
+                instance: /api/v1/auth/refresh
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2021,7 +2123,17 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: Lifetime of the refresh token, seconds.
+          description: Lifetime of the refresh token, seconds. Never reaches past the 90-day limit of the session.
+
+    RefreshTokenRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          maxLength: 128
+          writeOnly: true
+          description: The latest refresh token of this login.
 
     LoginResponse:
       description: The account together with its tokens.
@@ -2065,6 +2177,8 @@ components:
         * `invalid-credentials` when there is no account with this email and password
         * `login-locked` when an email is locked after failed login attempts
         * `user-disabled` when the account is disabled
+        * `invalid-refresh-token` when a refresh token is unknown, expired or revoked
+        * `refresh-token-reused` when a refresh token is presented a second time
         * `rate-limit` when too many requests are coming from the same client
         * `internal` when there is a server error
       required: [type, title, status]
