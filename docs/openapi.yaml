@@ -47,6 +47,8 @@ tags:
     description: Counts and average load of access points.
   - name: reports
     description: Excel reports, generated in the background.
+  - name: auth
+    description: Accounts and tokens.
 
 security:
   - bearerAuth: []
@@ -1262,6 +1264,71 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/auth/register:
+    post:
+      tags: [auth]
+      operationId: register
+      summary: Create an account.
+      description: |
+        **Who can call:** anyone, no token is needed. A token in `Authorization` is ignored.
+
+        The new account always has the role `USER`. A `role` or any other extra field in the body is ignored.
+
+        **Fields.** Spaces around `email` are removed before the checks. Letter case does not matter:
+        `Ivan@example.com` and `ivan@example.com` are the same account. `password` is from 12 to 128 characters.
+
+        **No tokens** come with the response: log in with `POST /api/v1/auth/login`.
+
+        **Taken email** is 409 `email-taken`. It tells the caller that the address is registered.
+
+        **Limit:** 10 requests per hour from one IP address, whatever they end with. One more is 429
+        with `Retry-After`.
+      security: []
+      x-access: {minRole: GUEST}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+            example: { email: ivan@example.com, password: correct horse battery }
+      responses:
+        '201':
+          description: The account is created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+              example:
+                id: 3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10
+                email: ivan@example.com
+                role: USER
+        '400':
+          description: The body is missing or is not JSON, or a field did not pass validation.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/validation-error
+                title: Invalid request parameters.
+                status: 400
+                detail: One or more parameters did not pass validation.
+                instance: /api/v1/auth/register
+                errors:
+                  - { field: password, message: "must be between 12 and 128 characters" }
+        '409':
+          description: The email is already registered.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/email-taken
+                title: Email is already registered.
+                status: 409
+                instance: /api/v1/auth/register
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1764,6 +1831,41 @@ components:
           format: uri-reference
           description: Where to download the file. null unless the status is `DONE`.
 
+    Role:
+      type: string
+      enum: [USER, ANALYST, ADMIN]
+      description: Role of an account. GUEST is a caller without a token, no account has it.
+
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Address of the new account.
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 128
+          writeOnly: true
+
+    UserProfile:
+      type: object
+      description: An account as its owner sees it. Never contains the password or its hash.
+      required: [id, email, role]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+          description: As entered at registration, without surrounding spaces.
+        role: { $ref: '#/components/schemas/Role' }
+
     PageOfAccessPoints:
       type: object
       required: [content, page, size, totalElements, totalPages, nextCursor]
@@ -1796,6 +1898,7 @@ components:
         * `report-not-ready` when the file of a report is still being generated
         * `report-failed` when the generation of a report failed and it has no file
         * `report-expired` when the file of a report was deleted after its storage period
+        * `email-taken` when an account with this email already exists
         * `rate-limit` when too many requests are coming from the same client
         * `internal` when there is a server error
       required: [type, title, status]
