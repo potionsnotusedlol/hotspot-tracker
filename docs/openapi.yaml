@@ -53,6 +53,8 @@ tags:
     description: Dialog with the assistant.
   - name: imports
     description: Loading of the source data from CSV files.
+  - name: model
+    description: Parameters of the load model.
 
 security:
   - bearerAuth: []
@@ -673,7 +675,7 @@ paths:
                       - {hour: 22, load: 18.0, level: LOW}
                       - {hour: 23, load: 12.7, level: LOW}
                     thresholds: {lowMax: 18.0, mediumMax: 55.0}
-                    modelVersion: '0.1.0'
+                    modelVersion: '1'
                     calculatedAt: '2026-12-01T03:00:00Z'
                 notCalculated:
                   summary: An `INACTIVE` point or one that is not calculated yet.
@@ -681,7 +683,7 @@ paths:
                     weekday: null
                     weekend: null
                     thresholds: null
-                    modelVersion: '0.1.0'
+                    modelVersion: '1'
                     calculatedAt: null
         '304':
           $ref: '#/components/responses/NotModified'
@@ -2394,6 +2396,78 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/admin/model-params:
+    get:
+      tags: [model]
+      operationId: getModelParams
+      summary: Parameters of the load model.
+      description: |
+        **Who can call:** ADMIN.
+
+        The parameters that `peakLoad`, `loadLevel` and the hourly profiles are calculated with. The
+        answer is always 200: until somebody changes the parameters, these are the values from the server
+        configuration, `updatedAt` and `updatedBy` are `null`.
+
+        | Parameter | Meaning |
+        |---|---|
+        | `houseRadius` | residents of houses within this distance of a point are counted |
+        | `stopRadius` | passengers of stops within this distance of a point are counted |
+        | `minDistance` | a house or stop closer to a point than this weighs as one at this distance |
+        | `residentShare` | share of the residents who use the city Wi-Fi in an hour |
+        | `transitShare` | share of the daily flow of a stop that connects in an hour |
+        | `dailyFlow` | passengers a day by transport type: per route of a stop for `BUS`, `TRAM` and `ELECTRIC_BUS`, per exit for `METRO`, `MCD` and `MCC` |
+        | `lowQuantile`, `mediumQuantile` | boundaries of the load levels |
+
+        The data has no passenger flow, so `dailyFlow` is an estimate. The population of houses comes from
+        the data: there is no parameter for the size of a household or the floor area per person.
+
+        **Versions.** `version` grows with every change of the parameters, the loads are recalculated after
+        it. `calculatedVersion` and `calculatedAt` say what the loads shown now were calculated with: while
+        `calculatedVersion` is behind `version`, they are of the old parameters. Both are `null` before the
+        first calculation. Earlier versions are not available.
+
+        **Caching:** `Cache-Control: no-store`.
+      x-access: {minRole: ADMIN}
+      responses:
+        '200':
+          description: The current parameters.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The parameters and the state of the calculation are never stored.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModelParams' }
+              example:
+                version: '2'
+                updatedAt: '2026-12-26T10:00:00Z'
+                updatedBy: admin@example.com
+                calculatedVersion: '1'
+                calculatedAt: '2026-12-25T03:00:00Z'
+                houseRadius: 300
+                stopRadius: 300
+                minDistance: 10
+                residentShare:
+                  weekday: [0.02, 0.01, 0.01, 0.01, 0.01, 0.02, 0.03, 0.05, 0.04, 0.03, 0.03, 0.03,
+                            0.04, 0.04, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.1, 0.09, 0.06, 0.03]
+                  weekend: [0.03, 0.02, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.03, 0.05, 0.06, 0.07,
+                            0.07, 0.07, 0.07, 0.07, 0.07, 0.08, 0.09, 0.1, 0.1, 0.09, 0.07, 0.05]
+                transitShare:
+                  weekday: [0.001, 0.001, 0, 0, 0, 0.001, 0.003, 0.008, 0.012, 0.008, 0.005, 0.004,
+                            0.005, 0.005, 0.005, 0.006, 0.007, 0.01, 0.01, 0.006, 0.004, 0.003, 0.002, 0.001]
+                  weekend: [0.001, 0.001, 0, 0, 0, 0, 0.001, 0.002, 0.003, 0.005, 0.006, 0.007,
+                            0.007, 0.007, 0.007, 0.007, 0.007, 0.007, 0.006, 0.005, 0.004, 0.003, 0.002, 0.001]
+                dailyFlow: { BUS: 300, TRAM: 400, ELECTRIC_BUS: 300, METRO: 5000, MCD: 2000, MCC: 2000 }
+                lowQuantile: 0.33
+                mediumQuantile: 0.66
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -3190,6 +3264,75 @@ components:
         totalElements: { type: integer, format: int64, minimum: 0 }
         totalPages: { type: integer, minimum: 0 }
 
+    HourShares:
+      type: array
+      minItems: 24
+      maxItems: 24
+      items: { type: number, minimum: 0, maximum: 1 }
+      description: One value per hour of Moscow time, 0-23 in ascending order.
+
+    DayShares:
+      type: object
+      required: [weekday, weekend]
+      properties:
+        weekday: { $ref: '#/components/schemas/HourShares' }
+        weekend: { $ref: '#/components/schemas/HourShares' }
+
+    ModelParamValues:
+      type: object
+      description: Values of the load model that an ADMIN sets.
+      required: [houseRadius, stopRadius, minDistance, residentShare, transitShare, dailyFlow,
+                 lowQuantile, mediumQuantile]
+      properties:
+        houseRadius: { type: integer, minimum: 1, description: Meters. }
+        stopRadius: { type: integer, minimum: 1, description: Meters. }
+        minDistance: { type: integer, minimum: 1, description: Meters. }
+        residentShare: { $ref: '#/components/schemas/DayShares' }
+        transitShare: { $ref: '#/components/schemas/DayShares' }
+        dailyFlow:
+          type: object
+          description: Passengers a day by transport type.
+          required: [BUS, TRAM, ELECTRIC_BUS, MCC, MCD, METRO]
+          properties:
+            BUS: { type: integer, minimum: 0 }
+            TRAM: { type: integer, minimum: 0 }
+            ELECTRIC_BUS: { type: integer, minimum: 0 }
+            MCC: { type: integer, minimum: 0 }
+            MCD: { type: integer, minimum: 0 }
+            METRO: { type: integer, minimum: 0 }
+        lowQuantile:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Hourly values up to this quantile are `LOW`.
+        mediumQuantile:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Hourly values up to this quantile are `MEDIUM`, above it `HIGH`.
+
+    ModelParams:
+      allOf:
+        - $ref: '#/components/schemas/ModelParamValues'
+        - type: object
+          required: [version, updatedAt, updatedBy, calculatedVersion, calculatedAt]
+          properties:
+            version:
+              type: string
+              description: Version of these values.
+            updatedAt:
+              type: [string, 'null']
+              format: date-time
+            updatedBy:
+              type: [string, 'null']
+              format: email
+            calculatedVersion:
+              type: [string, 'null']
+              description: Version the loads shown now were calculated with.
+            calculatedAt:
+              type: [string, 'null']
+              format: date-time
+
     LoginResponse:
       description: The account together with its tokens.
       allOf:
@@ -3288,7 +3431,9 @@ components:
           description: Boundaries of the load levels. null if not calculated.
         modelVersion:
           type: string
-          description: Version of the model parameters in effect.
+          description: |
+            Version of the model parameters the profiles were calculated with, the current one while
+            nothing is calculated. See `GET /api/v1/admin/model-params`.
         calculatedAt:
           type: [string, 'null']
           format: date-time
@@ -3297,8 +3442,9 @@ components:
     LoadThresholds:
       type: object
       description: |
-        Boundaries of the load levels: the 33rd and 66th percentiles of the hourly values, both day types,
-        of all `ACTIVE` points. Recalculated with every model version, the same for every point.
+        Boundaries of the load levels: the `lowQuantile` and `mediumQuantile` quantiles of the model
+        parameters (0.33 and 0.66 by default) of the hourly values, both day types, of all `ACTIVE`
+        points. Recalculated with every model version, the same for every point.
       required: [lowMax, mediumMax]
       properties:
         lowMax:
