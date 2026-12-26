@@ -51,6 +51,8 @@ tags:
     description: Accounts and tokens.
   - name: chat
     description: Dialog with the assistant.
+  - name: imports
+    description: Loading of the source data from CSV files.
 
 security:
   - bearerAuth: []
@@ -1971,6 +1973,129 @@ paths:
                 detail: Try again later.
                 instance: /api/v1/chat
 
+  /api/v1/admin/imports:
+    post:
+      tags: [imports]
+      operationId: createImport
+      summary: Load a CSV file of source data.
+      description: |
+        **Who can call:** ADMIN.
+
+        **Dataset.** `dataset` says what is in the file:
+
+        | Value | Content |
+        |---|---|
+        | `ACCESS_POINTS` | Wi-Fi access points |
+        | `GROUND_STOPS` | stops of buses, trams and electric buses |
+        | `METRO_EXITS` | entrances of the metro |
+        | `MCD_EXITS` | entrances of the MCD |
+        | `HOUSES` | residential houses |
+
+        Which column of the file goes to which field is configured on the server for each dataset, the
+        request does not say it.
+
+        **File.** CSV in UTF-8 or Windows-1251, at most 5 GB (5 368 709 120 bytes). The delimiter is `;`,
+        `,`, `|` or a tab. Without `encoding` or `delimiter` the server detects them from the file.
+        Archives are not accepted.
+
+        **Checks**, in this order, all before the import is accepted:
+        1. no token or a token that is not valid is 401, a role below ADMIN is 403;
+        2. a file that is too big is 413 `file-too-large`;
+        3. a missing `file` or `dataset`, or a value that is not listed here, is 400;
+        4. an unfinished import of the same dataset is 409 `import-in-progress`;
+        5. a file that is empty, whose encoding or delimiter cannot be detected or does not fit, or that
+           misses a required column is 400, the reason is in `errors`.
+
+        **Processing** happens in the background, the response is 202 with `Location`. Imports run one at a
+        time, the others wait as `PENDING`. An import that a restart of the server has interrupted
+        continues by itself.
+
+        **Data.** Rows are added and updated by their external id, so the same file loaded again makes no
+        duplicates. Records that are not in the new file stay.
+
+        **Outside Moscow.** Rows of places outside Moscow are skipped and counted on their own, they are
+        not errors: the file of houses covers the whole country.
+
+        **After the rows are loaded** the links between points, stops and houses, the load and the
+        statistics are recalculated, no separate request is needed.
+
+        **Journal.** Every import is recorded: who started it, when, the file and the result.
+      x-access: {minRole: ADMIN}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/ImportRequest' }
+      responses:
+        '202':
+          description: The file is accepted, the import waits for its turn.
+          headers:
+            Location:
+              schema: { type: string, format: uri-reference }
+              description: Where the state of this import is.
+              example: /api/v1/admin/imports/7f3c1a52-9d40-4b8e-a1c6-2e5b8f0d4c11
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportJob' }
+              example:
+                id: 7f3c1a52-9d40-4b8e-a1c6-2e5b8f0d4c11
+                dataset: ACCESS_POINTS
+                fileName: Городской Wi-Fi.csv
+                status: PENDING
+                createdAt: '2026-12-26T10:00:00Z'
+        '400':
+          description: A field is missing or wrong, or the file does not fit the dataset.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                missingColumn:
+                  summary: The file misses a required column.
+                  value:
+                    type: /problems/validation-error
+                    title: Invalid request parameters.
+                    status: 400
+                    detail: The file does not fit the dataset.
+                    instance: /api/v1/admin/imports
+                    errors:
+                      - { field: file, message: "column global_id is missing" }
+                unknownDelimiter:
+                  summary: The delimiter cannot be detected.
+                  value:
+                    type: /problems/validation-error
+                    title: Invalid request parameters.
+                    status: 400
+                    detail: The file cannot be read.
+                    instance: /api/v1/admin/imports
+                    errors:
+                      - { field: delimiter, message: "cannot be detected, send it in the request" }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: An import of this dataset is not finished yet.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/import-in-progress
+                title: An import of this dataset is not finished.
+                status: 409
+                instance: /api/v1/admin/imports
+        '413':
+          description: The file is bigger than 5 GB.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/file-too-large
+                title: File is too large.
+                status: 413
+                instance: /api/v1/admin/imports
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2634,6 +2759,51 @@ components:
           minLength: 1
           description: Plain text of the assistant.
 
+    ImportDataset:
+      type: string
+      enum: [ACCESS_POINTS, GROUND_STOPS, METRO_EXITS, MCD_EXITS, HOUSES]
+
+    ImportStatus:
+      type: string
+      enum: [PENDING, RUNNING, DONE, FAILED]
+      description: "`PENDING` waits for its turn, `RUNNING` is being processed, then `DONE` or `FAILED`."
+
+    ImportRequest:
+      type: object
+      required: [file, dataset]
+      properties:
+        file:
+          type: string
+          format: binary
+          description: The CSV file.
+        dataset: { $ref: '#/components/schemas/ImportDataset' }
+        encoding:
+          type: string
+          enum: [UTF-8, windows-1251]
+          description: Detected from the file when absent.
+        delimiter:
+          type: string
+          enum: [';', ',', '|', "\t"]
+          description: Detected from the file when absent.
+
+    ImportJob:
+      type: object
+      description: One load of a file.
+      required: [id, dataset, fileName, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        dataset: { $ref: '#/components/schemas/ImportDataset' }
+        fileName:
+          type: string
+          maxLength: 255
+          description: Name of the uploaded file without a path.
+        status: { $ref: '#/components/schemas/ImportStatus' }
+        createdAt:
+          type: string
+          format: date-time
+
     LoginResponse:
       description: The account together with its tokens.
       allOf:
@@ -2681,6 +2851,8 @@ components:
         * `refresh-token-reused` when a refresh token is presented a second time
         * `rate-limit` when too many requests are coming from the same client
         * `chat-unavailable` when the model of the assistant does not answer
+        * `import-in-progress` when an import of the same dataset is not finished
+        * `file-too-large` when an uploaded file is bigger than allowed
         * `internal` when there is a server error
       required: [type, title, status]
       properties: 
