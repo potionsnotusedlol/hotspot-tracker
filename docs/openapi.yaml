@@ -1346,6 +1346,9 @@ paths:
         the login at the latest. Each login starts its own chain of refresh tokens, so logging in on another
         device does not log out the first one. Tokens come in the body only, no cookies are set.
 
+        **Sessions.** Each login is a session, `User-Agent` names it in `GET /api/v1/auth/sessions`. An account
+        has at most 20 sessions, a login above that ends the one unused the longest.
+
         **Checks**, in this order:
         1. more than 30 requests in 15 minutes from one IP address is 429 `rate-limit`;
         2. a body that is missing, is not JSON, misses a field or has a too long one is 400;
@@ -1355,7 +1358,8 @@ paths:
 
         **Lock.** The fifth failed attempt in a row for one email locks it for 15 minutes and is itself
         answered with 429 `login-locked`. Emails without an account are locked the same way, so the lock
-        does not tell which emails are registered. A successful login resets the count.
+        does not tell which emails are registered. A successful login resets the count. Wrong passwords given
+        to end sessions count towards the same lock.
 
         **Caching:** the response holds tokens and is never stored: `Cache-Control: no-store`.
       security: []
@@ -1560,7 +1564,7 @@ paths:
         `Authorization` is ignored, so one can log out with an expired access token.
 
         **What ends.** The session of this refresh token: its whole chain is revoked. Sessions on other
-        devices stay.
+        devices stay, to end all of them there is `POST /api/v1/auth/sessions/revoke-all`.
 
         **Access tokens.** When the request ends an active session, the access tokens already issued to the
         account stop working at once. Other devices get one 401 and take a new one with their refresh token.
@@ -1595,6 +1599,149 @@ paths:
                   - { field: refreshToken, message: "is required" }
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/sessions:
+    get:
+      tags: [auth]
+      operationId: listSessions
+      summary: Active sessions of the account.
+      description: |
+        **Who can call:** authorized users, about their own account only. ADMIN does not see the sessions of
+        others.
+
+        **A session** is one login. Only active sessions are listed: not ended and not expired.
+
+        **Device** is the `User-Agent` sent at the login, cut to 200 characters. IP addresses are neither
+        stored nor shown.
+
+        **Size.** An account has at most 20 sessions, so the list has no pages. The most recently used come
+        first.
+
+        **Caching:** `Cache-Control: no-store`.
+      x-access: {minRole: USER}
+      responses:
+        '200':
+          description: The sessions, the most recently used first.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The list is never stored by caches.
+              example: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 20
+                items: { $ref: '#/components/schemas/Session' }
+              example:
+                - id: b3d1c9a2-7f4e-4a10-9c1b-2e8f5d6a4c31
+                  createdAt: '2026-12-26T09:14:00Z'
+                  lastUsedAt: '2026-12-26T12:40:00Z'
+                  expiresAt: '2027-01-25T12:40:00Z'
+                  device: LineAccess-Android/1.0 (Pixel 8)
+                  current: true
+                - id: 5a7e0f13-2c9b-4d68-8a55-0b1e7d9c6f02
+                  createdAt: '2026-10-01T18:00:00Z'
+                  lastUsedAt: '2026-12-20T08:00:00Z'
+                  expiresAt: '2026-12-30T18:00:00Z'
+                  device: null
+                  current: false
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/sessions/{id}/revoke:
+    post:
+      tags: [auth]
+      operationId: revokeSession
+      summary: End one session.
+      description: |
+        **Who can call:** authorized users, for their own sessions. The password has to be entered again.
+
+        **Effect.** The refresh tokens of the session stop working, and its access tokens stop at once. Other
+        devices, the caller's too, may get one 401 and take a new access token with their refresh token.
+        Ending the current session is the same as logging out.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401;
+        2. an `id` that is not a UUID is 400 `invalid-id`; a body that is missing, is not JSON, misses
+           `password` or has one longer than 128 characters is 400;
+        3. a locked account is 429 `login-locked`;
+        4. a wrong password is 403 `wrong-password`. It is not 401, so that a client does not take it for an
+           expired token;
+        5. an `id` that is not an active session of the caller is 404: unknown, already ended or belonging to
+           someone else.
+
+        **Wrong passwords** count towards the same lock as failed logins: the fifth in a row locks the
+        account for 15 minutes and is answered with 429 `login-locked`.
+      x-access: {minRole: USER}
+      parameters:
+        - {$ref: '#/components/parameters/sessionId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordConfirmation' }
+            example: { password: correct horse battery }
+      responses:
+        '204':
+          description: The session is ended.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/WrongPassword'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/PasswordLocked'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/sessions/revoke-all:
+    post:
+      tags: [auth]
+      operationId: revokeAllSessions
+      summary: Log out everywhere.
+      description: |
+        **Who can call:** authorized users, for their own account. The password has to be entered again.
+
+        **Effect.** Every session of the account ends, the current one included: all refresh tokens are
+        revoked and all access tokens stop working at once. The client deletes its tokens and shows the login
+        screen.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401;
+        2. a body that is missing, is not JSON, misses `password` or has one longer than 128 characters is 400;
+        3. a locked account is 429 `login-locked`;
+        4. a wrong password is 403 `wrong-password`.
+
+        **Wrong passwords** count towards the same lock as failed logins: the fifth in a row locks the
+        account for 15 minutes and is answered with 429 `login-locked`.
+      x-access: {minRole: USER}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordConfirmation' }
+            example: { password: correct horse battery }
+      responses:
+        '204':
+          description: All sessions are ended.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/WrongPassword'
+        '429':
+          $ref: '#/components/responses/PasswordLocked'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2183,6 +2330,47 @@ components:
           writeOnly: true
           description: The latest refresh token of this login.
 
+    Session:
+      type: object
+      description: One login of an account.
+      required: [id, createdAt, lastUsedAt, expiresAt, device, current]
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+          description: When the user logged in.
+        lastUsedAt:
+          type: string
+          format: date-time
+          description: When the tokens were last refreshed, or the login if they never were.
+        expiresAt:
+          type: string
+          format: date-time
+          description: |
+            When the session ends if it is not used: 30 days after `lastUsedAt`, but not later than 90 days
+            after `createdAt`.
+        device:
+          type: [string, 'null']
+          maxLength: 200
+          description: "`User-Agent` of the login, null if there was none."
+        current:
+          type: boolean
+          description: True for the session of the access token used in this request.
+
+    PasswordConfirmation:
+      type: object
+      required: [password]
+      properties:
+        password:
+          type: string
+          format: password
+          maxLength: 128
+          writeOnly: true
+          description: Password of the account, entered again.
+
     LoginResponse:
       description: The account together with its tokens.
       allOf:
@@ -2223,7 +2411,8 @@ components:
         * `report-expired` when the file of a report was deleted after its storage period
         * `email-taken` when an account with this email already exists
         * `invalid-credentials` when there is no account with this email and password
-        * `login-locked` when an email is locked after failed login attempts
+        * `login-locked` when an email is locked after failed password attempts
+        * `wrong-password` when a password entered again to confirm an action is wrong
         * `user-disabled` when the account is disabled
         * `invalid-refresh-token` when a refresh token is unknown, expired or revoked
         * `refresh-token-reused` when a refresh token is presented a second time
@@ -2430,6 +2619,33 @@ components:
             detail: No such resource on the server
             instance: /api/v1/access-points/999999999 # this may not exist
 
+    WrongPassword:
+      description: The password entered again is wrong.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: /problems/wrong-password
+            title: Wrong password.
+            status: 403
+            instance: /api/v1/auth/sessions/revoke-all
+
+    PasswordLocked:
+      description: The account is locked after wrong passwords, or there are too many requests.
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 1 }
+          description: Seconds until the next attempt makes sense.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: /problems/login-locked
+            title: Too many login attempts.
+            status: 429
+            detail: Try again in 15 minutes.
+            instance: /api/v1/auth/sessions/revoke-all
+
     TooManyRequests:
       description: Request count limit is exceeded.
       headers:
@@ -2474,4 +2690,10 @@ components:
       required: true
       in: path
       description: Report ID, from the response of `POST /api/v1/reports`.
+      schema: {type: string, format: uuid}
+    sessionId:
+      name: id
+      required: true
+      in: path
+      description: Session ID from `GET /api/v1/auth/sessions`.
       schema: {type: string, format: uuid}
