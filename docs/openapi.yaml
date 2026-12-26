@@ -49,6 +49,8 @@ tags:
     description: Excel reports, generated in the background.
   - name: auth
     description: Accounts and tokens.
+  - name: chat
+    description: Dialog with the assistant.
 
 security:
   - bearerAuth: []
@@ -1901,6 +1903,74 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/chat:
+    post:
+      tags: [chat]
+      operationId: sendChatMessage
+      summary: Send a message to the assistant.
+      description: |
+        **Who can call:** authorized users. The user and the role are taken from the token only, fields
+        about them in the body are ignored.
+
+        **Answers** are built from the data of the service, and only from the data the role of the caller
+        may see. When there is no data or the question is off topic, the assistant says so: that is a
+        normal 200, not an error.
+
+        **The reply** is plain text and comes as a whole, there is no streaming. Clients show it as text,
+        never as HTML or other markup: it can repeat what is written in the data.
+
+        **Memory.** One conversation per user in the REST API, there is no conversation id; the Telegram
+        bot keeps its own. The assistant remembers the last 10 messages, its own included, and forgets the
+        conversation after 30 minutes of silence. `newConversation: true` forgets it before this message is
+        answered. A message that got no reply is not remembered, so it can be sent again.
+
+        **Limits:** 30 messages per hour per user. There is also a daily limit of model tokens per user,
+        set on the server. Both are answered with 429 `rate-limit`.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401;
+        2. a body that is missing or is not JSON, a `message` that is missing, blank or longer than
+           1000 characters is 400;
+        3. an exceeded limit is 429 `rate-limit`;
+        4. a model that is unavailable or has not answered in 30 seconds is 503 `chat-unavailable`.
+      x-access: {minRole: USER}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChatRequest' }
+            example: { message: "Сколько точек в Тверском районе?" }
+      responses:
+        '200':
+          description: The reply of the assistant.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatReply' }
+              example: { reply: "В Тверском районе 312 точек доступа." }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: The model is unavailable or did not answer in time. Other endpoints keep working.
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+              description: Seconds until the next attempt makes sense.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/chat-unavailable
+                title: The assistant is unavailable.
+                status: 503
+                detail: Try again later.
+                instance: /api/v1/chat
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2540,6 +2610,30 @@ components:
           minimum: 1
           description: Seconds until the code expires.
 
+    ChatRequest:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          pattern: '\S'
+          description: Text of the user, not blank.
+        newConversation:
+          type: boolean
+          default: false
+          description: Forget the previous messages before answering.
+
+    ChatReply:
+      type: object
+      required: [reply]
+      properties:
+        reply:
+          type: string
+          minLength: 1
+          description: Plain text of the assistant.
+
     LoginResponse:
       description: The account together with its tokens.
       allOf:
@@ -2586,6 +2680,7 @@ components:
         * `invalid-refresh-token` when a refresh token is unknown, expired or revoked
         * `refresh-token-reused` when a refresh token is presented a second time
         * `rate-limit` when too many requests are coming from the same client
+        * `chat-unavailable` when the model of the assistant does not answer
         * `internal` when there is a server error
       required: [type, title, status]
       properties: 
