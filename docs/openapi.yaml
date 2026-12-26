@@ -2096,6 +2096,134 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/admin/imports/{id}:
+    get:
+      tags: [imports]
+      operationId: getImport
+      summary: State and result of an import.
+      description: |
+        **Who can call:** ADMIN. An unknown `id` is 404, an `id` that is not a UUID is 400 `invalid-id`.
+
+        **Stages** of a `RUNNING` import:
+
+        | `stage` | What happens |
+        |---|---|
+        | `READING` | the file is read and checked row by row |
+        | `MERGING` | the accepted rows are written into the data |
+        | `RECALCULATING` | links, load and statistics are recalculated |
+
+        `DONE` comes only after the recalculation. `stage` is `null` while the import is `PENDING` or
+        `DONE`, a `FAILED` import keeps the stage where it failed.
+
+        **Counters.** `rowsRead`, `rejected` and `skippedOutsideMoscow` grow while the file is being read.
+        `inserted` and `updated` are `null` until the rows are written into the data. `updated` counts
+        every row whose record existed already, changed or not. For a `DONE` import `rowsRead` =
+        `inserted` + `updated` + `rejected` + `skippedOutsideMoscow`. There is no percentage: the number
+        of rows is not known in advance.
+
+        **Errors.** `errors` holds the first 100 rejected rows in the order of the file, `rejected` is how
+        many there are in all. A row that repeats the external id of an earlier row of the file is rejected.
+
+        **Failure.** `failureReason` is filled for a `FAILED` import only.
+
+        | Failed at | Data |
+        |---|---|
+        | `READING`, `MERGING` | not changed |
+        | `RECALCULATING` | the rows are loaded, links and load are the old ones |
+
+        **Polling.** While the import is `PENDING` or `RUNNING`, the response has `Retry-After: 5`: the
+        client asks again in 5 seconds, not earlier.
+
+        **Caching:** the state changes, so the response is never cached: `Cache-Control: no-store`.
+      x-access: {minRole: ADMIN}
+      parameters:
+        - {$ref: '#/components/parameters/importId'}
+      responses:
+        '200':
+          description: The import and its state.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The state changes and is never stored.
+              example: no-store
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+              description: Seconds until the next request. Only while the import is `PENDING` or `RUNNING`.
+              example: 5
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportJobDetails' }
+              examples:
+                running:
+                  summary: The file of houses is being read.
+                  value:
+                    id: 7f3c1a52-9d40-4b8e-a1c6-2e5b8f0d4c11
+                    dataset: HOUSES
+                    fileName: houses.csv
+                    status: RUNNING
+                    stage: READING
+                    startedBy: admin@example.com
+                    createdAt: '2026-12-26T10:00:00Z'
+                    startedAt: '2026-12-26T10:00:05Z'
+                    finishedAt: null
+                    rowsRead: 250000
+                    rejected: 1
+                    skippedOutsideMoscow: 238000
+                    inserted: null
+                    updated: null
+                    errors:
+                      - { line: 118, field: latitude, message: "is not a number" }
+                    failureReason: null
+                done:
+                  summary: Finished, one row rejected.
+                  value:
+                    id: 2a9b7c10-4f3e-4d61-8a05-6c1e9f7b2d34
+                    dataset: ACCESS_POINTS
+                    fileName: Городской Wi-Fi.csv
+                    status: DONE
+                    stage: null
+                    startedBy: admin@example.com
+                    createdAt: '2026-12-26T09:00:00Z'
+                    startedAt: '2026-12-26T09:00:01Z'
+                    finishedAt: '2026-12-26T09:04:30Z'
+                    rowsRead: 3200
+                    rejected: 1
+                    skippedOutsideMoscow: 0
+                    inserted: 40
+                    updated: 3159
+                    errors:
+                      - { line: 57, field: global_id, message: "repeats line 12" }
+                    failureReason: null
+                failedOnRecalculation:
+                  summary: The rows are loaded, the recalculation failed. Started from the command line.
+                  value:
+                    id: c41d8e2f-7a65-4b90-b3d2-0f8a5e6c1927
+                    dataset: GROUND_STOPS
+                    fileName: Остановочные пункты.csv
+                    status: FAILED
+                    stage: RECALCULATING
+                    startedBy: null
+                    createdAt: '2026-12-26T08:00:00Z'
+                    startedAt: '2026-12-26T08:00:01Z'
+                    finishedAt: '2026-12-26T08:12:40Z'
+                    rowsRead: 11000
+                    rejected: 0
+                    skippedOutsideMoscow: 0
+                    inserted: 25
+                    updated: 10975
+                    errors: []
+                    failureReason: The links between points and stops could not be recalculated.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2798,11 +2926,79 @@ components:
         fileName:
           type: string
           maxLength: 255
-          description: Name of the uploaded file without a path.
+          description: Name of the file without a path.
         status: { $ref: '#/components/schemas/ImportStatus' }
         createdAt:
           type: string
           format: date-time
+
+    ImportStage:
+      type: string
+      enum: [READING, MERGING, RECALCULATING]
+
+    ImportError:
+      type: object
+      required: [line, field, message]
+      properties:
+        line:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Line of the file where the row starts, header lines are counted.
+        field:
+          type: [string, 'null']
+          description: Column of the file. null when the whole row is broken.
+        message: { type: string }
+
+    ImportJobDetails:
+      allOf:
+        - $ref: '#/components/schemas/ImportJob'
+        - type: object
+          required: [stage, startedBy, startedAt, finishedAt, rowsRead, rejected, skippedOutsideMoscow,
+                     inserted, updated, errors, failureReason]
+          properties:
+            stage:
+              oneOf:
+                - $ref: '#/components/schemas/ImportStage'
+                - type: 'null'
+            startedBy:
+              type: [string, 'null']
+              format: email
+              description: Email of the ADMIN. null when started from the command line or by schedule.
+            startedAt:
+              type: [string, 'null']
+              format: date-time
+            finishedAt:
+              type: [string, 'null']
+              format: date-time
+            rowsRead:
+              type: integer
+              format: int64
+              minimum: 0
+              description: Rows of data read so far, header lines are not counted.
+            rejected:
+              type: integer
+              format: int64
+              minimum: 0
+            skippedOutsideMoscow:
+              type: integer
+              format: int64
+              minimum: 0
+            inserted:
+              type: [integer, 'null']
+              format: int64
+              minimum: 0
+            updated:
+              type: [integer, 'null']
+              format: int64
+              minimum: 0
+            errors:
+              type: array
+              maxItems: 100
+              items: { $ref: '#/components/schemas/ImportError' }
+            failureReason:
+              type: [string, 'null']
+              description: Text for the administrator, without internal details.
 
     LoginResponse:
       description: The account together with its tokens.
@@ -3126,6 +3322,12 @@ components:
       required: true
       in: path
       description: Report ID, from the response of `POST /api/v1/reports`.
+      schema: {type: string, format: uuid}
+    importId:
+      name: id
+      required: true
+      in: path
+      description: Import ID, from the response of `POST /api/v1/admin/imports`.
       schema: {type: string, format: uuid}
     sessionId:
       name: id
