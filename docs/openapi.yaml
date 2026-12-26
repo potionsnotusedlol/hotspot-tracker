@@ -1745,6 +1745,38 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/auth/me:
+    get:
+      tags: [auth]
+      operationId: getCurrentUser
+      summary: The account of the caller.
+      description: |
+        **Who can call:** authorized users. Without a token, or with one that is not valid, the response is 401.
+
+        **Caching:** `Cache-Control: no-store`.
+      x-access: {minRole: USER}
+      responses:
+        '200':
+          description: The account of the access token.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: Personal data is never stored by caches.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+              example:
+                id: 3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10
+                email: ivan@example.com
+                role: USER
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
