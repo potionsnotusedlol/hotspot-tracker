@@ -2663,6 +2663,98 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/admin/users/{id}/role:
+    patch:
+      tags: [users]
+      operationId: changeUserRole
+      summary: Change the role of an account.
+      description: |
+        **Who can call:** ADMIN. The password of the caller has to be entered again: otherwise a stolen
+        access token would be enough to create a second administrator.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401, a role below ADMIN is 403 `forbidden`;
+        2. an `id` that is not a UUID is 400 `invalid-id`; a body that is missing, is not JSON, misses
+           `role` or `password`, has another role or a password longer than 128 characters is 400;
+        3. a locked account of the caller is 429 `login-locked`;
+        4. a wrong password is 403 `wrong-password`;
+        5. an unknown `id` is 404;
+        6. the account of the caller, whatever the role, is 409 `own-role`.
+
+        **One administrator always stays:** nobody changes their own role, and the role of the caller is
+        checked in the same transaction as the change, so two administrators cannot take the role from
+        each other at the same time.
+
+        **Effect.** The access tokens of the user stop working at once, the sessions stay: after
+        `POST /api/v1/auth/refresh` the client has the new role. The role the account already has changes
+        nothing, the response is 200 and the tokens stay.
+
+        **Wrong passwords** count towards the same lock as failed logins: the fifth in a row locks the
+        account for 15 minutes and is answered with 429 `login-locked`.
+
+        **Audit.** Who changed the role, of whom, the old and the new role, and when are recorded.
+      x-access: {minRole: ADMIN}
+      parameters:
+        - {$ref: '#/components/parameters/userId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoleChangeRequest' }
+            example: { role: ANALYST, password: correct horse battery }
+      responses:
+        '200':
+          description: The account after the request.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUser' }
+              example:
+                id: 3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10
+                email: ivan@example.com
+                role: ANALYST
+                enabled: true
+                createdAt: '2026-11-20T09:15:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The caller is not an ADMIN, or the password entered again is wrong.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                notAdmin:
+                  summary: The caller is not an ADMIN.
+                  value:
+                    type: /problems/forbidden
+                    title: Forbidden
+                    status: 403
+                    instance: /api/v1/admin/users/3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10/role
+                wrongPassword:
+                  summary: The password is wrong.
+                  value:
+                    type: /problems/wrong-password
+                    title: Wrong password.
+                    status: 403
+                    instance: /api/v1/admin/users/3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10/role
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The caller asks to change their own role.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/own-role
+                title: Your own role cannot be changed.
+                status: 409
+                instance: /api/v1/admin/users/3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10/role
+        '429':
+          $ref: '#/components/responses/PasswordLocked'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -3189,6 +3281,14 @@ components:
           type: string
           format: date-time
 
+    RoleChangeRequest:
+      allOf:
+        - $ref: '#/components/schemas/PasswordConfirmation'
+        - type: object
+          required: [role]
+          properties:
+            role: { $ref: '#/components/schemas/Role' }
+
     PageOfUsers:
       type: object
       required: [content, page, size, totalElements, totalPages]
@@ -3621,6 +3721,7 @@ components:
         * `import-not-finished` when the rejected rows of an import that is still running are asked for
         * `rejected-file-expired` when the file of rejected rows was deleted after its storage period
         * `version-conflict` when the values were changed by someone else since they were read
+        * `own-role` when an ADMIN asks to change their own role
         * `internal` when there is a server error
       required: [type, title, status]
       properties: 
@@ -3903,6 +4004,12 @@ components:
       required: true
       in: path
       description: Import ID, from the response of `POST /api/v1/admin/imports`.
+      schema: {type: string, format: uuid}
+    userId:
+      name: id
+      required: true
+      in: path
+      description: Account ID from `GET /api/v1/admin/users`.
       schema: {type: string, format: uuid}
     sessionId:
       name: id
