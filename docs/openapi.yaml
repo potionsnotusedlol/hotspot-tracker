@@ -200,9 +200,18 @@ paths:
         '200':
           description: Points page is accessible.
           headers:
-            ETag: { $ref: '#/components/headers/ETag' }
-            Cache-Control: { $ref: '#/components/headers/CacheControl' }
-            Vary: { $ref: '#/components/headers/VaryAuthorization' }
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
+            Cache-Control:
+              schema: { type: string }
+              description: "`public, max-age=300` for guests, `private, max-age=300` for authorized users."
+              example: public, max-age=300
+            Vary:
+              schema: { type: string }
+              description: Keeps guest and authorized responses apart in caches.
+              example: Authorization
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PageOfAccessPoints' }
@@ -431,9 +440,18 @@ paths:
         '200':
           description: Point found and information is available.
           headers:
-            ETag: { $ref: '#/components/headers/ETag' }
-            Cache-Control: { $ref: '#/components/headers/CacheControl' }
-            Vary: { $ref: '#/components/headers/VaryAuthorization' }
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
+            Cache-Control:
+              schema: { type: string }
+              description: "`public, max-age=300` for guests, `private, max-age=300` for authorized users."
+              example: public, max-age=300
+            Vary:
+              schema: { type: string }
+              description: Keeps guest and authorized responses apart in caches.
+              example: Authorization
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AccessPoint'}
@@ -536,7 +554,10 @@ paths:
         '200':
           description: Entries found. An empty array when nothing matches the filters.
           headers:
-            ETag: { $ref: '#/components/headers/ETag' }
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
             Cache-Control:
               schema: { type: string }
               description: Private, the endpoint is for authorized users only.
@@ -619,7 +640,10 @@ paths:
         '200':
           description: Both profiles, or `null` instead of them if the load is not calculated.
           headers:
-            ETag: { $ref: '#/components/headers/ETag' }
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
             Cache-Control:
               schema: { type: string }
               description: Private, the endpoint is for authorized users only.
@@ -726,7 +750,10 @@ paths:
         '200':
           description: All administrative areas.
           headers:
-            ETag: { $ref: '#/components/headers/ETag' }
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
             Cache-Control:
               schema: { type: string }
               description: Shared cache is allowed, the data is the same for everyone.
@@ -781,7 +808,10 @@ paths:
         '200':
           description: One row for each administrative area.
           headers:
-            ETag: { $ref: '#/components/headers/ETag' }
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
             Cache-Control:
               schema: { type: string }
               description: Shared cache is allowed, the data is the same for everyone.
@@ -860,9 +890,18 @@ paths:
         '200':
           description: One row for each district.
           headers:
-            ETag: { $ref: '#/components/headers/ETag' }
-            Cache-Control: { $ref: '#/components/headers/CacheControl' }
-            Vary: { $ref: '#/components/headers/VaryAuthorization' }
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
+            Cache-Control:
+              schema: { type: string }
+              description: "`public, max-age=300` for guests, `private, max-age=300` for authorized users."
+              example: public, max-age=300
+            Vary:
+              schema: { type: string }
+              description: Keeps guest and authorized responses apart in caches.
+              example: Authorization
           content:
             application/json:
               schema:
@@ -942,7 +981,10 @@ paths:
         '200':
           description: Counts for every bucket of every series.
           headers:
-            ETag: { $ref: '#/components/headers/ETag' }
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
             Cache-Control:
               schema: { type: string }
               description: Private, the endpoint is for authorized users only.
@@ -4053,25 +4095,14 @@ components:
           $ref: '#/components/schemas/LoadLevel'
           description: Level of the rounded `load`, so it always agrees with `thresholds`.
 
-  headers:
-    ETag:
-      schema: { type: string }
-      description: Version of this representation.
-      example: '"a1b2c3d4"'
-    CacheControl:
-      schema: { type: string }
-      description: "`public, max-age=300` for guests, `private, max-age=300` for authorized users."
-      example: public, max-age=300
-    VaryAuthorization:
-      schema: { type: string }
-      description: Keeps guest and authorized responses apart in caches.
-      example: Authorization
-
   responses:
     NotModified:
       description: The representation matching `If-None-Match` is still current. No body.
       headers:
-        ETag: { $ref: '#/components/headers/ETag' }
+        ETag:
+          schema: { type: string }
+          description: Version of this representation.
+          example: '"a1b2c3d4"'
 
     BadRequest:
       description: Invalid parameters of a request (format, range, mutually-exclusive parameters).
