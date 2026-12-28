@@ -10,6 +10,9 @@ info:
 
     Roles: GUEST (not authorized), USER, ANALYST, ADMIN. Each greater role inherits rules from all lower ones.
 
+    **Client header.** The Android app sends `X-Client: android` with every request: the usage statistics
+    tell its requests apart by it.
+
     **Load** (`peakLoad`, `loadLevel`, the hourly profile) is an estimate from a model, not measured
     traffic. It is the number of people per physical access point (device): the more devices a location
     has, the lower the load on each of them.
@@ -57,6 +60,8 @@ tags:
     description: Parameters of the load model.
   - name: users
     description: Accounts, managed by ADMIN.
+  - name: usage
+    description: How the system is used.
 
 security:
   - bearerAuth: []
@@ -2755,6 +2760,92 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/admin/usage:
+    get:
+      tags: [usage]
+      operationId: getUsage
+      summary: Usage of the system for a period.
+      description: |
+        **Who can call:** ADMIN.
+
+        The same numbers as in the `USAGE` report.
+
+        **Period.** `from` and `to` are dates of Moscow time, both included, `to` not before `from`, at
+        most 366 days.
+
+        | Field | Meaning |
+        |---|---|
+        | `users.total` | accounts registered by the end of the period |
+        | `users.new` | accounts registered in the period |
+        | `users.active` | accounts that made at least one request in the period |
+        | `requests.web` | pages of the web interface and REST requests without `X-Client: android` |
+        | `requests.android` | REST requests of the Android app |
+        | `requests.telegram` | commands sent to the Telegram bot |
+        | `requests.chat` | messages to the assistant, from any client |
+        | `popularAccessPoints` | up to 10 points whose card or load was opened most often |
+        | `popularDistricts` | up to 10 districts named in requests most often |
+        | `errors.client`, `errors.server` | requests answered with 4xx and with 5xx |
+
+        Every request is counted in one channel only, requests of guests included. Both lists start with
+        the most requested.
+
+        **Personal data.** Numbers only, no users and no addresses. Without data for the period the numbers
+        are zeros and the lists are empty.
+
+        **Caching:** `Cache-Control: no-store`.
+      x-access: {minRole: ADMIN}
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First day of the period, Moscow time.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          description: Last day of the period, inclusive, Moscow time.
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: The numbers for the period.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The numbers are never stored by caches.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UsageStats' }
+              example:
+                from: '2026-11-01'
+                to: '2026-11-30'
+                users: { total: 240, new: 35, active: 90 }
+                requests: { web: 12000, android: 3400, telegram: 900, chat: 150 }
+                popularAccessPoints:
+                  - { id: 1002, name: "Городской Wi-Fi", requests: 320 }
+                popularDistricts:
+                  - { id: 12, name: "Тверской", requests: 210 }
+                errors: { client: 410, server: 3 }
+        '400':
+          description: A date is missing or wrong, or the period is not allowed.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/validation-error
+                title: Invalid request parameters.
+                status: 400
+                detail: One or more parameters did not pass validation.
+                instance: /api/v1/admin/usage
+                errors:
+                  - { field: to, message: "must not be before from" }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -3300,6 +3391,50 @@ components:
         size: { type: integer, minimum: 1, description: Requested page size. }
         totalElements: { type: integer, format: int64, minimum: 0 }
         totalPages: { type: integer, minimum: 0 }
+
+    PopularItem:
+      type: object
+      required: [id, name, requests]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        requests: { type: integer, format: int64, minimum: 0 }
+
+    UsageStats:
+      type: object
+      required: [from, to, users, requests, popularAccessPoints, popularDistricts, errors]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        users:
+          type: object
+          required: [total, new, active]
+          properties:
+            total: { type: integer, format: int64, minimum: 0 }
+            new: { type: integer, format: int64, minimum: 0 }
+            active: { type: integer, format: int64, minimum: 0 }
+        requests:
+          type: object
+          required: [web, android, telegram, chat]
+          properties:
+            web: { type: integer, format: int64, minimum: 0 }
+            android: { type: integer, format: int64, minimum: 0 }
+            telegram: { type: integer, format: int64, minimum: 0 }
+            chat: { type: integer, format: int64, minimum: 0 }
+        popularAccessPoints:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/PopularItem' }
+        popularDistricts:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/PopularItem' }
+        errors:
+          type: object
+          required: [client, server]
+          properties:
+            client: { type: integer, format: int64, minimum: 0 }
+            server: { type: integer, format: int64, minimum: 0 }
 
     RegisterRequest:
       type: object
