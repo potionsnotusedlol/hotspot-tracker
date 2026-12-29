@@ -17,8 +17,7 @@ public interface GlobalExceptionHandler {
     /**
      * Returns 400 malformed_body when the request body cannot be read.
      */
-    ResponseEntity<ProblemDetails> handleMalformed(HttpMessageNotReadableException ex,
-                                                   HttpServletRequest request);
+    ResponseEntity<ProblemDetails> handleMalformed(HttpMessageNotReadableException ex, HttpServletRequest request);
 
     /**
      * Returns 500 internal_error without exposing internal details.

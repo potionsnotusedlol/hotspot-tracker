@@ -15,7 +15,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 
 /**
@@ -29,9 +28,8 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  *
  * <p>Complements {@code AuthApiContractTest}, which covers missing parts, spaces and the overall length.
  */
-@Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class AuthEmailFormatContractTest {
+class AuthEmailFormatContractTest extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "correct-horse-battery";
     private static final AtomicInteger COUNTER = new AtomicInteger();

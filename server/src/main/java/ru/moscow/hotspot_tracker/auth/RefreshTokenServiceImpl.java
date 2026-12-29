@@ -1,12 +1,11 @@
 package ru.moscow.hotspot_tracker.auth;
 
+import java.time.Instant;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
-
-import java.time.Instant;
-import java.util.UUID;
 
 /**
  * Refresh token rotation implementation (FR-AUTH-02).
@@ -22,9 +21,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
     private final TokenGenerator generator;
     private final JwtProperties properties;
 
-    public RefreshTokenServiceImpl(RefreshTokenRepository tokens,
-                                   TokenGenerator generator,
-                                   JwtProperties properties) {
+    public RefreshTokenServiceImpl(RefreshTokenRepository tokens, TokenGenerator generator, JwtProperties properties) {
         this.tokens = tokens;
         this.generator = generator;
         this.properties = properties;
@@ -63,8 +60,8 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
         String rawToken = requireToken(rawRefreshToken);
         String tokenHash = generator.hash(rawToken);
 
-        RefreshToken current = tokens.findByTokenHashForUpdate(tokenHash)
-                .orElseThrow(RefreshTokenServiceImpl::invalidRefresh);
+        RefreshToken current =
+                tokens.findByTokenHashForUpdate(tokenHash).orElseThrow(RefreshTokenServiceImpl::invalidRefresh);
         Instant now = Instant.now();
 
         if (current.getRevokedAt() != null || current.getExpiresAt().isBefore(now)) {
@@ -72,7 +69,9 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
         }
         if (current.getUsedAt() != null) {
             tokens.revokeFamily(current.getFamilyId(), now);
-            throw new ApiException(401, ErrorCode.REFRESH_TOKEN_REUSED,
+            throw new ApiException(
+                    401,
+                    ErrorCode.REFRESH_TOKEN_REUSED,
                     "Refresh token has already been used. The token family was revoked.");
         }
 
