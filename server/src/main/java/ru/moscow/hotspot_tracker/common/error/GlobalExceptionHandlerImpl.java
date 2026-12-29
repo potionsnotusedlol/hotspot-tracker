@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -31,7 +32,11 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ProblemDetails> handleApi(ApiException ex, HttpServletRequest request) {
         ProblemDetails body = problem(ex.getStatus(), ex.getCode(), ex.getDetail(), ex.getErrors(), request);
-        return ResponseEntity.status(ex.getStatus()).contentType(PROBLEM_JSON).body(body);
+        var response = ResponseEntity.status(ex.getStatus()).contentType(PROBLEM_JSON);
+        if (ex instanceof LoginLockedException locked) {
+            response.header(HttpHeaders.RETRY_AFTER, Long.toString(locked.getRetryAfterSeconds()));
+        }
+        return response.body(body);
     }
 
     @Override
@@ -117,6 +122,7 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             case TOKEN_EXPIRED -> "Access token is expired";
             case INVALID_REFRESH_TOKEN -> "Refresh token is invalid";
             case REFRESH_TOKEN_REUSED -> "Refresh token was already used";
+            case LOGIN_LOCKED -> "Too many login attempts";
             case INTERNAL_ERROR -> "Internal server error";
         };
     }

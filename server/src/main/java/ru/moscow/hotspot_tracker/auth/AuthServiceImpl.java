@@ -1,11 +1,15 @@
 package ru.moscow.hotspot_tracker.auth;
 
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import ru.moscow.hotspot_tracker.audit.AuditAction;
 import ru.moscow.hotspot_tracker.audit.AuditService;
 import ru.moscow.hotspot_tracker.auth.dto.AuthResponse;
@@ -17,6 +21,7 @@ import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
 import ru.moscow.hotspot_tracker.auth.dto.TokenResponse;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
+import ru.moscow.hotspot_tracker.common.error.LoginLockedException;
 import ru.moscow.hotspot_tracker.user.AppUser;
 import ru.moscow.hotspot_tracker.user.AppUserRepository;
 import ru.moscow.hotspot_tracker.user.Role;
@@ -47,7 +52,9 @@ public class AuthServiceImpl implements AuthService {
     private final RefreshTokenService refreshTokens;
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
+    private final LoginThrottleService loginThrottle;
     private final AuditService audit;
+    private final TransactionTemplate transactions;
 
     public AuthServiceImpl(
             AppUserRepository users,
@@ -55,13 +62,17 @@ public class AuthServiceImpl implements AuthService {
             RefreshTokenService refreshTokens,
             JwtService jwtService,
             JwtProperties jwtProperties,
-            AuditService audit) {
+            LoginThrottleService loginThrottle,
+            AuditService audit,
+            TransactionTemplate transactions) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.refreshTokens = refreshTokens;
         this.jwtService = jwtService;
         this.jwtProperties = jwtProperties;
+        this.loginThrottle = loginThrottle;
         this.audit = audit;
+        this.transactions = transactions;
     }
 
     /**
@@ -101,25 +112,35 @@ public class AuthServiceImpl implements AuthService {
      *
      * <p>An unknown email and a wrong password produce the same response
      * so that brute force cannot reveal whether an address is registered.
+     * The account lookup, counter update and token issuance must not share an outer transaction.
      */
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public LoginResponse login(LoginRequest request) {
         String email = validatedEmail(request == null ? null : request.email());
         String password = validatedPassword(request == null ? null : request.password());
         String normalized = email.toLowerCase(Locale.ROOT);
+        loginThrottle.checkAllowed(normalized);
 
         AppUser user = users.findByEmailNormalized(normalized).orElse(null);
         if (user == null || !passwordHasher.matches(password, user.getPasswordHash())) {
+            loginThrottle.onFailure(normalized).ifPresent(lockedUntil -> {
+                throw new LoginLockedException(lockedUntil, Instant.now());
+            });
             throw new ApiException(401, ErrorCode.INVALID_CREDENTIALS, "Invalid email or password.");
         }
         if (!user.isEnabled()) {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
         }
-        audit.record(user.getId(), AuditAction.LOGIN, "user", user.getId().toString(), "password");
+        return Objects.requireNonNull(transactions.execute(status -> completeLogin(user, normalized)));
+    }
+
+    private LoginResponse completeLogin(AppUser user, String normalized) {
+        loginThrottle.onSuccess(normalized);
 
         String refreshToken = refreshTokens.issue(user.getId());
         String accessToken = jwtService.issueAccessToken(principalOf(user));
+        audit.record(user.getId(), AuditAction.LOGIN, "user", user.getId().toString(), "password");
 
         return new LoginResponse(
                 user.getId(),

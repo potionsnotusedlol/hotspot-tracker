@@ -54,3 +54,9 @@ ops/testdata-generator/output/
 # Logs
 *.log
 logs/
+
+# Generated reports and other local files
+var/
+
+# Nested repository with local data (not part of the project)
+hotspot-tracker/
