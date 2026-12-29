@@ -36,6 +36,8 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
         var response = ResponseEntity.status(ex.getStatus()).contentType(PROBLEM_JSON);
         if (ex instanceof RetryAfterException delayed) {
             response.header(HttpHeaders.RETRY_AFTER, Long.toString(delayed.getRetryAfterSeconds()));
+        } else if (ex instanceof RateLimitException limited) {
+            response.header(HttpHeaders.RETRY_AFTER, Long.toString(limited.getRetryAfterSeconds()));
         }
         return response.body(body);
     }
@@ -102,7 +104,9 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
     /** Builds an RFC 9457 body with relative type and instance. */
     private static ProblemDetails problem(
             int status, ErrorCode code, String detail, Map<String, String> errors, HttpServletRequest request) {
-        String slug = code.name().toLowerCase(Locale.ROOT).replace('_', '-');
+        String slug = code == ErrorCode.VALIDATION_ERROR
+                ? "validation-error"
+                : code.name().toLowerCase(Locale.ROOT).replace('_', '-');
         return new ProblemDetails(
                 URI.create("/problems/" + slug),
                 title(code),
@@ -130,9 +134,11 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             case TOKEN_EXPIRED -> "Access token is expired";
             case INVALID_REFRESH_TOKEN -> "Refresh token is invalid";
             case OAUTH_NOT_CONFIGURED -> "OAuth provider is not configured";
-            case INVALID_OAUTH_STATE -> "OAuth state is invalid";
+            case INVALID_OAUTH_STATE -> "The login has to be started again.";
+            case OAUTH_DENIED -> "The provider has refused the login.";
             case OAUTH_ACCOUNT_LINK_REQUIRED -> "Account linking is required";
             case OAUTH_PROVIDER_ERROR -> "Identity provider rejected the request";
+            case VALIDATION_ERROR -> "Invalid request parameters.";
             case REFRESH_TOKEN_REUSED -> "Refresh token was already used";
             case INVALID_LINK_CODE -> "Telegram link code is invalid";
             case TELEGRAM_ALREADY_LINKED -> "Telegram account is already linked";

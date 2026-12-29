@@ -41,6 +41,6 @@ public class OAuthStateService {
     }
 
     static ApiException invalidState() {
-        return new ApiException(401, ErrorCode.INVALID_OAUTH_STATE, "OAuth state is invalid.");
+        return new ApiException(400, ErrorCode.INVALID_OAUTH_STATE, "OAuth state is invalid.");
     }
 }

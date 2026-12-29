@@ -3,6 +3,7 @@ package ru.moscow.hotspot_tracker.auth;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Base64;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,14 +36,21 @@ public class OAuthLoginService {
     }
 
     @Transactional(propagation = Propagation.NEVER)
-    public LoginResponse callback(String providerName, String code, String state, String cookieState) {
+    public LoginResponse callback(String providerName, String code, String state, String error, String cookieState) {
         OAuthIdentityProvider provider = providers.require(providerName);
+        requireLength(state, 512, "state");
+        requireLength(code, 2048, "code");
+        requireLength(error, 128, "error");
         if (!sameState(cookieState, state)) {
             throw OAuthStateService.invalidState();
         }
         String verifier = states.consume(provider.name(), state);
+        if (error != null && !error.isBlank()) {
+            throw new ApiException(400, ErrorCode.OAUTH_DENIED, "The provider has refused the login.");
+        }
         if (code == null || code.isBlank()) {
-            throw OAuthStateService.invalidState();
+            throw new ApiException(
+                    400, ErrorCode.VALIDATION_ERROR, "Invalid request parameters.", Map.of("code", "is required"));
         }
         OAuthIdentity identity = provider.exchange(code, verifier);
         if (identity.subject() == null
@@ -54,9 +62,19 @@ public class OAuthLoginService {
             throw new ApiException(502, ErrorCode.OAUTH_PROVIDER_ERROR, "The identity provider rejected the request.");
         }
         if (!identity.emailVerified()) {
-            throw new ApiException(403, ErrorCode.FORBIDDEN, "The provider did not confirm the email.");
+            throw new ApiException(403, ErrorCode.EMAIL_NOT_VERIFIED, "The provider did not confirm the email.");
         }
         return sessions.signIn(provider.name(), identity);
+    }
+
+    private static void requireLength(String value, int maximum, String field) {
+        if (value != null && value.length() > maximum) {
+            throw new ApiException(
+                    400,
+                    ErrorCode.VALIDATION_ERROR,
+                    "Invalid request parameters.",
+                    Map.of(field, "must be at most " + maximum + " characters"));
+        }
     }
 
     private static boolean sameState(String cookieState, String queryState) {

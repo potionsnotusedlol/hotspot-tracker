@@ -1,5 +1,6 @@
 package ru.moscow.hotspot_tracker.auth;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Duration;
 import org.springframework.http.CacheControl;
@@ -25,9 +26,11 @@ public class OAuthController {
     private static final String COOKIE_PATH = "/api/v1/auth/oauth";
 
     private final OAuthLoginService oauth;
+    private final OAuthIpLimiter limits;
 
-    public OAuthController(OAuthLoginService oauth) {
+    public OAuthController(OAuthLoginService oauth, OAuthIpLimiter limits) {
         this.oauth = oauth;
+        this.limits = limits;
     }
 
     /**
@@ -36,7 +39,10 @@ public class OAuthController {
      * someone else could hand their callback to this browser.
      */
     @GetMapping("/{provider}/start")
-    public OAuthStartResponse start(@PathVariable String provider, HttpServletResponse response) {
+    public OAuthStartResponse start(
+            @PathVariable String provider, HttpServletRequest request, HttpServletResponse response) {
+        // The servlet container resolves the client. Forwarded headers are not read here.
+        limits.check(OAuthIpLimiter.START, request.getRemoteAddr());
         OAuthStartResponse body = oauth.start(provider);
         response.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noStore().getHeaderValue());
         response.addHeader(
@@ -50,10 +56,13 @@ public class OAuthController {
             @PathVariable String provider,
             @RequestParam(required = false) String code,
             @RequestParam(required = false) String state,
+            @RequestParam(required = false) String error,
             @CookieValue(name = STATE_COOKIE, required = false) String cookieState,
+            HttpServletRequest request,
             HttpServletResponse response) {
+        limits.check(OAuthIpLimiter.CALLBACK, request.getRemoteAddr());
         response.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noStore().getHeaderValue());
-        LoginResponse body = oauth.callback(provider, code, state, cookieState);
+        LoginResponse body = oauth.callback(provider, code, state, error, cookieState);
         response.addHeader(
                 HttpHeaders.SET_COOKIE, stateCookie("", Duration.ZERO).toString());
         return body;

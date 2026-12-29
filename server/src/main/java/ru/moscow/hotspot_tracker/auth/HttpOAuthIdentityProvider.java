@@ -102,7 +102,7 @@ public class HttpOAuthIdentityProvider implements OAuthIdentityProvider {
                     .body(form)
                     .retrieve()
                     .body(String.class);
-            String accessToken = parseBody(tokenBody).path("access_token").asText("");
+            String accessToken = text(parseBody(tokenBody).path("access_token"));
             if (accessToken.isBlank()) {
                 throw providerError(null);
             }
@@ -132,21 +132,29 @@ public class HttpOAuthIdentityProvider implements OAuthIdentityProvider {
 
     private OAuthIdentity readIdentity(JsonNode info) {
         if (yandex) {
-            String email = info.path("default_email").asText("");
+            String email = text(info.path("default_email"));
             boolean verified = info.path("email_verified").asBoolean(false);
+            // Yandex ID does not return a verification boolean. With the email right, `emails` is documented as the
+            // user's addresses and currently contains only the default address:
+            // https://yandex.ru/dev/id/doc/en/user-information
             if (info.path("emails").isArray()) {
                 for (JsonNode item : info.path("emails")) {
-                    if (email.equals(item.asText())) {
+                    if (email.equals(text(item))) {
                         verified = true;
                     }
                 }
             }
-            return new OAuthIdentity(info.path("id").asText(""), email, verified);
+            return new OAuthIdentity(text(info.path("id")), email, verified);
         }
         return new OAuthIdentity(
-                info.path("sub").asText(""),
-                info.path("email").asText(""),
+                text(info.path("sub")),
+                text(info.path("email")),
                 info.path("email_verified").asBoolean(false));
+    }
+
+    private static String text(JsonNode node) {
+        String value = node.asString();
+        return value == null ? "" : value;
     }
 
     private static String encode(String value) {
