@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.Supplier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -63,12 +62,12 @@ public class TelegramLinkServiceImpl implements TelegramLinkService {
     @Override
     @Transactional(propagation = Propagation.NEVER)
     public TelegramLinkCodeResponse issue(UUID userId, String password) {
-        confirmPassword(userId, password);
-        return Objects.requireNonNull(transactions.execute(status -> issueCode(userId)));
+        long version = confirmPassword(userId, password);
+        return Objects.requireNonNull(transactions.execute(status -> issueCode(userId, version)));
     }
 
-    private TelegramLinkCodeResponse issueCode(UUID userId) {
-        lockAccount(userId, TelegramLinkServiceImpl::unauthorized);
+    private TelegramLinkCodeResponse issueCode(UUID userId, long checkedVersion) {
+        requireCurrentPassword(userId, checkedVersion);
         Instant now = Instant.now();
         List<Instant> issued = codes.recentIssueTimes(userId, now.minus(ISSUE_WINDOW));
         if (issued.size() >= ISSUE_LIMIT) {
@@ -96,8 +95,11 @@ public class TelegramLinkServiceImpl implements TelegramLinkService {
             throw invalid();
         }
         String hash = tokens.hash(rawCode.trim());
-        UUID userId = codes.findUserIdByHash(hash).orElseThrow(TelegramLinkServiceImpl::invalid);
-        lockAccount(userId, TelegramLinkServiceImpl::invalid);
+        UUID userId = codes.findUserIdByHash(hash)
+                .flatMap(users::findForUpdate)
+                .filter(AppUser::isEnabled)
+                .orElseThrow(TelegramLinkServiceImpl::invalid)
+                .getId();
         TelegramLinkCode code = codes.findByCodeHashForUpdate(hash).orElseThrow(TelegramLinkServiceImpl::invalid);
         Instant now = Instant.now();
         if (code.getUsedAt() != null || !code.getExpiresAt().isAfter(now)) {
@@ -108,8 +110,8 @@ public class TelegramLinkServiceImpl implements TelegramLinkService {
                 throw alreadyLinked(null);
             }
         });
-        TelegramAccount account = accounts.findById(code.getUserId()).orElseGet(TelegramAccount::new);
-        account.setUserId(code.getUserId());
+        TelegramAccount account = accounts.findById(userId).orElseGet(TelegramAccount::new);
+        account.setUserId(userId);
         account.setTelegramId(telegramId);
         account.setLinkedAt(now);
         try {
@@ -124,21 +126,33 @@ public class TelegramLinkServiceImpl implements TelegramLinkService {
     @Override
     @Transactional(propagation = Propagation.NEVER)
     public void unlink(UUID userId, String password) {
-        confirmPassword(userId, password);
+        long version = confirmPassword(userId, password);
         transactions.executeWithoutResult(status -> {
-            lockAccount(userId, TelegramLinkServiceImpl::unauthorized);
-            accounts.deleteById(userId);
-            codes.cancelActive(userId, Instant.now());
+            requireCurrentPassword(userId, version);
+            removeLink(userId);
         });
     }
 
-    private void lockAccount(UUID userId, Supplier<ApiException> onUnavailable) {
-        if (users.findForTelegramUpdate(userId).filter(AppUser::isEnabled).isEmpty()) {
-            throw onUnavailable.get();
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void revokeForPasswordReset(UUID userId) {
+        removeLink(userId);
+    }
+
+    private void removeLink(UUID userId) {
+        accounts.deleteById(userId);
+        codes.cancelActive(userId, Instant.now());
+    }
+
+    private void requireCurrentPassword(UUID userId, long checkedVersion) {
+        if (users.findForUpdate(userId)
+                .filter(user -> user.isEnabled() && user.getTokenVersion() == checkedVersion)
+                .isEmpty()) {
+            throw unauthorized();
         }
     }
 
-    private void confirmPassword(UUID userId, String password) {
+    private long confirmPassword(UUID userId, String password) {
         if (password == null || password.isEmpty() || password.length() > 128) {
             throw new ApiException(400, ErrorCode.VALIDATION_FAILED, "Password must be 1 to 128 characters.");
         }
@@ -153,6 +167,7 @@ public class TelegramLinkServiceImpl implements TelegramLinkService {
             throw new ApiException(403, ErrorCode.WRONG_PASSWORD, "The current password is incorrect.");
         }
         throttle.onSuccess(email);
+        return user.getTokenVersion();
     }
 
     private static ApiException unauthorized() {

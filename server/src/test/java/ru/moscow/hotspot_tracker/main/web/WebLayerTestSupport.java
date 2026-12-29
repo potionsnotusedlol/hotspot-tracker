@@ -13,7 +13,12 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import ru.moscow.hotspot_tracker.audit.AuditEventRepository;
+import ru.moscow.hotspot_tracker.auth.EmailTokenRepository;
 import ru.moscow.hotspot_tracker.auth.JwtService;
+import ru.moscow.hotspot_tracker.auth.LoginThrottleRepository;
+import ru.moscow.hotspot_tracker.auth.TelegramAccountRepository;
+import ru.moscow.hotspot_tracker.auth.TelegramLinkCodeRepository;
 import ru.moscow.hotspot_tracker.common.error.GlobalExceptionHandlerImpl;
 import ru.moscow.hotspot_tracker.common.security.JwtAuthenticationFilter;
 import ru.moscow.hotspot_tracker.main.report.ReportService;
@@ -47,6 +52,14 @@ import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
             HomeController.class, MapController.class, ProfileController.class, ReportController.class,
             StatsController.class, WebAuthController.class, SharedModelAdvice.class, WebErrorAdvice.class,
             SecurityConfig.class, WebjarAssets.class, GlobalExceptionHandlerImpl.class, JwtAuthenticationFilter.class
+        })
+@MockitoBean(
+        types = {
+            AuditEventRepository.class,
+            EmailTokenRepository.class,
+            LoginThrottleRepository.class,
+            TelegramAccountRepository.class,
+            TelegramLinkCodeRepository.class
         })
 abstract class WebLayerTestSupport {
 

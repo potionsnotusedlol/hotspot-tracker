@@ -11,4 +11,7 @@ public interface TelegramLinkService {
     void confirm(String code, Long telegramId);
 
     void unlink(UUID userId, String password);
+
+    /** Removes the link and pending codes in the verified password-reset transaction. */
+    void revokeForPasswordReset(UUID userId);
 }

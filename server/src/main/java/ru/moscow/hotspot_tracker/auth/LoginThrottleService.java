@@ -24,4 +24,7 @@ public interface LoginThrottleService {
      * Clears the counter after a successful login.
      */
     void onSuccess(String emailNormalized);
+
+    /** A verified password reset removes the counter, including any active lock. */
+    void clearAfterPasswordReset(String emailNormalized);
 }
