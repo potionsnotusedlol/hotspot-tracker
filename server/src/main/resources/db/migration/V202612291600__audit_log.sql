@@ -6,7 +6,7 @@ CREATE TABLE audit_log (
     action      varchar(40) NOT NULL,
     target_type varchar(40),
     target_id   varchar(64),
-    details     text NOT NULL DEFAULT '{}',
+    details     jsonb NOT NULL DEFAULT '{}',
     created_at  timestamptz NOT NULL DEFAULT now()
 );
 

@@ -1,7 +1,6 @@
 package ru.moscow.hotspot_tracker.audit;
 
 import jakarta.persistence.Column;
-import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -14,6 +13,8 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * One audit record. Detail must not contain passwords or tokens (FR-AUTH-08).
@@ -39,8 +40,8 @@ public class AuditEvent {
     @Column(name = "target_id", length = 64)
     private String targetId;
 
-    @Convert(converter = AuditDetailsConverter.class)
-    @Column(nullable = false)
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(nullable = false, columnDefinition = "jsonb")
     private Map<String, Object> details = new LinkedHashMap<>();
 
     @Column(name = "created_at", nullable = false, updatable = false)

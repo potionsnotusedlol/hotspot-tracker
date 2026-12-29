@@ -10,6 +10,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -23,7 +24,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import ru.moscow.hotspot_tracker.audit.AuditAction;
+import ru.moscow.hotspot_tracker.audit.AuditEventRepository;
 import ru.moscow.hotspot_tracker.audit.AuditLogCleanup;
+import ru.moscow.hotspot_tracker.audit.AuditService;
 import ru.moscow.hotspot_tracker.auth.Argon2PasswordHasher;
 
 /**
@@ -51,6 +55,12 @@ class AuditLogContractTest extends AbstractIntegrationTest {
 
     @Autowired
     AuditLogCleanup cleanup;
+
+    @Autowired
+    AuditService journal;
+
+    @Autowired
+    AuditEventRepository events;
 
     @MockitoSpyBean
     Argon2PasswordHasher passwordHasher;
@@ -135,7 +145,7 @@ class AuditLogContractTest extends AbstractIntegrationTest {
         String access = login.read("$.accessToken");
         String refresh = login.read("$.refreshToken");
 
-        List<String> details = jdbc.queryForList("SELECT details FROM audit_log", String.class);
+        List<String> details = jdbc.queryForList("SELECT details::text FROM audit_log", String.class);
 
         assertThat(details)
                 .noneMatch(detail -> detail.contains(PASSWORD) || detail.contains(access) || detail.contains(refresh));
@@ -274,6 +284,26 @@ class AuditLogContractTest extends AbstractIntegrationTest {
                 token(registered("ADMIN")));
 
         assertValidation(response, "from");
+    }
+
+    @Test
+    void detailsKeepNestedValuesAndControlCharacters() {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("note", "first\nsecond\t\"quoted\"");
+        details.put("old", Map.of("houseRadius", 100));
+        details.put("new", Map.of("houseRadius", 250, "enabled", true));
+        UUID actor = UUID.randomUUID();
+
+        journal.record(actor, AuditAction.MODEL_PARAMETERS_CHANGED, null, null, details);
+
+        Map<String, Object> stored = events.findAll().stream()
+                .filter(event -> actor.equals(event.getActorId()))
+                .findFirst()
+                .orElseThrow()
+                .getDetails();
+        assertThat(stored.get("note")).isEqualTo("first\nsecond\t\"quoted\"");
+        assertThat(stored.get("old")).isEqualTo(Map.of("houseRadius", 100));
+        assertThat(stored.get("new")).isEqualTo(Map.of("houseRadius", 250, "enabled", true));
     }
 
     @Test
