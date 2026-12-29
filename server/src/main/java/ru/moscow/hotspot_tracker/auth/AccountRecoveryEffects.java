@@ -1,5 +1,6 @@
 package ru.moscow.hotspot_tracker.auth;
 
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -32,6 +33,6 @@ public class AccountRecoveryEffects {
         throttle.clearAfterPasswordReset(normalizedEmail);
         telegram.revokeForPasswordReset(userId);
         refreshTokens.revokeAllForUser(userId);
-        audit.record(userId, AuditAction.PASSWORD_RESET, "user", userId.toString(), null);
+        audit.record(userId, AuditAction.PASSWORD_RESET, "USER", userId.toString(), Map.of());
     }
 }

@@ -301,14 +301,24 @@ class AccountRecoveryContractTest extends AbstractIntegrationTest {
                         ApiException.class,
                         error -> assertThat(error.getCode()).isEqualTo(ErrorCode.INVALID_LINK_CODE));
         assertThat(jdbc.queryForList(
-                        "SELECT actor_id, target_type, detail FROM audit_log WHERE action = 'PASSWORD_RESET'"
-                                + " AND target_id = ?",
-                        userId.toString()))
+                        "SELECT target_type, target_id, details::text AS details FROM audit_log"
+                                + " WHERE action = 'LOGIN' AND actor_id = ?",
+                        userId))
                 .singleElement()
                 .satisfies(event -> {
-                    assertThat(event.get("actor_id")).isEqualTo(userId);
-                    assertThat(event.get("target_type")).isEqualTo("user");
-                    assertThat(event.get("detail")).isNull();
+                    assertThat(event.get("target_type")).isNull();
+                    assertThat(event.get("target_id")).isNull();
+                    assertThat(event.get("details")).isEqualTo("{}");
+                });
+        assertThat(jdbc.queryForList(
+                        "SELECT target_type, target_id, details::text AS details FROM audit_log"
+                                + " WHERE action = 'PASSWORD_RESET' AND actor_id = ?",
+                        userId))
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.get("target_type")).isEqualTo("USER");
+                    assertThat(event.get("target_id")).isEqualTo(userId.toString());
+                    assertThat(event.get("details")).isEqualTo("{}");
                 });
         assertThat(login(email, NEW_PASSWORD).status()).isEqualTo(200);
     }

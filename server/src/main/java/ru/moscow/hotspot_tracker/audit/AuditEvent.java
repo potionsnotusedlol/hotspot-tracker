@@ -10,7 +10,11 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * One audit record. Detail must not contain passwords or tokens (FR-AUTH-08).
@@ -36,8 +40,9 @@ public class AuditEvent {
     @Column(name = "target_id", length = 64)
     private String targetId;
 
-    @Column(length = 500)
-    private String detail;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(nullable = false, columnDefinition = "jsonb")
+    private Map<String, Object> details = new LinkedHashMap<>();
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -85,12 +90,12 @@ public class AuditEvent {
         this.targetId = targetId;
     }
 
-    public String getDetail() {
-        return detail;
+    public Map<String, Object> getDetails() {
+        return details;
     }
 
-    public void setDetail(String detail) {
-        this.detail = detail;
+    public void setDetails(Map<String, Object> details) {
+        this.details = details == null ? new LinkedHashMap<>() : details;
     }
 
     public Instant getCreatedAt() {

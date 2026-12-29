@@ -12,15 +12,18 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * REST API security configuration (FR-AUTH-01, FR-AUTH-04).
+ * Security configuration (FR-AUTH-01, FR-AUTH-04).
  *
- * <p>The API is stateless and uses bearer credentials in the Authorization header rather than
- * cookies. The CSRF exception is scoped to the API and actuator; browser pages keep the protection
- * provided by the web chain. {@link JwtAuthenticationFilter} maps the token to {@code ROLE_<role>}.
+ * <p>The API chain is stateless: the client sends an access token in the
+ * Authorization header, which a browser does not attach on its own.
+ * CSRF protection does not help those requests, so it is ignored only
+ * for {@code /api/**} and {@code /actuator/**}. This chain does not match
+ * browser pages: the web module owns that chain and keeps CSRF.
  *
- * <p>The role hierarchy is defined explicitly: ADMIN includes ANALYST and USER,
- * ANALYST includes USER, USER includes GUEST. Therefore "USER and above"
- * uses {@code hasAnyRole("USER", "ANALYST", "ADMIN")}.
+ * <p>{@link JwtAuthenticationFilter} turns the token into {@code ROLE_<role>},
+ * after which both URL rules and {@code @PreAuthorize} work.
+ * ADMIN includes ANALYST and USER, ANALYST includes USER, USER includes GUEST,
+ * so "USER and above" is {@code hasAnyRole("USER", "ANALYST", "ADMIN")}.
  */
 @Configuration
 @EnableWebSecurity
@@ -40,6 +43,10 @@ public class SecurityConfig {
         this.accessDeniedHandler = accessDeniedHandler;
     }
 
+    /**
+     * Stateless API. CSRF is not disabled for the whole application:
+     * it is skipped only for paths this chain matches.
+     */
     @Bean
     @Order(1)
     public SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
@@ -58,8 +65,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/password/forgot",
                                 "/api/v1/auth/password/reset",
                                 "/actuator/health",
-                                "/actuator/health/**",
-                                "/error")
+                                "/actuator/health/**")
                         .permitAll()
                         .requestMatchers(
                                 "/api/v1/auth/me", "/api/v1/auth/telegram/link-code", "/api/v1/auth/telegram/unlink")

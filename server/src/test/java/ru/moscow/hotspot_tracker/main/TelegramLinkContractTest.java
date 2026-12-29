@@ -134,7 +134,7 @@ class TelegramLinkContractTest extends AbstractIntegrationTest {
         links.confirm(issueCode(signedIn()), telegramId);
 
         String otherCode = issueCode(signedIn());
-        ApiException conflict = catchThrowableOfType(() -> links.confirm(otherCode, telegramId), ApiException.class);
+        ApiException conflict = catchThrowableOfType(ApiException.class, () -> links.confirm(otherCode, telegramId));
         assertThat(conflict.getStatus()).isEqualTo(409);
         assertThat(conflict.getCode()).isEqualTo(ErrorCode.TELEGRAM_ALREADY_LINKED);
     }
@@ -145,7 +145,7 @@ class TelegramLinkContractTest extends AbstractIntegrationTest {
         links.confirm(issueCode(signedIn()), taken);
         String code = issueCode(signedIn());
 
-        assertThat(catchThrowableOfType(() -> links.confirm(code, taken), ApiException.class)
+        assertThat(catchThrowableOfType(ApiException.class, () -> links.confirm(code, taken))
                         .getCode())
                 .isEqualTo(ErrorCode.TELEGRAM_ALREADY_LINKED);
 
@@ -253,7 +253,7 @@ class TelegramLinkContractTest extends AbstractIntegrationTest {
     }
 
     private void assertRejectedCode(String code, Long telegramId) {
-        ApiException error = catchThrowableOfType(() -> links.confirm(code, telegramId), ApiException.class);
+        ApiException error = catchThrowableOfType(ApiException.class, () -> links.confirm(code, telegramId));
         assertThat(error.getStatus()).isEqualTo(401);
         assertThat(error.getCode()).isEqualTo(ErrorCode.INVALID_LINK_CODE);
     }

@@ -1,5 +1,7 @@
 package ru.moscow.hotspot_tracker.audit;
 
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,10 +27,16 @@ public class AuditController {
 
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public AuditPageResponse list(
+    public ResponseEntity<AuditPageResponse> list(
             @AuthenticationPrincipal AuthenticatedUser actor,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        return audit.list(actor, page, size);
+            @RequestParam(required = false) String action,
+            @RequestParam(required = false) String actorId,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(defaultValue = "0") String page,
+            @RequestParam(defaultValue = "20") String size) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(audit.list(actor, AuditQueryParser.parse(action, actorId, from, to, page, size)));
     }
 }

@@ -1,5 +1,6 @@
 package ru.moscow.hotspot_tracker.auth;
 
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,12 +47,13 @@ public class AccountSessionService {
         requireEnabled(user);
         throttle.onSuccess(user.getEmailNormalized());
         String refreshToken = refreshTokens.issue(id);
-        audit.record(id, AuditAction.LOGIN, "user", id.toString(), "password");
+        String accessToken = accessToken(user);
+        audit.record(id, AuditAction.LOGIN, null, null, Map.of());
         return new LoginResponse(
                 id,
                 user.getEmail(),
                 user.getRole(),
-                accessToken(user),
+                accessToken,
                 refreshToken,
                 "Bearer",
                 properties.getAccessTtl().toSeconds(),
