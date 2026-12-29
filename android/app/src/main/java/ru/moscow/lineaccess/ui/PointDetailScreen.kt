@@ -62,7 +62,9 @@ internal fun PointDetailScreen(
                     Text(point.value.name, Modifier.semantics { heading() },
                         style = type.headlineLarge, color = colors.onBackground)
                     PointFacts(point.value)
-                    PointPanel(R.string.point_location) { PointMap(point.value.location, loadMap) }
+                    PointPanel(R.string.point_location) {
+                        PointMap(point.value.location, point.value.status, loadMap)
+                    }
                     PointPanel(R.string.point_stops) { Stops(state.stops) }
                     PointPanel(R.string.point_hourly) {
                         Text(stringResource(R.string.point_estimate_note), style = type.bodyMedium,
@@ -107,7 +109,7 @@ private fun PointPanel(title: Int, content: @Composable ColumnScope.() -> Unit) 
 @Composable
 private fun PointFacts(point: AccessPoint) = PointPanel(R.string.point_facts) {
     Fact(R.string.point_address, point.address)
-    Fact(R.string.point_borough, point.admArea?.shortName ?: stringResource(R.string.point_area_unknown))
+    Fact(R.string.point_adm_area, point.admArea?.shortName ?: stringResource(R.string.point_area_unknown))
     Fact(R.string.point_district, point.district?.name ?: stringResource(R.string.point_area_unknown))
     val status = when (point.status) {
         AccessPointStatus.ACTIVE -> R.string.point_active

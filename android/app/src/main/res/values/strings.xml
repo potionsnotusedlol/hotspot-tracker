@@ -22,7 +22,7 @@
     <string name="point_not_found">Точка доступа не найдена.</string>
     <string name="point_facts">Основные данные</string>
     <string name="point_address">Адрес</string>
-    <string name="point_borough">Округ</string>
+    <string name="point_adm_area">Округ</string>
     <string name="point_district">Район</string>
     <string name="point_area_unknown">Не указан</string>
     <string name="point_status">Состояние</string>
