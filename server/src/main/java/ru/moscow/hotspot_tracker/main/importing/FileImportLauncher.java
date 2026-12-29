@@ -25,13 +25,14 @@ public class FileImportLauncher implements ImportLauncher {
     private final ImportJobJournal journal;
     private final JdbcTemplate db;
     private final Path directory;
+    private final org.springframework.beans.factory.ObjectProvider<ImportPublication.Calculations> calculations;
 
     public FileImportLauncher(
             ImportJobJournal journal,
-            JdbcTemplate db,
+            JdbcTemplate db,org.springframework.beans.factory.ObjectProvider<ImportPublication.Calculations> calculations,
             @Value("${hotspot.imports.directory:../var/imports}") String directory) {
         this.journal = journal;
-        this.db = db;
+        this.db = db;this.calculations=calculations;
         this.directory = Path.of(directory).toAbsolutePath().normalize();
     }
 
@@ -94,6 +95,9 @@ public class FileImportLauncher implements ImportLauncher {
                     dataset))) throw conflict();
             var format = new CsvFormatResolver().resolve(file, options);
             var headers = ImportFiles.headers(file, format.charset(), format.delimiter(), dataset);
+            if(!"ACCESS_POINTS".equals(dataset)||calculations.getIfAvailable()==null
+                || !Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT FROM adm_area) AND EXISTS(SELECT FROM district)",Boolean.class)))
+                throw new ApiException(503,ErrorCode.IMPORT_UNAVAILABLE,"Dataset processing is unavailable");
             var input = new ImportJobJournal.Input(
                     file.toString(),
                     version,
