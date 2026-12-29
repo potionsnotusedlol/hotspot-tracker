@@ -1,5 +1,4 @@
-//! Loading of prepared Wi-Fi rows (FR-IMP-04). The target tables are not in the migrations yet, so
-//! the test creates them as the FR-DB-02 contract describes them.
+//! Loading of prepared Wi-Fi rows (FR-IMP-04) into the schema of the FR-DB-02 migrations.
 
 mod common;
 
@@ -9,22 +8,6 @@ use hotspot_server::importing::mapper::MappedRecord;
 use hotspot_server::importing::stages::{MergeResult, RowSource, WifiImportLoader};
 use sqlx::PgPool;
 use uuid::Uuid;
-
-const SCHEMA: &str = "
-CREATE EXTENSION IF NOT EXISTS postgis;
-CREATE TABLE wifi_access_point (
-    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    external_id text NOT NULL UNIQUE, name text NOT NULL, address text NOT NULL,
-    geom geometry(Point, 4326) NOT NULL, status text NOT NULL,
-    access_point_count integer NOT NULL, coverage_radius_m integer NOT NULL,
-    network_name text NOT NULL, access_type text NOT NULL,
-    source_updated_at date, ao_id integer, district_id integer);
-CREATE TABLE wifi_access_point_stage (
-    job_id uuid NOT NULL, record_number bigint NOT NULL, source_line bigint NOT NULL,
-    external_id text, name text, address text, longitude text, latitude text, status text,
-    access_point_count text, coverage_radius_m text, network_name text, access_type text,
-    source_updated_at text, ao_id text, district_id text,
-    PRIMARY KEY (job_id, record_number));";
 
 /// Rows handed out one by one; `fail_at_end` stands for a source that cannot be read further.
 struct Rows {
@@ -63,10 +46,17 @@ fn row(number: u64, external_id: &str, name: &str) -> MappedRecord {
     }
 }
 
-async fn database() -> TestApp {
-    let app = TestApp::start().await;
-    sqlx::raw_sql(SCHEMA).execute(&app.pool).await.unwrap();
-    app
+/// A finished job: the staging rows belong to a job of the journal.
+async fn job(pool: &PgPool) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO import_job(dataset, file_name, source_encoding, source_delimiter, \
+         mapping_snapshot, status, started_at, finished_at, stage, failure_reason) \
+         VALUES ('ACCESS_POINTS', 'wifi.csv', 'UTF-8', ';', '{}', 'FAILED', now(), now(), \
+         'READING', 'x') RETURNING id",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 /// Loads the rows in one transaction that is committed only on success.
@@ -75,9 +65,10 @@ async fn load(pool: &PgPool, rows: Vec<MappedRecord>, fail: bool) -> anyhow::Res
         rows: rows.into_iter(),
         fail_at_end: fail,
     };
+    let job = job(pool).await;
     let mut transaction = pool.begin().await?;
     let result = PostgresWifiImportLoader
-        .load(&mut transaction, Uuid::new_v4(), &mut source)
+        .load(&mut transaction, job, &mut source)
         .await;
     if result.is_ok() {
         transaction.commit().await?;
@@ -93,7 +84,7 @@ fn counts(inserted: u64, updated: u64) -> MergeResult {
 
 #[tokio::test]
 async fn new_locations_are_inserted_and_known_ones_updated_in_place() {
-    let app = database().await;
+    let app = TestApp::start().await;
     let mut first = row(3, "a", "First");
     first
         .values
@@ -108,7 +99,8 @@ async fn new_locations_are_inserted_and_known_ones_updated_in_place() {
     assert_eq!(load(&app.pool, again, false).await.unwrap(), counts(1, 1));
     let found: (i64, String, f64, f64, String, String, String, bool, bool) = sqlx::query_as(
         "SELECT id, name, ST_X(geom), ST_Y(geom), network_name, access_type, address, \
-         source_updated_at IS NULL, ao_id IS NULL FROM wifi_access_point WHERE external_id = 'a'",
+         source_updated_at IS NULL, adm_area_id IS NULL FROM wifi_access_point \
+         WHERE external_id = 'a'",
     )
     .fetch_one(&app.pool)
     .await
@@ -135,11 +127,15 @@ async fn new_locations_are_inserted_and_known_ones_updated_in_place() {
 
 #[tokio::test]
 async fn rows_of_other_jobs_are_left_alone_and_an_empty_input_changes_nothing() {
-    let app = database().await;
+    let app = TestApp::start().await;
+    let other = job(&app.pool).await;
     sqlx::query(
-        "INSERT INTO wifi_access_point_stage (job_id, record_number, source_line, external_id) \
-         VALUES (gen_random_uuid(), 1, 3, 'other')",
+        "INSERT INTO wifi_access_point_stage (job_id, record_number, source_line, external_id, \
+         name, address, longitude, latitude, status, access_point_count, coverage_radius_m, \
+         network_name, access_type) \
+         VALUES ($1, 1, 3, 'other', '', '', '', '', '', '', '', '', '')",
     )
+    .bind(other)
     .execute(&app.pool)
     .await
     .unwrap();
@@ -157,7 +153,7 @@ async fn rows_of_other_jobs_are_left_alone_and_an_empty_input_changes_nothing() 
 
 #[tokio::test]
 async fn a_large_input_is_sent_in_pieces() {
-    let app = database().await;
+    let app = TestApp::start().await;
     let rows = (0..3000)
         .map(|n| row(n + 1, &n.to_string(), "Point"))
         .collect();
@@ -166,7 +162,7 @@ async fn a_large_input_is_sent_in_pieces() {
 
 #[tokio::test]
 async fn a_failure_leaves_nothing_behind() {
-    let app = database().await;
+    let app = TestApp::start().await;
     let mut incomplete = row(2, "b", "Second");
     incomplete.values.retain(|(key, _)| key != "latitude");
     let error = load(&app.pool, vec![row(1, "a", "First"), incomplete], false)
@@ -199,7 +195,7 @@ async fn a_failure_leaves_nothing_behind() {
 
 #[tokio::test]
 async fn a_transaction_is_required() {
-    let app = database().await;
+    let app = TestApp::start().await;
     let mut connection = app.pool.acquire().await.unwrap();
     let mut source = Rows {
         rows: Vec::new().into_iter(),

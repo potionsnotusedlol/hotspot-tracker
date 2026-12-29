@@ -80,7 +80,7 @@ impl TestApp {
         Self::start_app(|_| {}, ports).await
     }
 
-    async fn start_app(configure: impl FnOnce(&mut Config), ports: Ports) -> Self {
+    pub async fn start_app(configure: impl FnOnce(&mut Config), ports: Ports) -> Self {
         let server = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL is not set");
         let options = PgConnectOptions::from_str(&server).unwrap();
         let name = format!("t_{}", uuid::Uuid::new_v4().simple());
@@ -96,10 +96,18 @@ impl TestApp {
             .connect_with(options.database(&name))
             .await
             .unwrap();
+        // Provisioned by the database owner, as ops/compose does; the migrations expect them.
+        sqlx::raw_sql(
+            "CREATE EXTENSION IF NOT EXISTS postgis; CREATE EXTENSION IF NOT EXISTS pg_trgm",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         hotspot_server::MIGRATOR.run(&pool).await.unwrap();
 
         let mut config = Config::with_database(server);
         config.reports_dir = std::env::temp_dir().join(&name);
+        config.imports.directory = std::env::temp_dir().join(format!("{name}_imports"));
         config.redis_url = std::env::var("TEST_REDIS_URL").expect("TEST_REDIS_URL is not set");
         // Tests share one Redis, so each one counts its requests under its own keys.
         config.redis_prefix = format!("{name}:");
@@ -144,7 +152,7 @@ impl TestApp {
         self.reply(request).await
     }
 
-    async fn reply(&self, request: Request<Body>) -> Reply {
+    pub async fn reply(&self, request: Request<Body>) -> Reply {
         let response = self.router.clone().oneshot(request).await.unwrap();
         // Mail is delivered after the response, so tests look at the outbox once it has been sent.
         self.state.mail.flush().await;
