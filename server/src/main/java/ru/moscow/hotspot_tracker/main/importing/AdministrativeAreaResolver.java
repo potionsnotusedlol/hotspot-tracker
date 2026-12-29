@@ -5,10 +5,11 @@ import java.util.List;
 
 /**
  * FR-IMP-07 (#106). Enriches validated locations by a spatial join against a consistent
- * snapshot of admin_okrug and district polygons (FR-DB-02, PR #97).
+ * snapshot of admin_okrug and district MultiPolygon geometries (FR-DB-02, PR #97).
  * FR-IMP-05 owns the decision to skip a location outside Moscow. An unresolved ID alone
  * is not evidence that the point is outside the city.
  */
+@FunctionalInterface
 public interface AdministrativeAreaResolver {
     /** One-based physical start line and finite WGS84 coordinates in longitude, latitude order. */
     record Point(long sourceLine, double longitude, double latitude) {}
@@ -22,6 +23,8 @@ public interface AdministrativeAreaResolver {
     }
 
     /**
+     * Administrative IDs resolved for one input point.
+     *
      * @param sourceLine unchanged physical start line, including headers
      * @param okrugId positive admin_okrug.id when uniquely known, otherwise null
      * @param districtId positive district.id only for DISTRICT, otherwise null
@@ -30,6 +33,7 @@ public interface AdministrativeAreaResolver {
     record Area(long sourceLine, Integer okrugId, Integer districtId, Match match) {}
 
     /**
+     * Include every component of each MultiPolygon and respect interior holes.
      * Resolve one bounded batch by spatial join in SRID 4326. Preserve input order and repeated
      * coordinates. The caller supplies batches rather than accumulating the file.
      *
