@@ -83,7 +83,7 @@ dependencies {
 	implementation("org.webjars:leaflet:1.9.4")
 	implementation("org.webjars.npm:leaflet.markercluster:1.5.3")
 	developmentOnly("org.springframework.boot:spring-boot-docker-compose")
-	runtimeOnly("org.postgresql:postgresql")
+	implementation("org.postgresql:postgresql")
 	runtimeOnly("org.springframework.modulith:spring-modulith-actuator")
 	runtimeOnly("org.springframework.modulith:spring-modulith-observability-core")
 	runtimeOnly("org.springframework.modulith:spring-modulith-runtime")
@@ -133,6 +133,8 @@ tasks.test {
 val integrationTest by tasks.registering(Test::class) {
 	description = "Runs the integration tests (Testcontainers, needs Docker)."
 	group = "verification"
+	// The lockout contract runs 30 real Argon2 checks at once (19 MiB each), plus Spring's test contexts.
+	maxHeapSize = "1536m"
 	testClassesDirs = sourceSets.test.get().output.classesDirs
 	classpath = sourceSets.test.get().runtimeClasspath
 	useJUnitPlatform {

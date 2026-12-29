@@ -3,6 +3,7 @@ import java.net.URI
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
 }
@@ -20,6 +21,7 @@ fun serverOrigin(value: String, localMock: Boolean): String {
 
 val devServer = providers.gradleProperty("lineaccess.devUrl").orElse("http://10.0.2.2:4010")
     .map { serverOrigin(it.trim(), localMock = true) }.get()
+val cardMockAuth = providers.gradleProperty("lineaccess.cardMockAuth").orNull == "true"
 val prodServer = providers.gradleProperty("lineaccess.prodUrl")
     .orElse(providers.environmentVariable("LINEACCESS_PROD_URL"))
     .orNull?.trim()?.takeIf { it.isNotEmpty() }?.let { serverOrigin(it, localMock = false) }.orEmpty()
@@ -43,10 +45,12 @@ android {
             dimension = "environment"
             applicationIdSuffix = ".dev"
             buildConfigField("String", "API_BASE_URL", "\"" + devServer + "\"")
+            buildConfigField("boolean", "CARD_MOCK_AUTH", cardMockAuth.toString())
         }
         create("prod") {
             dimension = "environment"
             buildConfigField("String", "API_BASE_URL", "\"" + prodServer + "\"")
+            buildConfigField("boolean", "CARD_MOCK_AUTH", "false")
         }
     }
     buildFeatures {
