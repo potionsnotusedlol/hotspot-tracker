@@ -72,7 +72,7 @@ final class WifiAttempt {
                 checkpoint(null);
             });
         } catch (java.io.UncheckedIOException failed) {
-            throw failed.getCause();
+            throw new IOException("Unable to spool prepared rows", failed);
         }
         batch.clear();
         characters = 0;
