@@ -4,7 +4,7 @@ mod common;
 
 use axum::http::{Method, StatusCode, header};
 use common::{PASSWORD, TestApp, assert_problem};
-use serde_json::json;
+use serde_json::{Value, json};
 
 const LOGIN: &str = "/api/v1/auth/login";
 
@@ -253,4 +253,148 @@ async fn cleanup_keeps_locks_and_recent_failures() {
             .await,
         0
     );
+}
+
+async fn session(app: &TestApp, email: &str) -> common::Reply {
+    let reply = app.login(email, PASSWORD).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply
+}
+
+async fn refresh(app: &TestApp, token: &Value) -> common::Reply {
+    app.post("/api/v1/auth/refresh", json!({ "refreshToken": token }))
+        .await
+}
+
+async fn logout(app: &TestApp, token: &Value) {
+    let reply = app
+        .post("/api/v1/auth/logout", json!({ "refreshToken": token }))
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn a_token_of_one_kind_is_not_accepted_as_the_other() {
+    let app = TestApp::start().await;
+    app.register("user@example.com").await;
+    let tokens = session(&app, "user@example.com").await.body;
+
+    let refreshed = refresh(&app, &tokens["accessToken"]).await;
+    assert_problem(&refreshed, 401, "INVALID_REFRESH_TOKEN");
+    let access = tokens["refreshToken"].as_str().unwrap();
+    let me = app.get("/api/v1/auth/me", Some(access)).await;
+    assert_problem(&me, 401, "UNAUTHORIZED");
+
+    let stored: String = sqlx::query_scalar("SELECT token_hash FROM refresh_token")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    assert_ne!(stored, access);
+}
+
+#[tokio::test]
+async fn a_missing_blank_or_expired_refresh_token_is_refused() {
+    let app = TestApp::start().await;
+    app.register("user@example.com").await;
+    let token = session(&app, "user@example.com").await.body["refreshToken"].clone();
+    for body in [json!({}), json!({ "refreshToken": "  " })] {
+        let reply = app.post("/api/v1/auth/refresh", body).await;
+        assert_problem(&reply, 401, "INVALID_REFRESH_TOKEN");
+    }
+    sqlx::query("UPDATE refresh_token SET expires_at = now() - interval '1 second'")
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    assert_problem(&refresh(&app, &token).await, 401, "INVALID_REFRESH_TOKEN");
+}
+
+#[tokio::test]
+async fn concurrent_rotation_succeeds_once_and_revokes_the_family() {
+    let app = TestApp::start().await;
+    app.register("user@example.com").await;
+    let token = session(&app, "user@example.com").await.body["refreshToken"].clone();
+    let (first, second) = tokio::join!(refresh(&app, &token), refresh(&app, &token));
+    let (winner, loser) = if first.status == StatusCode::OK {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    assert_eq!(winner.status, StatusCode::OK, "{}", winner.body);
+    assert_problem(&loser, 401, "REFRESH_TOKEN_REUSED");
+    let next = refresh(&app, &winner.body["refreshToken"]).await;
+    assert_problem(&next, 401, "INVALID_REFRESH_TOKEN");
+}
+
+#[tokio::test]
+async fn logout_revokes_the_whole_session_and_no_other() {
+    let app = TestApp::start().await;
+    app.register("user@example.com").await;
+    let first = session(&app, "user@example.com").await.body["refreshToken"].clone();
+    let other = session(&app, "user@example.com").await.body["refreshToken"].clone();
+    let rotated = refresh(&app, &first).await.body["refreshToken"].clone();
+
+    // The token that was already exchanged still names its session.
+    logout(&app, &first).await;
+    assert_problem(&refresh(&app, &rotated).await, 401, "INVALID_REFRESH_TOKEN");
+    assert_eq!(refresh(&app, &other).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_broken_access_token_does_not_stand_in_the_way_of_signing_in() {
+    let app = TestApp::start().await;
+    app.register("user@example.com").await;
+    let body = json!({ "email": "user@example.com", "password": PASSWORD }).to_string();
+    let reply = app
+        .send(Method::POST, LOGIN, Some("broken"), Some(body))
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+}
+
+#[tokio::test]
+async fn administration_and_analytics_follow_the_role() {
+    let app = TestApp::start().await;
+    let id = app.register("user@example.com").await.body["id"].clone();
+    let user = session(&app, "user@example.com").await.body["accessToken"].clone();
+    let user = user.as_str().unwrap();
+    let admin = app.admin_token().await;
+    let role = format!("/api/v1/admin/users/{}/role", id.as_str().unwrap());
+    let change = |token: &str, path: &str, value: &str| {
+        let body = json!({ "role": value }).to_string();
+        let (token, path) = (token.to_owned(), path.to_owned());
+        let app = &app;
+        async move {
+            app.send(Method::PATCH, &path, Some(&token), Some(body))
+                .await
+        }
+    };
+
+    let analytics = "/api/v1/analytics/summary";
+    assert_problem(&app.get(analytics, None).await, 401, "UNAUTHORIZED");
+    assert_problem(&app.get(analytics, Some(user)).await, 403, "FORBIDDEN");
+    assert_problem(&app.get(analytics, Some(&admin)).await, 404, "NOT_FOUND");
+    let list = app.get("/api/v1/admin/users", Some(user)).await;
+    assert_problem(&list, 403, "FORBIDDEN");
+    assert_problem(&change(user, &role, "ADMIN").await, 403, "FORBIDDEN");
+
+    let users = app.get("/api/v1/admin/users", Some(&admin)).await;
+    assert_eq!(users.body.as_array().unwrap().len(), 2);
+    assert!(!users.body.to_string().contains("argon2"), "{}", users.body);
+
+    assert_problem(
+        &change(&admin, &role, "ROOT").await,
+        400,
+        "VALIDATION_FAILED",
+    );
+    let nobody = format!("/api/v1/admin/users/{}/role", uuid::Uuid::new_v4());
+    assert_problem(&change(&admin, &nobody, "USER").await, 404, "NOT_FOUND");
+    let changed = change(&admin, &role, "analyst").await;
+    assert_eq!(changed.body["role"], "ANALYST", "{}", changed.body);
+
+    // The token issued with the old role no longer works; a new one carries the new role.
+    assert_problem(&app.get(analytics, Some(user)).await, 401, "UNAUTHORIZED");
+    let analyst = session(&app, "user@example.com").await.body["accessToken"].clone();
+    let analyst = analyst.as_str().unwrap();
+    assert_problem(&app.get(analytics, Some(analyst)).await, 404, "NOT_FOUND");
+    let list = app.get("/api/v1/admin/users", Some(analyst)).await;
+    assert_problem(&list, 403, "FORBIDDEN");
 }
