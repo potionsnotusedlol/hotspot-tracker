@@ -20,7 +20,7 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  *
  * <p>Contract from the description of PR #78: {@code google} and {@code yandex} are supported; an unknown provider is
  * 404; a provider without client credentials is 503 {@code oauth_not_configured}; {@code start} returns the
- * authorization address with a {@code state} and a PKCE challenge ({@code S256}); a callback with an unknown {@code state} is 401
+ * authorization address with a {@code state} and a PKCE challenge ({@code S256}); a callback with an unknown {@code state} is 400
  * {@code invalid_oauth_state}. Here Google is configured and Yandex is not.
  */
 @SpringBootTest(
@@ -91,9 +91,9 @@ class OAuthProviderContractTest extends AbstractIntegrationTest {
     void callbackWithAnUnknownStateIsRejectedBeforeTheProviderIsCalled() throws Exception {
         assertProblem(
                 get("/api/v1/auth/oauth/google/callback?code=c&state=never-issued", "never-issued"),
-                401,
+                400,
                 ErrorCode.INVALID_OAUTH_STATE);
-        assertProblem(get("/api/v1/auth/oauth/google/callback?code=c"), 401, ErrorCode.INVALID_OAUTH_STATE);
+        assertProblem(get("/api/v1/auth/oauth/google/callback?code=c"), 400, ErrorCode.INVALID_OAUTH_STATE);
     }
 
     private static void assertProblem(Response response, int status, ErrorCode code) {
