@@ -19,11 +19,33 @@ Secrets never go into git, logs, issues, PR comments or AI assistants (NFR-SEC-0
 | `BOT_TOKEN` | Telegram bot | test bot only | no | yes |
 | LLM provider API key | Chat bot | own key if needed | no: tests use a fake model | yes |
 | OAuth client secret | Server | if needed | no | yes |
+| `SPRING_MAIL_PASSWORD` | Server, SMTP relay | only for a test relay | no: tests use a local SMTP server | when SMTP is enabled |
 | `NVD_API_KEY` | Dependency-Check | no | yes | no |
 | `SONAR_TOKEN` | SonarCloud | no | yes | no |
 | Android signing key and passwords | Release build | no | yes | no |
 
 Add a new secret to this table and to `ops/compose/.env.example`, with a placeholder value. Do not add other `.env.example` files.
+
+## Recovery email (SMTP)
+
+- Set `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT` (usually `587`), `SPRING_MAIL_USERNAME`,
+  `SPRING_MAIL_PASSWORD` and `APP_AUTH_EMAIL_FROM` to a mailbox the relay accepts as sender.
+  Compose passes these variables to the `app` service. When running the server without Compose, set
+  them in the server process environment.
+- SMTP authentication and required STARTTLS are on by default. For implicit TLS on port `465`,
+  set `SMTP_SSL=true`, `SMTP_STARTTLS=false` and `SPRING_MAIL_PORT=465`. Only for an isolated local
+  SMTP test sink without credentials, set `SMTP_AUTH=false` and `SMTP_STARTTLS=false`.
+- Leave `SPRING_MAIL_HOST` empty to keep the logging fallback. It records only the message kind,
+  never addresses, credentials or tokens. Do not require email verification until the relay has
+  been configured and tested.
+- Verify with a test address you control: register, read the confirmation token from the email
+  and POST it as `token` to `/api/v1/auth/email/verify`. Then POST the address to
+  `/api/v1/auth/password/forgot` and use the new token and password at `/api/v1/auth/password/reset`.
+  Check that a password-change notice arrives without a token. Do not paste tokens into logs or issue comments.
+- Delivery is best-effort. The worker sends only after the token transaction commits. The queue is
+  bounded and in memory; messages are not retained across restarts. Relay errors or a full queue
+  are logged without message content and do not change HTTP responses. If delivery fails, check
+  the relay and request a new reset email (subject to the account's limit).
 
 ## Rules
 

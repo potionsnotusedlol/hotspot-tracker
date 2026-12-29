@@ -64,6 +64,7 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-data-redis")
 	implementation("org.springframework.boot:spring-boot-starter-flyway")
 	implementation("org.springframework.boot:spring-boot-starter-jdbc")
+	implementation("org.springframework.boot:spring-boot-starter-mail")
 	implementation("org.springframework.boot:spring-boot-starter-security")
 	implementation("org.springframework.boot:spring-boot-starter-security-oauth2-client")
 	implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
@@ -91,6 +92,10 @@ dependencies {
 	testImplementation("org.springframework.boot:spring-boot-starter-security-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-thymeleaf-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+	testImplementation("com.icegreen:greenmail:2.1.19") {
+		// Spring Mail already supplies the separate Jakarta Mail API and Angus implementation.
+		exclude(group = "org.eclipse.angus", module = "jakarta.mail")
+	}
 	testImplementation("org.springframework.boot:spring-boot-testcontainers")
 	testImplementation("org.springframework.modulith:spring-modulith-starter-test")
 	testImplementation("org.testcontainers:testcontainers-junit-jupiter")
@@ -107,6 +112,9 @@ dependencyManagement {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+	// A developer's SMTP environment must not send real messages during a test run.
+	// The SMTP integration suite sets its own localhost relay via DynamicPropertySource.
+	systemProperty("spring.mail.host", "")
 }
 
 // Tests tagged "integration" (see AbstractIntegrationTest) need Docker for Testcontainers.

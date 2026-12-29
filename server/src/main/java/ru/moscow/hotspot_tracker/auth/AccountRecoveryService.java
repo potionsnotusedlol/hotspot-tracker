@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 import ru.moscow.hotspot_tracker.user.AppUser;
@@ -27,28 +28,31 @@ public class AccountRecoveryService {
     private final AppUserRepository users;
     private final TokenGenerator generator;
     private final PasswordHasher passwordHasher;
-    private final EmailSender mail;
+    private final RecoveryMailQueue mail;
     private final RefreshTokenService refreshTokens;
+    private final TransactionTemplate transactions;
 
     public AccountRecoveryService(
             EmailTokenRepository tokens,
             AppUserRepository users,
             TokenGenerator generator,
             PasswordHasher passwordHasher,
-            EmailSender mail,
-            RefreshTokenService refreshTokens) {
+            RecoveryMailQueue mail,
+            RefreshTokenService refreshTokens,
+            TransactionTemplate transactions) {
         this.tokens = tokens;
         this.users = users;
         this.generator = generator;
         this.passwordHasher = passwordHasher;
         this.mail = mail;
         this.refreshTokens = refreshTokens;
+        this.transactions = transactions;
     }
 
     @Transactional
     public void sendVerification(AppUser user) {
         String token = issue(user.getId(), EmailToken.Purpose.VERIFY, VERIFY_TTL);
-        mail.send(user.getEmail(), "confirm-email", token);
+        mail.afterCommit(user.getEmail(), RecoveryMailQueue.CONFIRM, token);
     }
 
     @Transactional
@@ -62,13 +66,17 @@ public class AccountRecoveryService {
     /**
      * Completes for any supplied address within the length limit, without revealing whether it exists.
      */
-    @Transactional
     public void forgotPassword(String rawEmail) {
         if (rawEmail == null || rawEmail.length() > EMAIL_MAX_LENGTH) {
             throw new ApiException(
                     400, ErrorCode.VALIDATION_FAILED, "Email is required and must be at most 254 characters.");
         }
-        users.findByEmailNormalized(rawEmail.trim().toLowerCase(Locale.ROOT)).ifPresent(user -> {
+        String normalized = rawEmail.trim().toLowerCase(Locale.ROOT);
+        mail.submit(() -> transactions.executeWithoutResult(status -> prepareReset(normalized)));
+    }
+
+    private void prepareReset(String normalized) {
+        users.findByEmailNormalized(normalized).ifPresent(user -> {
             if (!user.isEnabled()) {
                 return;
             }
@@ -78,7 +86,7 @@ public class AccountRecoveryService {
                 return;
             }
             String token = issue(user.getId(), EmailToken.Purpose.RESET, RESET_TTL);
-            mail.send(user.getEmail(), "reset-password", token);
+            mail.afterCommit(user.getEmail(), RecoveryMailQueue.RESET, token);
         });
     }
 
@@ -92,6 +100,7 @@ public class AccountRecoveryService {
         user.setTokenVersion(user.getTokenVersion() + 1);
         users.save(user);
         refreshTokens.revokeAllForUser(user.getId());
+        mail.afterCommit(user.getEmail(), RecoveryMailQueue.PASSWORD_CHANGED, "");
     }
 
     private AppUser enabledUser(EmailToken token) {
