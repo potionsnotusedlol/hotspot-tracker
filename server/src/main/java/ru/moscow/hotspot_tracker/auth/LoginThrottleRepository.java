@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.Optional;
 
 /**
@@ -14,15 +15,23 @@ import java.util.Optional;
  */
 public interface LoginThrottleRepository extends JpaRepository<LoginThrottle, String> {
 
+    boolean existsByEmailNormalizedAndLockedUntilAfter(String emailNormalized, Instant now);
+
     /**
-     * Creates the row if this is the first failure. A concurrent insert does not fail.
+     * Inserts or locks the row, so concurrent attempts and cleanup cannot remove it before the update.
      */
     @Modifying
     @Query(value = "insert into login_throttle (email_normalized, failed_count) values (:email, 0) "
-            + "on conflict (email_normalized) do nothing", nativeQuery = true)
-    void insertIfAbsent(@Param("email") String emailNormalized);
+            + "on conflict (email_normalized) do update set failed_count = login_throttle.failed_count",
+            nativeQuery = true)
+    void ensureLockedRow(@Param("email") String emailNormalized);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from LoginThrottle t where t.emailNormalized = :email")
     Optional<LoginThrottle> findForUpdate(@Param("email") String emailNormalized);
+
+    @Modifying
+    @Query("delete from LoginThrottle t where t.updatedAt <= :cutoff "
+            + "and (t.lockedUntil is null or t.lockedUntil <= :now)")
+    int deleteInactive(@Param("cutoff") Instant cutoff, @Param("now") Instant now);
 }

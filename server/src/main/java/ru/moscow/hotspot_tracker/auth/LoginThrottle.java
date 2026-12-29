@@ -25,6 +25,9 @@ public class LoginThrottle {
     @Column(name = "locked_until")
     private Instant lockedUntil;
 
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
     public LoginThrottle() {
     }
 
@@ -50,5 +53,9 @@ public class LoginThrottle {
 
     public void setLockedUntil(Instant lockedUntil) {
         this.lockedUntil = lockedUntil;
+    }
+
+    public void setUpdatedAt(Instant updatedAt) {
+        this.updatedAt = updatedAt;
     }
 }

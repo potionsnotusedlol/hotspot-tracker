@@ -2,6 +2,7 @@ package ru.moscow.hotspot_tracker.auth;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import ru.moscow.hotspot_tracker.auth.dto.AuthResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LoginRequest;
@@ -100,9 +101,10 @@ public class AuthServiceImpl implements AuthService {
      *
      * <p>An unknown email and a wrong password produce the same response
      * so that brute force cannot reveal whether an address is registered.
+     * The account lookup, counter update and token issuance must not share an outer transaction.
      */
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public LoginResponse login(LoginRequest request) {
         String email = validatedEmail(request == null ? null : request.email());
         String password = validatedPassword(request == null ? null : request.password());

@@ -23,6 +23,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import ru.moscow.hotspot_tracker.auth.LoginThrottleCleanup;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 
 /**
@@ -54,6 +55,35 @@ class AuthLoginLockoutContractTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    LoginThrottleCleanup cleanup;
+
+    @Test
+    void cleanupKeepsActiveLocksAndRecentFailures() {
+        String expired = newEmail();
+        String idle = newEmail();
+        String locked = newEmail();
+        String recent = newEmail();
+        jdbc.update("""
+                INSERT INTO login_throttle (email_normalized, updated_at, locked_until) VALUES
+                (?, now() - interval '25 hours', now() - interval '1 minute'),
+                (?, now() - interval '25 hours', NULL),
+                (?, now() - interval '25 hours', now() + interval '1 hour'),
+                (?, now() - interval '1 hour', NULL)
+                """, expired, idle, locked, recent);
+
+        cleanup.deleteInactiveCounters();
+
+        assertThat(jdbc.queryForList(
+                        "SELECT email_normalized FROM login_throttle WHERE email_normalized IN (?, ?, ?, ?)",
+                        String.class,
+                        expired,
+                        idle,
+                        locked,
+                        recent))
+                .containsExactlyInAnyOrder(locked, recent);
+    }
 
     @Test
     void attemptThatReachesTheLimitIsLocked() throws Exception {
