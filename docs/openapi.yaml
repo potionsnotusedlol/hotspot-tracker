@@ -1334,6 +1334,10 @@ paths:
 
         **No tokens** come with the response: log in with `POST /api/v1/auth/login`.
 
+        **Confirmation.** A letter with a token for `POST /api/v1/auth/email/verify` goes to the address. It
+        is sent after the response: a letter that could not be sent does not fail the registration, a
+        password reset then confirms the address.
+
         **Taken email** is 409 `email-taken`. It tells the caller that the address is registered.
 
         **Limit:** 10 requests per hour from one IP address, whatever they end with. One more is 429
@@ -1409,7 +1413,9 @@ paths:
         2. a body that is missing, is not JSON, misses a field or has a too long one is 400;
         3. a locked email is 429 `login-locked`, even with the correct password;
         4. an unknown email or a wrong password is 401 `invalid-credentials`, one response for both;
-        5. a disabled account is 403 `user-disabled`, so it is told only to those who know the password.
+        5. a disabled account is 403 `user-disabled`, so it is told only to those who know the password;
+        6. an unconfirmed email is 403 `email-not-verified`, only when the server requires confirmation
+           (setting `app.auth.email.require-verification`, off by default).
 
         **Lock.** The fifth failed attempt in a row for one email locks it for 15 minutes and is itself
         answered with 429 `login-locked`. Emails without an account are locked the same way, so the lock
@@ -1469,15 +1475,25 @@ paths:
                 status: 401
                 instance: /api/v1/auth/login
         '403':
-          description: The password is correct, but the account is disabled.
+          description: The password is correct, but the account is disabled or its email is not confirmed.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
-              example:
-                type: /problems/user-disabled
-                title: Account is disabled.
-                status: 403
-                instance: /api/v1/auth/login
+              examples:
+                disabled:
+                  summary: The account is disabled.
+                  value:
+                    type: /problems/user-disabled
+                    title: Account is disabled.
+                    status: 403
+                    instance: /api/v1/auth/login
+                unconfirmed:
+                  summary: The server requires a confirmed email.
+                  value:
+                    type: /problems/email-not-verified
+                    title: Email is not confirmed.
+                    status: 403
+                    instance: /api/v1/auth/login
         '429':
           description: The email is locked, or there are too many requests from one IP address.
           headers:
@@ -1828,6 +1844,191 @@ paths:
                 role: USER
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/email/verify:
+    post:
+      tags: [auth]
+      operationId: verifyEmail
+      summary: Confirm the email of an account.
+      description: |
+        **Who can call:** anyone who has a confirmation token, no access token is needed. A token in
+        `Authorization` is ignored.
+
+        **Token.** `POST /api/v1/auth/register` sends it to the new address. It works once and lives 24 hours.
+        When it has expired, a password reset (`POST /api/v1/auth/password/forgot`) confirms the address too.
+        Accounts made before the confirmation existed count as confirmed.
+
+        **Checks**, in this order:
+        1. more than 30 requests in 15 minutes from one IP address is 429 `rate-limit`;
+        2. a body that is missing, is not JSON, misses `token` or has one longer than 128 characters is 400
+           `validation-error`;
+        3. an unknown, expired or used token, a token of a password reset and a token of a disabled account
+           are 400 `invalid-email-token`, one response for all.
+
+        A token that does not work is not 401: that code means the access token is missing or not valid, and
+        clients react to it by refreshing.
+
+        **Logs.** Tokens are not written to logs, the web server included.
+      security: []
+      x-access: {minRole: GUEST}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailTokenRequest' }
+            example: { token: <email-token> }
+      responses:
+        '204':
+          description: The address is confirmed.
+        '400':
+          description: The body did not pass validation, or the token does not work.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                invalidToken:
+                  summary: The token does not work.
+                  value:
+                    type: /problems/invalid-email-token
+                    title: The token does not work any more.
+                    status: 400
+                    instance: /api/v1/auth/email/verify
+                validation:
+                  summary: A field is missing.
+                  value:
+                    type: /problems/validation-error
+                    title: Invalid request parameters.
+                    status: 400
+                    detail: One or more parameters did not pass validation.
+                    instance: /api/v1/auth/email/verify
+                    errors:
+                      - { field: token, message: "is required" }
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/password/forgot:
+    post:
+      tags: [auth]
+      operationId: forgotPassword
+      summary: Ask for a letter to set a new password.
+      description: |
+        **Who can call:** anyone, no token is needed. A token in `Authorization` is ignored.
+
+        **The response is 204 for any address**, with an account, without one or with a disabled one.
+        Neither the code nor the time of the response tells whether the account exists: the letter is sent
+        after the response, and a letter that could not be sent does not change it.
+
+        **Letter.** It goes to the address of an enabled account, confirmed or not, and carries a token for
+        `POST /api/v1/auth/password/reset`. The token works once and lives 1 hour, a new one cancels the
+        previous ones. At most 3 letters per hour go to one account, further requests send nothing.
+
+        **Email.** Spaces around it are removed, letter case does not matter, the format is not checked.
+
+        **Checks**, in this order:
+        1. more than 10 requests per hour from one IP address is 429 `rate-limit`;
+        2. a body that is missing, is not JSON, misses `email` or has one longer than 254 characters is 400.
+
+        **Logs.** Addresses and tokens are not written to logs.
+      security: []
+      x-access: {minRole: GUEST}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ForgotPasswordRequest' }
+            example: { email: ivan@example.com }
+      responses:
+        '204':
+          description: Accepted. A letter goes out if the address has an enabled account.
+        '400':
+          description: The body is missing or is not JSON, `email` is missing or too long.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/validation-error
+                title: Invalid request parameters.
+                status: 400
+                detail: One or more parameters did not pass validation.
+                instance: /api/v1/auth/password/forgot
+                errors:
+                  - { field: email, message: "is required" }
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/password/reset:
+    post:
+      tags: [auth]
+      operationId: resetPassword
+      summary: Set a new password with a token from a letter.
+      description: |
+        **Who can call:** anyone who has a reset token, no access token is needed. A token in
+        `Authorization` is ignored.
+
+        **Checks**, in this order:
+        1. more than 30 requests in 15 minutes from one IP address is 429 `rate-limit`;
+        2. a body that is missing, is not JSON, misses a field, has a too long `token` or a `password` that
+           is not from 12 to 128 characters is 400 `validation-error`, the token stays usable;
+        3. an unknown, expired, used or replaced token, a token of an email confirmation and a token of a
+           disabled account are 400 `invalid-email-token`, one response for all.
+
+        **Effect**, all at once:
+        - the account has the new password;
+        - all its sessions end: access tokens stop working, refresh tokens are answered with 401
+          `invalid-refresh-token`;
+        - the address counts as confirmed, the letter has reached it;
+        - the lock after wrong passwords (`login-locked`) is lifted;
+        - an unused Telegram link code stops working, a linked Telegram account stays linked.
+
+        **No tokens** come with the response: log in with `POST /api/v1/auth/login`.
+
+        **Notice.** A letter tells the address that the password was changed.
+
+        **Audit.** The reset is recorded.
+
+        **Logs.** Passwords and tokens are not written to logs.
+      security: []
+      x-access: {minRole: GUEST}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResetPasswordRequest' }
+            example: { token: <email-token>, password: correct horse battery }
+      responses:
+        '204':
+          description: The password is changed.
+        '400':
+          description: The body did not pass validation, or the token does not work.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                invalidToken:
+                  summary: The token does not work.
+                  value:
+                    type: /problems/invalid-email-token
+                    title: The token does not work any more.
+                    status: 400
+                    instance: /api/v1/auth/password/reset
+                validation:
+                  summary: The new password is too short.
+                  value:
+                    type: /problems/validation-error
+                    title: Invalid request parameters.
+                    status: 400
+                    detail: One or more parameters did not pass validation.
+                    instance: /api/v1/auth/password/reset
+                    errors:
+                      - { field: password, message: "must be between 12 and 128 characters" }
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -3632,6 +3833,39 @@ components:
           maxLength: 128
           writeOnly: true
 
+    EmailTokenRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          maxLength: 128
+          writeOnly: true
+          description: Token from the letter.
+
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          maxLength: 254
+          description: Email of the account.
+
+    ResetPasswordRequest:
+      allOf:
+        - $ref: '#/components/schemas/EmailTokenRequest'
+        - type: object
+          required: [password]
+          properties:
+            password:
+              type: string
+              format: password
+              minLength: 12
+              maxLength: 128
+              writeOnly: true
+              description: The new password.
+
     TokenPair:
       type: object
       required: [accessToken, refreshToken, tokenType, expiresIn, refreshExpiresIn]
@@ -3999,6 +4233,8 @@ components:
         * `login-locked` when an email is locked after failed password attempts
         * `wrong-password` when a password entered again to confirm an action is wrong
         * `user-disabled` when the account is disabled
+        * `email-not-verified` when the server requires a confirmed email and it is not confirmed
+        * `invalid-email-token` when a token from a letter is unknown, expired, used or replaced
         * `invalid-refresh-token` when a refresh token is unknown, expired or revoked
         * `refresh-token-reused` when a refresh token is presented a second time
         * `rate-limit` when too many requests are coming from the same client
