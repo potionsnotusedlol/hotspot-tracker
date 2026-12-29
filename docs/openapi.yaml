@@ -62,6 +62,8 @@ tags:
     description: Accounts, managed by ADMIN.
   - name: usage
     description: How the system is used.
+  - name: audit
+    description: Who did what, for ADMIN.
 
 security:
   - bearerAuth: []
@@ -3192,6 +3194,121 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/admin/audit:
+    get:
+      tags: [audit]
+      operationId: listAuditEvents
+      summary: Journal of security events.
+      description: |
+        **Who can call:** ADMIN.
+
+        Who did what and when (FR-ADM-03, FR-AUTH-08). Newest first, by `createdAt`, then by `id`. Reading
+        the journal is not recorded.
+
+        **What is recorded.** `actorId` is the account that did it, `null` for what the system did by itself,
+        such as an import started from the command line or by schedule.
+
+        | `action` | Recorded when | `targetType` | `details` |
+        |---|---|---|---|
+        | `LOGIN` | a login with the password has succeeded | `null` | empty |
+        | `ROLE_CHANGED` | the role of an account is changed | `USER` | `from`, `to` |
+        | `USER_ENABLED` | an account is enabled | `USER` | empty |
+        | `USER_DISABLED` | an account is disabled | `USER` | empty |
+        | `PASSWORD_RESET` | a password is reset with the token from a letter | `USER`, the account itself | empty |
+        | `USERS_LISTED` | the list of accounts is read | `null` | empty |
+        | `IMPORT` | an import is accepted | `IMPORT` | `dataset` |
+        | `REPORT_GENERATED` | a report is generated | `REPORT` | `type` |
+        | `MODEL_PARAMETERS_CHANGED` | the parameters of the load model are changed | `null` | `old`, `new` |
+
+        More actions can appear later, a client skips a value that it does not know.
+
+        **Filters** are optional and work together. `from` is included in the period, `to` is not. `from`
+        later than `to` is 400 `validation-error`.
+
+        **Pagination** as in the journal of imports: `page` from 0, `size` 20 by default and 100 at most.
+        A page after the last one is empty. A value out of bounds or not a number is 400 `validation-error`,
+        nothing is cut silently.
+
+        **No personal data.** A row has no email address, no password and no token, accounts are named by
+        `id` only.
+
+        **Retention.** Rows older than the retention period are deleted, `actorId` with them. The period is
+        set on the server, 90 days by default.
+
+        **Caching:** `Cache-Control: no-store`.
+      x-access: {minRole: ADMIN}
+      parameters:
+        - name: action
+          in: query
+          description: Only events of this kind.
+          schema: { $ref: '#/components/schemas/AuditAction' }
+        - name: actorId
+          in: query
+          description: Only what this account did.
+          schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          description: Only events at this moment or later.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: Only events before this moment.
+          schema: { type: string, format: date-time }
+        - name: page
+          in: query
+          description: Page number, 0-based.
+          schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+        - name: size
+          in: query
+          description: Page size.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200':
+          description: One page of the journal.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The journal is never stored by clients and proxies.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageOfAuditEvents' }
+              example:
+                content:
+                  - id: 0b8f4e2a-6c1d-4f37-9a25-8d4e1c7b9a02
+                    createdAt: '2026-12-26T12:30:00Z'
+                    actorId: 3f2b8c1a-5d94-4e6f-b7a0-9c2e1d4f8a53
+                    action: ROLE_CHANGED
+                    targetType: USER
+                    targetId: 9a1d7e40-2b63-4c85-8f19-5e0a3c6b2d71
+                    details: {from: USER, to: ANALYST}
+                  - id: 5c9e2d71-8a34-4b06-bf12-7d3a9e50c4f8
+                    createdAt: '2026-12-26T10:00:00Z'
+                    actorId: null
+                    action: IMPORT
+                    targetType: IMPORT
+                    targetId: 7f3c1a52-9d40-4b8e-a1c6-2e5b8f0d4c11
+                    details: {dataset: HOUSES}
+                  - id: 2a7d5f93-1e68-4c0b-9d84-6b3f0a2c5e19
+                    createdAt: '2026-12-26T09:58:12Z'
+                    actorId: 3f2b8c1a-5d94-4e6f-b7a0-9c2e1d4f8a53
+                    action: LOGIN
+                    targetType: null
+                    targetId: null
+                    details: {}
+                page: 0
+                size: 20
+                totalElements: 3
+                totalPages: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -4212,6 +4329,89 @@ components:
           type: [string, 'null']
           description: Cursor for the next portion. null if nothing is left, and always null for GUEST.
     
+    AuditAction:
+      type: string
+      enum:
+        - LOGIN
+        - ROLE_CHANGED
+        - USER_ENABLED
+        - USER_DISABLED
+        - PASSWORD_RESET
+        - USERS_LISTED
+        - IMPORT
+        - REPORT_GENERATED
+        - MODEL_PARAMETERS_CHANGED
+      description: Kind of a recorded event, see `GET /api/v1/admin/audit`. The list grows.
+
+    AuditDetails:
+      type: object
+      description: |
+        What else is recorded about an event. Which keys are present depends on `action`, see
+        `GET /api/v1/admin/audit`; `{}` when there is nothing. New actions can bring new keys.
+      properties:
+        from:
+          $ref: '#/components/schemas/Role'
+        to:
+          $ref: '#/components/schemas/Role'
+        dataset:
+          $ref: '#/components/schemas/ImportDataset'
+        type:
+          $ref: '#/components/schemas/ReportType'
+        old:
+          $ref: '#/components/schemas/ModelParamValues'
+        new:
+          $ref: '#/components/schemas/ModelParamValues'
+
+    AuditEvent:
+      type: object
+      description: A row of the audit journal.
+      required: [id, createdAt, actorId, action, targetType, targetId, details]
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        actorId:
+          type: [string, 'null']
+          format: uuid
+          description: The account that did it, `null` for the system.
+        action:
+          type: string
+          description: One of `AuditAction`. The list grows, a client skips a value that it does not know.
+        targetType:
+          type: [string, 'null']
+          description: "`USER`, `IMPORT` or `REPORT`, `null` when the event has no target."
+        targetId:
+          type: [string, 'null']
+          description: The `id` of the target, `null` together with `targetType`.
+        details:
+          $ref: '#/components/schemas/AuditDetails'
+
+    PageOfAuditEvents:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          description: Requested page size.
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+
     Problem:
       type: object
       description: |
