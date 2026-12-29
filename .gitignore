@@ -30,6 +30,7 @@ out/
 .gradle/
 .kotlin/
 build/
+*.jar
 !gradle/wrapper/gradle-wrapper.jar
 *.class
 *.hprof
