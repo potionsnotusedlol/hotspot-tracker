@@ -1,24 +1,19 @@
-<!DOCTYPE html>
-<html lang="ru" xmlns:th="http://www.thymeleaf.org"
-      th:replace="~{layout/base :: layout('Карта', ~{::main})}">
-<head>
-    <title>Карта</title>
-</head>
-<body>
+{% extends "layout/base.html" %}
+{% block title %}Карта{% endblock %}
+{% block content %}
 <main id="main" class="main-content" tabindex="-1">
     <div class="container">
         <h1>Карта точек доступа</h1>
         <p class="note">Цвет точки показывает расчётную нагрузку (оценка). Группы раскрываются при приближении.</p>
 
-        <form class="filters" th:action="@{/map}" method="get">
+        <form class="filters" action="/map" method="get">
             <div class="filter-field">
                 <label for="map-adm-area">Округ</label>
                 <select id="map-adm-area" name="admArea">
                     <option value="">Вся Москва</option>
-                    <option th:each="o : ${admAreas}"
-                            th:value="${o.admArea()}"
-                            th:text="${o.admArea()} + ' (' + ${o.count()} + ')'"
-                            th:selected="${o.admArea() == selectedAdmArea}"></option>
+                    {%- for choice in areas %}
+                    <option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>
+                    {%- endfor %}
                 </select>
             </div>
             <div class="filter-actions">
@@ -29,7 +24,7 @@
         <p id="map-count" class="result-count" aria-live="polite">Загружаем точки…</p>
 
         <div class="map-canvas" role="region" data-map="cluster"
-             th:attr="data-source=${source},data-counter='map-count',aria-label='Карта точек доступа'"></div>
+             data-source="{{ source }}" data-counter="map-count" aria-label="Карта точек доступа"></div>
 
         <ul class="legend" aria-label="Легенда цветов">
             <li><span class="dot dot-low" aria-hidden="true"></span> Низкая нагрузка</li>
@@ -38,5 +33,4 @@
         </ul>
     </div>
 </main>
-</body>
-</html>
+{% endblock %}

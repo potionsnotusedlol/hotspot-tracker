@@ -1,4 +1,4 @@
-//! Wi-Fi Moscow (LineAccess) server: REST API over PostgreSQL.
+//! Wi-Fi Moscow (LineAccess) server: web pages and REST API over PostgreSQL.
 
 pub mod admin;
 pub mod audit;
@@ -23,19 +23,19 @@ use axum::routing::get;
 use state::AppState;
 use tower_http::trace::TraceLayer;
 
-use crate::error::{ApiError, ErrorCode};
-
 /// Database migrations embedded into the binary.
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 /// Builds the application router with all routes and error rendering.
 pub fn app(state: AppState) -> Router {
-    Router::new()
+    let api = Router::new()
         .route("/actuator/health", get(health))
         .nest("/api/v1/auth", auth::routes::router())
-        .nest("/api/v1/admin", admin::router())
-        .fallback(not_found)
+        .nest("/api/v1/admin", admin::router());
+    web::router(&state)
+        .merge(api)
         .layer(axum::middleware::from_fn(error::render_problems))
+        .layer(axum::middleware::from_fn(web::security_headers))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
@@ -51,8 +51,4 @@ async fn health(State(state): State<AppState>) -> impl IntoResponse {
             )
         }
     }
-}
-
-async fn not_found() -> ApiError {
-    ApiError::new(404, ErrorCode::NotFound, "Resource not found.")
 }
