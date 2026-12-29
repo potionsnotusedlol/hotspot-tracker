@@ -68,6 +68,27 @@ abstract class WebLayerTestSupport {
 
     /** The JWT filter from the auth module is part of the slice; its service is not, so it is mocked. */
     @MockitoBean
+    protected ru.moscow.hotspot_tracker.audit.AuditEventRepository auditEventRepository;
+
+    @MockitoBean
+    protected ru.moscow.hotspot_tracker.auth.EmailTokenRepository emailTokenRepository;
+
+    @MockitoBean
+    protected ru.moscow.hotspot_tracker.auth.LoginThrottleRepository loginThrottleRepository;
+
+    @MockitoBean
+    protected ru.moscow.hotspot_tracker.auth.OAuthAccountRepository oAuthAccountRepository;
+
+    @MockitoBean
+    protected ru.moscow.hotspot_tracker.auth.OAuthStateRepository oAuthStateRepository;
+
+    @MockitoBean
+    protected ru.moscow.hotspot_tracker.auth.TelegramAccountRepository telegramAccountRepository;
+
+    @MockitoBean
+    protected ru.moscow.hotspot_tracker.auth.TelegramLinkCodeRepository telegramLinkCodeRepository;
+
+    @MockitoBean
     protected ru.moscow.hotspot_tracker.auth.JwtService jwtService;
 
     @MockitoBean
