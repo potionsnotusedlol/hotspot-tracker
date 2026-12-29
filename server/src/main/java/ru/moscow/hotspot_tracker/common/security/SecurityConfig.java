@@ -14,10 +14,9 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 /**
  * REST API security configuration (FR-AUTH-01, FR-AUTH-04).
  *
- * <p>Sessions and CSRF are not used: the client sends the access token
- * in the Authorization header. {@link JwtAuthenticationFilter} turns the
- * token into {@code ROLE_<role>}, after which both URL rules
- * and {@code @PreAuthorize} work.
+ * <p>The API is stateless and uses bearer credentials in the Authorization header rather than
+ * cookies. The CSRF exception is scoped to the API and actuator; browser pages keep the protection
+ * provided by the web chain. {@link JwtAuthenticationFilter} maps the token to {@code ROLE_<role>}.
  *
  * <p>The role hierarchy is defined explicitly: ADMIN includes ANALYST and USER,
  * ANALYST includes USER, USER includes GUEST. Therefore "USER and above"
@@ -45,7 +44,7 @@ public class SecurityConfig {
     @Order(1)
     public SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
         http.securityMatcher("/api/**", "/actuator/**")
-                .csrf(AbstractHttpConfigurer::disable)
+                .csrf(csrf -> csrf.ignoringRequestMatchers("/api/**", "/actuator/**"))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(authenticationEntryPoint)
