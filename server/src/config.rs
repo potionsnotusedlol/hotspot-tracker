@@ -5,13 +5,18 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use anyhow::Context;
+use cron::Schedule;
 use sqlx::postgres::PgConnectOptions;
 
+use crate::importing::dataset::Dataset;
+use crate::importing::launcher;
+use crate::importing::schedule::parse_cron;
 use crate::limits::TrustedProxies;
 use crate::load;
 use crate::services::load::ModelParamValues;
 
 const DAY: u64 = 24 * 60 * 60;
+const STATISTICS_CRON: &str = "0 0 3 * * *";
 
 /// Access and refresh token settings (FR-AUTH-02).
 #[derive(Clone, Debug)]
@@ -137,6 +142,36 @@ impl Default for MailConfig {
     }
 }
 
+/// Import of CSV files (FR-IMP-10).
+#[derive(Clone, Debug)]
+pub struct ImportConfig {
+    /// Where the copies of accepted files are kept.
+    pub directory: PathBuf,
+    /// The largest accepted file.
+    pub max_bytes: u64,
+    /// Pause between the rounds of the worker.
+    pub poll: Duration,
+    /// Local file that the schedule queues.
+    pub file: Option<PathBuf>,
+    /// Data set of the local file, of the command line too.
+    pub dataset: Dataset,
+    /// Absent switches the scheduled import off.
+    pub cron: Option<Schedule>,
+}
+
+impl Default for ImportConfig {
+    fn default() -> Self {
+        Self {
+            directory: PathBuf::from("../var/imports"),
+            max_bytes: launcher::LIMIT,
+            poll: Duration::from_secs(10),
+            file: None,
+            dataset: Dataset::AccessPoints,
+            cron: None,
+        }
+    }
+}
+
 /// All server settings.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -165,6 +200,9 @@ pub struct Config {
     pub load_defaults: ModelParamValues,
     /// Audit entries older than this are deleted.
     pub audit_retention: Duration,
+    pub imports: ImportConfig,
+    /// When the Wi-Fi statistics of the administrative areas are refreshed, Moscow time.
+    pub statistics_cron: Schedule,
 }
 
 impl Config {
@@ -188,6 +226,8 @@ impl Config {
             trusted_proxies: TrustedProxies::default(),
             load_defaults: load::defaults(),
             audit_retention: Duration::from_secs(90 * DAY),
+            imports: ImportConfig::default(),
+            statistics_cron: parse_cron(STATISTICS_CRON).expect("the default schedule is valid"),
         }
     }
 
@@ -224,6 +264,11 @@ impl Config {
                 wrong.is_empty(),
                 "LOAD_MODEL_DEFAULTS is out of bounds: {wrong:?}"
             );
+        }
+        config.imports = imports_from_env()?;
+        if let Some(expression) = var("STATISTICS_CRON") {
+            config.statistics_cron =
+                parse_cron(&expression).context("STATISTICS_CRON has an invalid value")?;
         }
         config.jwt.private_key = var("JWT_PRIVATE_KEY");
         config.jwt.public_key = var("JWT_PUBLIC_KEY");
@@ -267,6 +312,27 @@ impl Config {
         }
         Ok(options)
     }
+}
+
+fn imports_from_env() -> anyhow::Result<ImportConfig> {
+    let mut imports = ImportConfig::default();
+    if let Some(directory) = var("IMPORTS_DIR") {
+        imports.directory = directory.into();
+    }
+    if let Some(milliseconds) = parsed("IMPORT_POLL_MS")? {
+        anyhow::ensure!(milliseconds > 0, "IMPORT_POLL_MS must be positive");
+        imports.poll = Duration::from_millis(milliseconds);
+    }
+    imports.file = var("IMPORT_FILE").map(PathBuf::from);
+    if let Some(name) = var("IMPORT_DATASET") {
+        imports.dataset = Dataset::parse(&name).context("IMPORT_DATASET has an invalid value")?;
+    }
+    // A single dash switches the schedule off.
+    if let Some(expression) = var("IMPORT_CRON").filter(|value| value != "-") {
+        anyhow::ensure!(imports.file.is_some(), "IMPORT_CRON needs IMPORT_FILE");
+        imports.cron = Some(parse_cron(&expression).context("IMPORT_CRON has an invalid value")?);
+    }
+    Ok(imports)
 }
 
 fn mail_from_env() -> anyhow::Result<MailConfig> {

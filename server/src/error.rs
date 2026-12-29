@@ -54,6 +54,11 @@ error_codes! {
     LoginLocked => "Too many login attempts",
     WrongPassword => "Wrong password",
     RateLimit => "Too many requests",
+    ImportInProgress => "Import in progress",
+    FileTooLarge => "File too large",
+    ImportNotFinished => "Import not finished",
+    RejectedFileExpired => "Rejected file expired",
+    ImportUnavailable => "Import unavailable",
     InternalError => "Internal server error",
 }
 

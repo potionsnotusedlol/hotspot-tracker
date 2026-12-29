@@ -13,6 +13,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 pub use crate::domain::{LoadLevel, TransportType};
+use crate::importing::jobs::Calculations;
 use crate::users::Role;
 
 /// Why a port refused a request.
@@ -301,6 +302,8 @@ pub struct Ports {
     pub audit: Arc<dyn AuditLog>,
     pub usage: Arc<dyn UsageEvents>,
     pub chat: Arc<dyn Chat>,
+    /// Data derived from imported points; without it no file is accepted (FR-IMP-11).
+    pub calculations: Option<Arc<dyn Calculations>>,
 }
 
 impl Ports {
@@ -317,6 +320,7 @@ impl Ports {
             audit: Arc::new(demo::DemoAuditLog),
             usage: Arc::new(demo::DemoUsage),
             chat: Arc::new(demo::DemoChat),
+            calculations: None,
         }
     }
 }

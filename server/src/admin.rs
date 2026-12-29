@@ -1,4 +1,4 @@
-//! Administration of users and the audit journal. Every route requires the ADMIN role.
+//! Administration of users, the audit journal and imports. Every route requires the ADMIN role.
 
 use std::collections::HashMap;
 
@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::audit::{self, Action, Target};
 use crate::error::{ApiError, ApiResult, ErrorCode};
 use crate::extract::{Body, invalid_parameter};
+use crate::importing;
 use crate::security::AdminUser;
 use crate::state::AppState;
 use crate::users::{Profile, Role, User};
@@ -28,6 +29,7 @@ pub fn router() -> Router<AppState> {
         .route("/users", get(list_users))
         .route("/users/{id}/role", patch(change_role))
         .route("/audit", get(list_audit))
+        .merge(importing::routes::router())
 }
 
 async fn list_users(

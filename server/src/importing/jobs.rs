@@ -1,5 +1,7 @@
 //! Contracts of the import jobs: accepting a file (FR-IMP-10), the journal (FR-IMP-12), reports
-//! (FR-IMP-08) and recovery after an interruption (FR-IMP-09). None of them is implemented yet.
+//! (FR-IMP-08), recovery after an interruption (FR-IMP-09) and publication (FR-IMP-11). They are
+//! implemented by [`super::launcher`], [`super::journal`], [`super::report`] and
+//! [`super::worker`].
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -80,11 +82,46 @@ pub enum JobStatus {
     Failed,
 }
 
+impl JobStatus {
+    /// The name in the REST contract and in the journal.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "PENDING",
+            Self::Running => "RUNNING",
+            Self::Done => "DONE",
+            Self::Failed => "FAILED",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Pending, Self::Running, Self::Done, Self::Failed]
+            .into_iter()
+            .find(|value| value.as_str() == name)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     Reading,
     Merging,
     Recalculating,
+}
+
+impl Stage {
+    /// The name in the REST contract and in the journal.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Reading => "READING",
+            Self::Merging => "MERGING",
+            Self::Recalculating => "RECALCULATING",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Reading, Self::Merging, Self::Recalculating]
+            .into_iter()
+            .find(|value| value.as_str() == name)
+    }
 }
 
 /// Absolute counts without header records. Locations outside Moscow are not rejections.
@@ -102,10 +139,27 @@ pub struct MergeCounts {
     pub updated: u64,
 }
 
+/// What the admission stores with a new job, so that a restart reads the same file the same way.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoredInput {
+    /// Where the immutable copy of the file is.
+    pub reference: String,
+    /// SHA-256 of the copy in hexadecimal.
+    pub version: String,
+    pub encoding: String,
+    pub delimiter: char,
+    /// The header records as CSV lines.
+    pub headers: Vec<String>,
+    /// JSON snapshot of the column mapping.
+    pub mapping: String,
+}
+
 /// A journal entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Summary {
     pub id: Uuid,
+    /// Changes with every owner of the job; a stale worker cannot write.
+    pub generation: i64,
     pub dataset: Dataset,
     pub file_name: String,
     /// Absent for command line and scheduled imports.
@@ -150,7 +204,8 @@ pub struct JournalPage {
 /// out of diagnostics.
 ///
 /// Every change is atomic and takes part in the transaction of the caller. Invalid bounds, a
-/// transition that is not allowed and an unknown job are errors.
+/// transition that is not allowed, an unknown job and a generation that no longer owns the job
+/// are errors.
 #[async_trait]
 pub trait ImportJobJournal: Send + Sync {
     /// Registers an accepted file. `None` if the data set already has an unfinished job (409).
@@ -160,6 +215,7 @@ pub trait ImportJobJournal: Send + Sync {
         dataset: Dataset,
         file_name: &str,
         actor_id: Option<Uuid>,
+        input: &StoredInput,
     ) -> anyhow::Result<Option<Uuid>>;
 
     /// Starts the oldest pending job in the reading stage, `None` if a job runs or none waits.
@@ -171,29 +227,42 @@ pub trait ImportJobJournal: Send + Sync {
         &self,
         connection: &mut PgConnection,
         id: Uuid,
+        generation: i64,
         progress: Progress,
     ) -> anyhow::Result<()>;
 
     /// Moves a running job from reading to merging after the last record.
-    async fn begin_merge(&self, connection: &mut PgConnection, id: Uuid) -> anyhow::Result<()>;
+    async fn begin_merge(
+        &self,
+        connection: &mut PgConnection,
+        id: Uuid,
+        generation: i64,
+    ) -> anyhow::Result<()>;
 
     /// Records the counts and enters the recalculation, in the transaction of the upsert.
     async fn record_merge(
         &self,
         connection: &mut PgConnection,
         id: Uuid,
+        generation: i64,
         counts: MergeCounts,
     ) -> anyhow::Result<()>;
 
     /// Marks a job done after the recalculation, only if the rows read equal inserted plus
     /// updated plus rejected plus skipped.
-    async fn complete(&self, connection: &mut PgConnection, id: Uuid) -> anyhow::Result<()>;
+    async fn complete(
+        &self,
+        connection: &mut PgConnection,
+        id: Uuid,
+        generation: i64,
+    ) -> anyhow::Result<()>;
 
     /// Marks a running job failed after the rollback; the stage and committed counts stay.
     async fn fail(
         &self,
         connection: &mut PgConnection,
         id: Uuid,
+        generation: i64,
         safe_reason: &str,
     ) -> anyhow::Result<()>;
 
@@ -285,6 +354,30 @@ pub enum RecoveryOutcome {
     Busy,
     NotInterrupted,
     UnknownJob,
+}
+
+/// Data derived from the access points, rebuilt when an import is published (FR-IMP-11). The
+/// calls take part in the publication transaction and may be repeated. No module implements them
+/// yet; until one does, no file is accepted.
+#[async_trait]
+pub trait Calculations: Send + Sync {
+    async fn rebuild_links(
+        &self,
+        transaction: &mut PgConnection,
+        job_id: Uuid,
+    ) -> anyhow::Result<()>;
+
+    async fn rebuild_profiles(
+        &self,
+        transaction: &mut PgConnection,
+        job_id: Uuid,
+    ) -> anyhow::Result<()>;
+
+    async fn invalidate_caches(
+        &self,
+        transaction: &mut PgConnection,
+        job_id: Uuid,
+    ) -> anyhow::Result<()>;
 }
 
 /// Recovery of a job left running by a stopped process. The worker looks for such jobs at startup

@@ -9,6 +9,7 @@ use crate::auth::jwt::JwtService;
 use crate::auth::mail::{MailQueue, Mailer};
 use crate::auth::password::PasswordHasher;
 use crate::config::Config;
+use crate::importing::launcher::FileImportLauncher;
 use crate::limits::RateLimiter;
 use crate::ports::Ports;
 use crate::reports::excel::ReportWriter;
@@ -31,6 +32,8 @@ pub struct AppState {
     /// Data of other modules used by the web pages and reports.
     pub ports: Ports,
     pub reports: Arc<ReportService>,
+    /// Accepts files for the import worker.
+    pub launcher: Arc<FileImportLauncher>,
     /// Browser sessions of the web pages.
     pub sessions: Arc<Sessions>,
 }
@@ -63,8 +66,15 @@ impl AppState {
         );
         service::spawn_workers(queue, Arc::new(worker));
         let limits = Arc::new(RateLimiter::new(&config.redis_url, &config.redis_prefix)?);
+        let launcher = Arc::new(FileImportLauncher::new(
+            pool.clone(),
+            std::path::absolute(&config.imports.directory)?,
+            config.imports.max_bytes,
+            ports.calculations.clone(),
+        ));
         Ok(Self {
             reports: Arc::new(reports),
+            launcher,
             sessions: Arc::default(),
             ports,
             http,
