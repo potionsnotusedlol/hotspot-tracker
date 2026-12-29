@@ -1,6 +1,7 @@
 package ru.moscow.hotspot_tracker.audit;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -10,6 +11,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -36,8 +39,9 @@ public class AuditEvent {
     @Column(name = "target_id", length = 64)
     private String targetId;
 
-    @Column(length = 500)
-    private String detail;
+    @Convert(converter = AuditDetailsConverter.class)
+    @Column(nullable = false)
+    private Map<String, Object> details = new LinkedHashMap<>();
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -85,12 +89,12 @@ public class AuditEvent {
         this.targetId = targetId;
     }
 
-    public String getDetail() {
-        return detail;
+    public Map<String, Object> getDetails() {
+        return details;
     }
 
-    public void setDetail(String detail) {
-        this.detail = detail;
+    public void setDetails(Map<String, Object> details) {
+        this.details = details == null ? new LinkedHashMap<>() : details;
     }
 
     public Instant getCreatedAt() {

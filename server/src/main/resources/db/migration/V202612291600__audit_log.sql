@@ -1,4 +1,4 @@
--- FR-AUTH-08: audit journal. Detail must not store passwords or tokens.
+-- FR-AUTH-08: audit journal. Details must not store passwords, tokens or addresses.
 
 CREATE TABLE audit_log (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -6,7 +6,7 @@ CREATE TABLE audit_log (
     action      varchar(40) NOT NULL,
     target_type varchar(40),
     target_id   varchar(64),
-    detail      varchar(500),
+    details     text NOT NULL DEFAULT '{}',
     created_at  timestamptz NOT NULL DEFAULT now()
 );
 

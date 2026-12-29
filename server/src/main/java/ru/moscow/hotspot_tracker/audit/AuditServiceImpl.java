@@ -1,9 +1,13 @@
 package ru.moscow.hotspot_tracker.audit;
 
+import jakarta.persistence.criteria.Predicate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.moscow.hotspot_tracker.audit.dto.AuditEventResponse;
@@ -16,9 +20,6 @@ import ru.moscow.hotspot_tracker.user.Role;
 @Service
 public class AuditServiceImpl implements AuditService {
 
-    private static final int DETAIL_MAX = 500;
-    private static final int PAGE_SIZE_MAX = 100;
-
     private final AuditEventRepository events;
 
     public AuditServiceImpl(AuditEventRepository events) {
@@ -27,32 +28,28 @@ public class AuditServiceImpl implements AuditService {
 
     @Override
     @Transactional
-    public void record(UUID actorId, AuditAction action, String targetType, String targetId, String detail) {
+    public void record(UUID actorId, AuditAction action, String targetType, String targetId, Map<String, ?> details) {
         AuditEvent event = new AuditEvent();
         event.setActorId(actorId);
         event.setAction(action);
         event.setTargetType(targetType);
         event.setTargetId(targetId);
-        event.setDetail(trim(detail));
+        event.setDetails(copy(details));
         events.save(event);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public AuditPageResponse list(AuthenticatedUser actor, int page, int size) {
+    public AuditPageResponse list(AuthenticatedUser actor, AuditQuery query) {
         if (actor == null) {
             throw new ApiException(401, ErrorCode.UNAUTHORIZED, "Authentication is required.");
         }
         if (actor.role() != Role.ADMIN) {
             throw new ApiException(403, ErrorCode.FORBIDDEN, "Access is denied.");
         }
-        if (page < 0) {
-            throw invalidPage("page", "must be greater than or equal to 0");
-        }
-        if (size < 1 || size > PAGE_SIZE_MAX) {
-            throw invalidPage("size", "must be between 1 and " + PAGE_SIZE_MAX);
-        }
-        var result = events.findAll(PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
+        var result = events.findAll(
+                filtered(query),
+                PageRequest.of(query.page(), query.size(), Sort.by(Sort.Direction.DESC, "createdAt", "id")));
         return new AuditPageResponse(
                 result.getContent().stream().map(AuditServiceImpl::toResponse).toList(),
                 result.getNumber(),
@@ -61,26 +58,37 @@ public class AuditServiceImpl implements AuditService {
                 result.getTotalPages());
     }
 
-    private static ApiException invalidPage(String parameter, String message) {
-        return new ApiException(
-                400, ErrorCode.VALIDATION_FAILED, "Invalid paging parameter.", Map.of(parameter, message));
-    }
-
     private static AuditEventResponse toResponse(AuditEvent event) {
         return new AuditEventResponse(
                 event.getId(),
+                event.getCreatedAt(),
                 event.getActorId(),
                 event.getAction(),
                 event.getTargetType(),
                 event.getTargetId(),
-                event.getDetail(),
-                event.getCreatedAt());
+                event.getDetails());
     }
 
-    private static String trim(String detail) {
-        if (detail == null || detail.length() <= DETAIL_MAX) {
-            return detail;
-        }
-        return detail.substring(0, DETAIL_MAX);
+    private static Specification<AuditEvent> filtered(AuditQuery query) {
+        return (root, ignored, builder) -> {
+            var predicates = new ArrayList<Predicate>();
+            if (query.action() != null) {
+                predicates.add(builder.equal(root.get("action"), query.action()));
+            }
+            if (query.actorId() != null) {
+                predicates.add(builder.equal(root.get("actorId"), query.actorId()));
+            }
+            if (query.from() != null) {
+                predicates.add(builder.greaterThanOrEqualTo(root.get("createdAt"), query.from()));
+            }
+            if (query.to() != null) {
+                predicates.add(builder.lessThan(root.get("createdAt"), query.to()));
+            }
+            return builder.and(predicates.toArray(Predicate[]::new));
+        };
+    }
+
+    private static Map<String, Object> copy(Map<String, ?> details) {
+        return details == null || details.isEmpty() ? Map.of() : new LinkedHashMap<>(details);
     }
 }

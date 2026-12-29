@@ -140,7 +140,7 @@ public class AuthServiceImpl implements AuthService {
 
         String refreshToken = refreshTokens.issue(user.getId());
         String accessToken = jwtService.issueAccessToken(principalOf(user));
-        audit.record(user.getId(), AuditAction.LOGIN, "user", user.getId().toString(), "password");
+        audit.record(user.getId(), AuditAction.LOGIN, null, null, java.util.Map.of());
 
         return new LoginResponse(
                 user.getId(),

@@ -75,9 +75,9 @@ public class AdminUserController {
         audit.record(
                 actor == null ? null : actor.id(),
                 AuditAction.ROLE_CHANGED,
-                "user",
+                "USER",
                 id.toString(),
-                previous.name() + " -> " + role.name());
+                Map.of("from", previous.name(), "to", role.name()));
         return ResponseEntity.ok(toResponse(saved));
     }
 
