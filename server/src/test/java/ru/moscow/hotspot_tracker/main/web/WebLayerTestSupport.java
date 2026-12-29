@@ -8,11 +8,14 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import ru.moscow.hotspot_tracker.auth.JwtService;
+import ru.moscow.hotspot_tracker.common.error.GlobalExceptionHandlerImpl;
+import ru.moscow.hotspot_tracker.common.security.JwtAuthenticationFilter;
 import ru.moscow.hotspot_tracker.main.report.ReportService;
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService;
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.AccessPointView;
@@ -36,39 +39,23 @@ import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
  *
  * <p>All subclasses share one Spring context: do not add bean overrides in a subclass.
  */
-// Only the web controllers of this module: the slice must not pick up controllers of other modules
-@WebMvcTest(
-        controllers = {
+// Explicit sources keep MainApplication's JPA repository scan out of the web slice.
+@WebMvcTest
+@ContextConfiguration(
+        classes = {
             AccessPointController.class, AdminController.class, CatalogController.class, ChatController.class,
             HomeController.class, MapController.class, ProfileController.class, ReportController.class,
-            StatsController.class, WebAuthController.class
+            StatsController.class, WebAuthController.class, SharedModelAdvice.class, WebErrorAdvice.class,
+            SecurityConfig.class, WebjarAssets.class, GlobalExceptionHandlerImpl.class, JwtAuthenticationFilter.class
         })
-@Import({SecurityConfig.class, WebjarAssets.class})
 abstract class WebLayerTestSupport {
 
     @Autowired
     protected MockMvc mvc;
 
-    /**
-     * Shared EntityManagerFactory that Spring Data registers for all repositories. The application enables JPA
-     * repositories for all modules, so the slice must provide them as mocks: there is no EntityManagerFactory in a
-     * web slice.
-     */
-    @MockitoBean(name = "entityManagerFactory")
-    protected jakarta.persistence.EntityManagerFactory entityManagerFactory;
-
-    @MockitoBean
-    protected ru.moscow.hotspot_tracker.user.AppUserRepository appUserRepository;
-
-    @MockitoBean
-    protected ru.moscow.hotspot_tracker.auth.RefreshTokenRepository refreshTokenRepository;
-
-    @MockitoBean
-    protected ru.moscow.hotspot_tracker.main.report.ReportJobRepository reportJobRepository;
-
     /** The JWT filter from the auth module is part of the slice; its service is not, so it is mocked. */
     @MockitoBean
-    protected ru.moscow.hotspot_tracker.auth.JwtService jwtService;
+    protected JwtService jwtService;
 
     @MockitoBean
     protected AccessPointService accessPoints;
