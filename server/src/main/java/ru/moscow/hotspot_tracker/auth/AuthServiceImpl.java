@@ -33,21 +33,12 @@ import ru.moscow.hotspot_tracker.user.Role;
 public class AuthServiceImpl implements AuthService {
 
     private static final int EMAIL_MAX_LENGTH = 254;
-    private static final int PASSWORD_MIN_LENGTH = 12;
-    private static final int PASSWORD_MAX_LENGTH = 128;
 
     private static final int LOCAL_MAX_LENGTH = 64;
     private static final int LABEL_MAX_LENGTH = 63;
 
     /** Extra characters allowed in the local part, besides ASCII letters and digits. */
     private static final String LOCAL_EXTRA = ".!#$%&'*+/=?^_`{|}~-";
-
-    /**
-     * Name of the password field in a validation error.
-     * This is not a credential; Sonar treats the word itself as one (java:S2068).
-     */
-    @SuppressWarnings({"java:S2068", "squid:S2068"})
-    private static final String PASSWORD_FIELD = "password";
 
     private final AppUserRepository users;
     private final PasswordHasher passwordHasher;
@@ -56,6 +47,8 @@ public class AuthServiceImpl implements AuthService {
     private final JwtProperties jwtProperties;
     private final LoginThrottleService loginThrottle;
     private final AuditService audit;
+    private final AccountRecoveryService recovery;
+    private final EmailConfirmationProperties emailConfirmation;
 
     public AuthServiceImpl(
             AppUserRepository users,
@@ -64,7 +57,9 @@ public class AuthServiceImpl implements AuthService {
             JwtService jwtService,
             JwtProperties jwtProperties,
             LoginThrottleService loginThrottle,
-            AuditService audit) {
+            AuditService audit,
+            AccountRecoveryService recovery,
+            EmailConfirmationProperties emailConfirmation) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.refreshTokens = refreshTokens;
@@ -72,6 +67,8 @@ public class AuthServiceImpl implements AuthService {
         this.jwtProperties = jwtProperties;
         this.loginThrottle = loginThrottle;
         this.audit = audit;
+        this.recovery = recovery;
+        this.emailConfirmation = emailConfirmation;
     }
 
     /**
@@ -84,7 +81,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     public AuthResponse register(RegisterRequest request) {
         String email = validatedEmail(request == null ? null : request.email());
-        String password = validatedPassword(request == null ? null : request.password());
+        String password = PasswordRules.require(request == null ? null : request.password());
         String normalized = email.toLowerCase(Locale.ROOT);
 
         if (users.existsByEmailNormalized(normalized)) {
@@ -97,9 +94,12 @@ public class AuthServiceImpl implements AuthService {
         user.setPasswordHash(passwordHasher.hash(password));
         user.setRole(Role.USER);
         user.setEnabled(true);
+        user.setEmailVerified(false);
 
         try {
-            return toResponse(users.saveAndFlush(user));
+            AppUser saved = users.saveAndFlush(user);
+            recovery.sendVerification(saved);
+            return toResponse(saved);
         } catch (DataIntegrityViolationException ex) {
             // Race between two registrations: the app_user_email_normalized_uq unique index.
             throw emailTaken(ex);
@@ -117,7 +117,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(propagation = Propagation.NEVER)
     public LoginResponse login(LoginRequest request) {
         String email = validatedEmail(request == null ? null : request.email());
-        String password = validatedPassword(request == null ? null : request.password());
+        String password = PasswordRules.require(request == null ? null : request.password());
         String normalized = email.toLowerCase(Locale.ROOT);
         loginThrottle.checkAllowed(normalized);
 
@@ -130,6 +130,9 @@ public class AuthServiceImpl implements AuthService {
         }
         if (!user.isEnabled()) {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
+        }
+        if (emailConfirmation.isRequireVerification() && !user.isEmailVerified()) {
+            throw new ApiException(403, ErrorCode.EMAIL_NOT_VERIFIED, "Email is not confirmed.");
         }
         loginThrottle.onSuccess(normalized);
         audit.record(user.getId(), AuditAction.LOGIN, "user", user.getId().toString(), "password");
@@ -196,18 +199,6 @@ public class AuthServiceImpl implements AuthService {
                     Map.of("email", "must be a valid address of at most 254 characters"));
         }
         return email;
-    }
-
-    /** Checks the password length: from 12 to 128 characters inclusive. */
-    private static String validatedPassword(String password) {
-        if (password == null || password.length() < PASSWORD_MIN_LENGTH || password.length() > PASSWORD_MAX_LENGTH) {
-            throw new ApiException(
-                    400,
-                    ErrorCode.VALIDATION_FAILED,
-                    "Password is invalid.",
-                    Map.of(PASSWORD_FIELD, "must be between 12 and 128 characters"));
-        }
-        return password;
     }
 
     /**
