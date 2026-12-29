@@ -133,6 +133,8 @@ tasks.test {
 val integrationTest by tasks.registering(Test::class) {
 	description = "Runs the integration tests (Testcontainers, needs Docker)."
 	group = "verification"
+	// The lockout contract from master runs 30 real Argon2 checks at once.
+	maxHeapSize = "1536m"
 	testClassesDirs = sourceSets.test.get().output.classesDirs
 	classpath = sourceSets.test.get().runtimeClasspath
 	useJUnitPlatform {
