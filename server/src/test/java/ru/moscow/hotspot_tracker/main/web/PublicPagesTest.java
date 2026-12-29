@@ -28,28 +28,28 @@ import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.MapPoint;
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.NearestStop;
 import ru.moscow.hotspot_tracker.main.web.port.DayType;
 import ru.moscow.hotspot_tracker.main.web.port.LoadLevel;
+import ru.moscow.hotspot_tracker.main.web.port.StatsService.AdmAreaCount;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.DistanceBucket;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.DistrictCount;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.DistrictLoad;
-import ru.moscow.hotspot_tracker.main.web.port.StatsService.OkrugCount;
 import ru.moscow.hotspot_tracker.main.web.port.TransportType;
 
 /**
  * Home page, access point card, map and statistics (FR-WEB-02, FR-WEB-03, FR-CAT-04, FR-STAT-01\...04).
  *
  * <p>Contract: the web shows what the ports return without recalculating it; load is labelled as an estimate;
- * the map gets at most 2000 points; statistics by district are requested only for a selected okrug.
+ * the map gets at most 2000 points; statistics by district are requested only for a selected administrative area.
  */
 class PublicPagesTest extends WebLayerTestSupport {
 
     /** "Estimate" in Russian: every load figure on the card is marked as a model estimate (FR-LOAD). */
     private static final String ESTIMATE = "расчётная оценка";
 
-    private static final String CYRILLIC_OKRUG = "Центральный";
+    private static final String CYRILLIC_ADM_AREA = "Центральный";
 
     @Test
-    void homeShowsTotalOfAllOkrugs() throws Exception {
-        when(stats.byOkrug()).thenReturn(List.of(new OkrugCount("A", 3), new OkrugCount("B", 4)));
+    void homeShowsTotalOfAllAdmAreas() throws Exception {
+        when(stats.byAdmArea()).thenReturn(List.of(new AdmAreaCount("A", 3), new AdmAreaCount("B", 4)));
 
         mvc.perform(get("/")).andExpect(status().isOk()).andExpect(model().attribute("total", 7L));
     }
@@ -101,7 +101,7 @@ class PublicPagesTest extends WebLayerTestSupport {
         when(accessPoints.mapPoints(any(), eq(2000)))
                 .thenReturn(List.of(new MapPoint(7, "Point 7", 55.7, 37.6, 150.0, LoadLevel.HIGH)));
 
-        mvc.perform(get("/map/points").param("okrug", "Okrug A"))
+        mvc.perform(get("/map/points").param("admArea", "Area A"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(7))
                 .andExpect(jsonPath("$[0].name").value("Point 7"))
@@ -110,33 +110,33 @@ class PublicPagesTest extends WebLayerTestSupport {
                 .andExpect(jsonPath("$[0].estimatedLoad").value(150.0))
                 .andExpect(jsonPath("$[0].loadLevel").value("HIGH"));
 
-        assertThat(mapFilter()).isEqualTo(new CatalogFilter("Okrug A", null, null, null, null, null, null, null, null));
+        assertThat(mapFilter()).isEqualTo(new CatalogFilter("Area A", null, null, null, null, null, null, null, null));
     }
 
     @Test
-    void mapPointsWithBlankOkrugAreNotFiltered() throws Exception {
-        mvc.perform(get("/map/points").param("okrug", " ")).andExpect(status().isOk());
+    void mapPointsWithBlankAdmAreaAreNotFiltered() throws Exception {
+        mvc.perform(get("/map/points").param("admArea", " ")).andExpect(status().isOk());
 
         assertThat(mapFilter()).isEqualTo(new CatalogFilter(null, null, null, null, null, null, null, null, null));
     }
 
     @Test
-    void mapPageLoadsPointsOfSelectedOkrugByEncodedUrl() throws Exception {
-        mvc.perform(get("/map").param("okrug", CYRILLIC_OKRUG))
+    void mapPageLoadsPointsOfSelectedAdmAreaByEncodedUrl() throws Exception {
+        mvc.perform(get("/map").param("admArea", CYRILLIC_ADM_AREA))
                 .andExpect(status().isOk())
-                .andExpect(model().attribute("source", startsWith("/map/points?okrug=%D0%A6")));
+                .andExpect(model().attribute("source", startsWith("/map/points?admArea=%D0%A6")));
         mvc.perform(get("/map")).andExpect(model().attribute("source", "/map/points"));
     }
 
     @Test
-    void statsWithoutOkrugDoNotAskForDistricts() throws Exception {
-        when(stats.byOkrug()).thenReturn(List.of(new OkrugCount("A", 3), new OkrugCount("B", 4)));
+    void statsWithoutAdmAreaDoNotAskForDistricts() throws Exception {
+        when(stats.byAdmArea()).thenReturn(List.of(new AdmAreaCount("A", 3), new AdmAreaCount("B", 4)));
 
         mvc.perform(get("/stats"))
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("total", 7L))
-                .andExpect(model().attribute("okrugLabels", "A|B"))
-                .andExpect(model().attribute("okrugValues", "3,4"))
+                .andExpect(model().attribute("admAreaLabels", "A|B"))
+                .andExpect(model().attribute("admAreaValues", "3,4"))
                 .andExpect(model().attribute("districts", List.of()));
         verify(stats, never()).byDistrict(anyString());
         verify(stats).byStopDistance(null);
@@ -144,12 +144,12 @@ class PublicPagesTest extends WebLayerTestSupport {
     }
 
     @Test
-    void statsForOkrugShowDistrictsAndTransportBuckets() throws Exception {
+    void statsForAdmAreaShowDistrictsAndTransportBuckets() throws Exception {
         when(stats.byDistrict("A")).thenReturn(List.of(new DistrictCount("D1", 2), new DistrictCount("D2", 1)));
         when(stats.byStopDistance(TransportType.METRO))
                 .thenReturn(List.of(new DistanceBucket("0-100", 5), new DistanceBucket("100-250", 6)));
 
-        mvc.perform(get("/stats").param("okrug", "A").param("transportType", "METRO"))
+        mvc.perform(get("/stats").param("admArea", "A").param("transportType", "METRO"))
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("districtLabels", "D1|D2"))
                 .andExpect(model().attribute("districtValues", "2,1"))
@@ -183,12 +183,12 @@ class PublicPagesTest extends WebLayerTestSupport {
     @Test
     void topDistrictNamesAreEscapedInTheTableAndTheChart() throws Exception {
         when(stats.topDistrictsByLoad(10))
-                .thenReturn(List.of(new DistrictLoad("<b>Okrug</b>", "<img src=x onerror=alert(1)>", 1, 10.0)));
+                .thenReturn(List.of(new DistrictLoad("<b>Area</b>", "<img src=x onerror=alert(1)>", 1, 10.0)));
 
         mvc.perform(get("/stats"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("<img src=x onerror=alert(1)>"))))
-                .andExpect(content().string(not(containsString("<b>Okrug</b>"))))
+                .andExpect(content().string(not(containsString("<b>Area</b>"))))
                 .andExpect(content().string(containsString("&lt;img src=x onerror=alert(1)&gt;")));
     }
 

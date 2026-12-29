@@ -24,7 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ReportService {
 
-    private static final Logger log = LoggerFactory.getLogger(ReportService.class);
+    private static final Logger LOG = LoggerFactory.getLogger(ReportService.class);
 
     private final ReportJobRepository jobs;
     private final ReportWorker worker;
@@ -53,7 +53,9 @@ public class ReportService {
         try {
             worker.generate(job.getId());
         } catch (TaskRejectedException e) {
-            log.warn("Очередь отчётов заполнена, задача {} отклонена", job.getId());
+            if (LOG.isWarnEnabled()) {
+                LOG.warn("Report queue is full, job {} rejected", job.getId());
+            }
             job.markFailed("Очередь отчётов заполнена, попробуйте через несколько минут", Instant.now());
             jobs.save(job);
         }
@@ -102,7 +104,9 @@ public class ReportService {
                 try {
                     Files.deleteIfExists(Path.of(job.getFilePath()));
                 } catch (IOException e) {
-                    log.warn("Не удалось удалить просроченный файл {}", job.getFilePath(), e);
+                    if (LOG.isWarnEnabled()) {
+                        LOG.warn("Could not delete expired report file {}", job.getFilePath(), e);
+                    }
                 }
             }
             jobs.delete(job);

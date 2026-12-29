@@ -56,14 +56,14 @@ class ReportServiceTest {
     @Test
     void requestSavesPendingJobOfTheOwnerAndHandsItToTheWorker() {
         ReportJob job =
-                service.request(ReportType.DISTRICT, new ReportParams(null, "Okrug", "District", null), OWNER, false);
+                service.request(ReportType.DISTRICT, new ReportParams(null, "Area", "District", null), OWNER, false);
 
         assertThat(job.getStatus()).isEqualTo(ReportStatus.PENDING);
         assertThat(job.getUserId()).isEqualTo(OWNER);
         assertThat(job.getReportType()).isEqualTo(ReportType.DISTRICT);
         assertThat(job.getCreatedAt()).isCloseTo(Instant.now(), within());
         assertThat(ReportParams.fromQuery(job.getParameters()))
-                .isEqualTo(new ReportParams(null, "Okrug", "District", null));
+                .isEqualTo(new ReportParams(null, "Area", "District", null));
         verify(jobs).save(job);
         verify(worker).generate(job.getId());
     }
@@ -87,7 +87,8 @@ class ReportServiceTest {
 
     @Test
     void adminCanRequestUsageReport() {
-        ReportJob job = service.request(ReportType.USAGE, new ReportParams(null, null, null, 7), UUID.randomUUID(), true);
+        ReportJob job =
+                service.request(ReportType.USAGE, new ReportParams(null, null, null, 7), UUID.randomUUID(), true);
 
         assertThat(job.getStatus()).isEqualTo(ReportStatus.PENDING);
         verify(worker).generate(job.getId());

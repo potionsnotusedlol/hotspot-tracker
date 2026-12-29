@@ -8,17 +8,6 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import ru.moscow.hotspot_tracker.main.web.AccessPointController;
-import ru.moscow.hotspot_tracker.main.web.AdminController;
-import ru.moscow.hotspot_tracker.main.web.CatalogController;
-import ru.moscow.hotspot_tracker.main.web.ChatController;
-import ru.moscow.hotspot_tracker.main.web.HomeController;
-import ru.moscow.hotspot_tracker.main.web.MapController;
-import ru.moscow.hotspot_tracker.main.web.ProfileController;
-import ru.moscow.hotspot_tracker.main.web.ReportController;
-import ru.moscow.hotspot_tracker.main.web.StatsController;
-import ru.moscow.hotspot_tracker.main.web.WebAuthController;
-
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -48,10 +37,12 @@ import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
  * <p>All subclasses share one Spring context: do not add bean overrides in a subclass.
  */
 // Only the web controllers of this module: the slice must not pick up controllers of other modules
-@WebMvcTest(controllers = {
-        AccessPointController.class, AdminController.class, CatalogController.class, ChatController.class,
-        HomeController.class, MapController.class, ProfileController.class, ReportController.class,
-        StatsController.class, WebAuthController.class})
+@WebMvcTest(
+        controllers = {
+            AccessPointController.class, AdminController.class, CatalogController.class, ChatController.class,
+            HomeController.class, MapController.class, ProfileController.class, ReportController.class,
+            StatsController.class, WebAuthController.class
+        })
 @Import({SecurityConfig.class, WebjarAssets.class})
 abstract class WebLayerTestSupport {
 
@@ -59,10 +50,10 @@ abstract class WebLayerTestSupport {
     protected MockMvc mvc;
 
     /**
-     * The application enables JPA repositories for all modules, so the slice must provide them
-     * as mocks: there is no EntityManagerFactory in a web slice.
+     * Shared EntityManagerFactory that Spring Data registers for all repositories. The application enables JPA
+     * repositories for all modules, so the slice must provide them as mocks: there is no EntityManagerFactory in a
+     * web slice.
      */
-    /** Shared EntityManagerFactory that Spring Data registers for all repositories. */
     @MockitoBean(name = "entityManagerFactory")
     protected jakarta.persistence.EntityManagerFactory entityManagerFactory;
 
@@ -121,7 +112,7 @@ abstract class WebLayerTestSupport {
                 id,
                 name,
                 "Address " + id,
-                "Okrug A",
+                "Area A",
                 "District A",
                 TransportType.BUS,
                 150,

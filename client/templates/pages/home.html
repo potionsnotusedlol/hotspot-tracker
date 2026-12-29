@@ -25,8 +25,8 @@
                 <table>
                     <thead><tr><th scope="col">Округ</th><th scope="col">Точек</th></tr></thead>
                     <tbody>
-                    <tr th:each="o : ${okrugs}">
-                        <td th:text="${o.okrug()}">Округ</td>
+                    <tr th:each="o : ${admAreas}">
+                        <td th:text="${o.admArea()}">Округ</td>
                         <td th:text="${o.count()}">0</td>
                     </tr>
                     </tbody>

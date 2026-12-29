@@ -37,7 +37,7 @@ import ru.moscow.hotspot_tracker.main.web.port.TransportType;
  */
 class CatalogControllerTest extends WebLayerTestSupport {
 
-    private static final String CYRILLIC_OKRUG = "Центральный";
+    private static final String CYRILLIC_ADM_AREA = "Центральный";
 
     @Test
     void defaultPageIsFirstPageOfTwentySortedByName() throws Exception {
@@ -85,7 +85,7 @@ class CatalogControllerTest extends WebLayerTestSupport {
     @Test
     void blankFiltersAreNotApplied() throws Exception {
         mvc.perform(get("/catalog")
-                        .param("okrug", "")
+                        .param("admArea", "")
                         .param("district", "   ")
                         .param("q", "")
                         .param("status", " "))
@@ -97,7 +97,7 @@ class CatalogControllerTest extends WebLayerTestSupport {
     @Test
     void filtersArePassedTrimmed() throws Exception {
         mvc.perform(get("/catalog")
-                        .param("okrug", "  Okrug A ")
+                        .param("admArea", "  Area A ")
                         .param("district", "District A")
                         .param("q", "  library  ")
                         .param("transportType", "TRAM")
@@ -110,13 +110,13 @@ class CatalogControllerTest extends WebLayerTestSupport {
 
         assertThat(searchedFilter())
                 .isEqualTo(new CatalogFilter(
-                        "Okrug A", "District A", "library", TransportType.TRAM, 100, 500, 10.5, 99.5, "active"));
+                        "Area A", "District A", "library", TransportType.TRAM, 100, 500, 10.5, 99.5, "active"));
     }
 
     @Test
     void rowsFragmentPushesCatalogAddressWithFilters() throws Exception {
         MvcResult result = mvc.perform(get("/catalog/rows")
-                        .param("okrug", CYRILLIC_OKRUG)
+                        .param("admArea", CYRILLIC_ADM_AREA)
                         .param("q", "")
                         .param("size", "50")
                         .param("sort", "name,asc"))
@@ -127,7 +127,7 @@ class CatalogControllerTest extends WebLayerTestSupport {
         assertThat(pushed).startsWith("/catalog?").doesNotContain("/catalog/rows");
         assertThat(pushed).contains("size=50").doesNotContain("q=");
         assertThat(pushed.chars()).as("header must be plain ASCII").allMatch(c -> c < 128);
-        assertThat(java.net.URLDecoder.decode(pushed, StandardCharsets.UTF_8)).contains("okrug=" + CYRILLIC_OKRUG);
+        assertThat(java.net.URLDecoder.decode(pushed, StandardCharsets.UTF_8)).contains("admArea=" + CYRILLIC_ADM_AREA);
     }
 
     @Test
@@ -141,11 +141,11 @@ class CatalogControllerTest extends WebLayerTestSupport {
     void nextPageLinksKeepFiltersAndPreviousIsAbsentOnFirstPage() throws Exception {
         stubCatalog(0, 20, 45);
 
-        mvc.perform(get("/catalog").param("okrug", "Okrug A"))
+        mvc.perform(get("/catalog").param("admArea", "Area A"))
                 .andExpect(status().isOk())
                 .andExpect(model().attributeDoesNotExist("prevUrl", "prevRowsUrl"))
                 .andExpect(model().attribute("nextUrl", containsString("page=1")))
-                .andExpect(model().attribute("nextUrl", containsString("okrug=Okrug%20A")))
+                .andExpect(model().attribute("nextUrl", containsString("admArea=Area%20A")))
                 .andExpect(model().attribute("nextRowsUrl", containsString("/catalog/rows?")));
     }
 
@@ -160,14 +160,14 @@ class CatalogControllerTest extends WebLayerTestSupport {
     }
 
     @Test
-    void districtsAreLoadedOnlyForSelectedOkrug() throws Exception {
-        mvc.perform(get("/catalog/districts").param("okrug", " "))
+    void districtsAreLoadedOnlyForSelectedAdmArea() throws Exception {
+        mvc.perform(get("/catalog/districts").param("admArea", " "))
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("districts", List.of()));
         verify(stats, never()).byDistrict(anyString());
 
-        when(stats.byDistrict("Okrug A")).thenReturn(List.of(new DistrictCount("District A", 3)));
-        mvc.perform(get("/catalog/districts").param("okrug", "Okrug A"))
+        when(stats.byDistrict("Area A")).thenReturn(List.of(new DistrictCount("District A", 3)));
+        mvc.perform(get("/catalog/districts").param("admArea", "Area A"))
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("districts", List.of(new DistrictCount("District A", 3))));
     }

@@ -12,13 +12,13 @@
 
         <form class="filters" th:action="@{/map}" method="get">
             <div class="filter-field">
-                <label for="map-okrug">Округ</label>
-                <select id="map-okrug" name="okrug">
+                <label for="map-adm-area">Округ</label>
+                <select id="map-adm-area" name="admArea">
                     <option value="">Вся Москва</option>
-                    <option th:each="o : ${okrugs}"
-                            th:value="${o.okrug()}"
-                            th:text="${o.okrug()} + ' (' + ${o.count()} + ')'"
-                            th:selected="${o.okrug() == selectedOkrug}"></option>
+                    <option th:each="o : ${admAreas}"
+                            th:value="${o.admArea()}"
+                            th:text="${o.admArea()} + ' (' + ${o.count()} + ')'"
+                            th:selected="${o.admArea() == selectedAdmArea}"></option>
                 </select>
             </div>
             <div class="filter-actions">

@@ -18,19 +18,23 @@ import org.springframework.stereotype.Component;
 @Component
 class ReportWorker {
 
-    private static final Logger log = LoggerFactory.getLogger(ReportWorker.class);
+    private static final Logger LOG = LoggerFactory.getLogger(ReportWorker.class);
 
     private final ReportJobRepository jobs;
     private final ExcelReportWriter writer;
     private final Path storageDir;
 
-    ReportWorker(ReportJobRepository jobs, ExcelReportWriter writer,
-                 @Value("${hotspot.reports.storage-dir}") String storageDir) {
+    ReportWorker(
+            ReportJobRepository jobs,
+            ExcelReportWriter writer,
+            @Value("${hotspot.reports.storage-dir}") String storageDir) {
         this.jobs = jobs;
         this.writer = writer;
         this.storageDir = Path.of(storageDir).toAbsolutePath();
     }
 
+    // Any failure must end the job as FAILED: a job left in RUNNING would be polled by the page forever
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
     @Async("reportExecutor")
     void generate(UUID jobId) {
         ReportJob job = jobs.findById(jobId).orElseThrow();
@@ -46,7 +50,7 @@ class ReportWorker {
             deleteQuietly(target);
             job.markFailed(e.getMessage(), Instant.now());
         } catch (IOException | RuntimeException e) {
-            log.error("Не удалось сформировать отчёт {}", jobId, e);
+            LOG.error("Could not generate report {}", jobId, e);
             deleteQuietly(target);
             job.markFailed("Не удалось сформировать отчёт, попробуйте позже", Instant.now());
         }
@@ -57,7 +61,7 @@ class ReportWorker {
         try {
             Files.deleteIfExists(file);
         } catch (IOException e) {
-            log.warn("Не удалось удалить файл {}", file, e);
+            LOG.warn("Could not delete report file {}", file, e);
         }
     }
 }

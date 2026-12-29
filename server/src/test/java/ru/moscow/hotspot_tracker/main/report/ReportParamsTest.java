@@ -16,7 +16,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 class ReportParamsTest {
 
-    private static final String CYRILLIC_OKRUG = "Центральный административный округ";
+    private static final String CYRILLIC_ADM_AREA = "Центральный административный округ";
 
     @Test
     void accessPointReportNeedsAnAccessPoint() {
@@ -28,16 +28,16 @@ class ReportParamsTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"", "   "})
-    void districtReportNeedsAnOkrug(String okrug) {
+    void districtReportNeedsAnAdmArea(String admArea) {
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> new ReportParams(null, okrug, "District", null).validate(ReportType.DISTRICT));
+                .isThrownBy(() -> new ReportParams(null, admArea, "District", null).validate(ReportType.DISTRICT));
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> new ReportParams(null, null, null, null).validate(ReportType.DISTRICT));
     }
 
     @Test
-    void districtReportWithOkrugOnlyIsValid() {
-        assertThatCode(() -> new ReportParams(null, "Okrug", null, null).validate(ReportType.DISTRICT))
+    void districtReportWithAdmAreaOnlyIsValid() {
+        assertThatCode(() -> new ReportParams(null, "Area", null, null).validate(ReportType.DISTRICT))
                 .doesNotThrowAnyException();
     }
 
@@ -65,7 +65,7 @@ class ReportParamsTest {
 
     @Test
     void parametersSurviveTheQueryString() {
-        ReportParams params = new ReportParams(5L, CYRILLIC_OKRUG, "Tverskoy", 30);
+        ReportParams params = new ReportParams(5L, CYRILLIC_ADM_AREA, "Tverskoy", 30);
 
         assertThat(ReportParams.fromQuery(params.toQuery())).isEqualTo(params);
     }
@@ -82,8 +82,8 @@ class ReportParamsTest {
     /** Names come from the request, so separators in them must not create or change other parameters. */
     @ParameterizedTest
     @ValueSource(strings = {"A&accessPointId=7", "A=B", "A+B", "100%", "A#B"})
-    void separatorsInNamesSurviveTheQueryString(String okrug) {
-        ReportParams params = new ReportParams(null, okrug, "D", null);
+    void separatorsInNamesSurviveTheQueryString(String admArea) {
+        ReportParams params = new ReportParams(null, admArea, "D", null);
 
         assertThat(ReportParams.fromQuery(params.toQuery())).isEqualTo(params);
     }

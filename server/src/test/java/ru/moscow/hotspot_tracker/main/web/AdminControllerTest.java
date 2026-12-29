@@ -1,6 +1,7 @@
 package ru.moscow.hotspot_tracker.main.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
@@ -11,6 +12,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
@@ -25,9 +27,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import ru.moscow.hotspot_tracker.main.web.port.AuditLogService.AuditEntry;
+import ru.moscow.hotspot_tracker.main.web.port.ImportJobService.ImportJob;
 import ru.moscow.hotspot_tracker.main.web.port.ModelParamService.ModelParam;
-import ru.moscow.hotspot_tracker.user.Role;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService.UserAccount;
+import ru.moscow.hotspot_tracker.user.Role;
 
 /**
  * Admin panel (FR-ADM-01\...03, FR-LOAD-04, FR-REP-05).
@@ -50,11 +53,15 @@ class AdminControllerTest extends WebLayerTestSupport {
                 .thenReturn(List.of(new ModelParam("k", "v", 3, ADMIN, Instant.parse("2026-11-20T10:00:00Z"))));
         when(audit.recent(50))
                 .thenReturn(List.of(new AuditEntry(Instant.parse("2026-11-20T10:00:00Z"), ADMIN, "LOGIN", "-")));
+        when(imports.recent(20))
+                .thenReturn(List.of(new ImportJob(
+                        7, "wifi-2026-11.csv", "DONE", 120, 3, ADMIN, Instant.parse("2026-11-20T09:00:00Z"))));
 
         Map<String, Object> page = mvc.perform(get("/admin").with(admin()))
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("users", List.of(new UserAccount(ADMIN_ID, ADMIN, Role.ADMIN))))
                 .andExpect(model().attribute("usageDays", 30))
+                .andExpect(content().string(containsString("wifi-2026-11.csv")))
                 .andReturn()
                 .getModelAndView()
                 .getModel();
@@ -92,7 +99,8 @@ class AdminControllerTest extends WebLayerTestSupport {
     void roleChangeIsMadeInTheNameOfTheAdmin() throws Exception {
         when(users.findAll())
                 .thenReturn(List.of(
-                        new UserAccount(ADMIN_ID, ADMIN, Role.ADMIN), new UserAccount(USER_ID, "user@example.com", Role.USER)));
+                        new UserAccount(ADMIN_ID, ADMIN, Role.ADMIN),
+                        new UserAccount(USER_ID, "user@example.com", Role.USER)));
 
         mvc.perform(post("/admin/users/" + USER_ID + "/role")
                         .param("role", "ANALYST")

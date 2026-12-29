@@ -1,8 +1,5 @@
 package ru.moscow.hotspot_tracker.main.web;
 
-import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
-import ru.moscow.hotspot_tracker.user.Role;
-import org.junit.jupiter.api.BeforeEach;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -24,12 +21,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MvcResult;
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.HourlyLoad;
+import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
+import ru.moscow.hotspot_tracker.user.Role;
 
 /**
  * Access rules and security headers of the web chain (FR-AUTH-04, FR-WEB-05, FR-WEB-07).
@@ -53,10 +53,12 @@ class WebSecurityTest extends WebLayerTestSupport {
     /** Report and profile pages look up the id of the signed-in account. */
     @BeforeEach
     void accounts() {
-        when(users.findCredentials("user@example.com")).thenReturn(Optional.of(
-                new UserAccountService.Credentials(USER_ID, "user@example.com", "hash", Role.USER, true)));
-        when(users.findCredentials("admin@example.com")).thenReturn(Optional.of(
-                new UserAccountService.Credentials(ADMIN_ID, "admin@example.com", "hash", Role.ADMIN, true)));
+        when(users.findCredentials("user@example.com"))
+                .thenReturn(Optional.of(
+                        new UserAccountService.Credentials(USER_ID, "user@example.com", "hash", Role.USER, true)));
+        when(users.findCredentials("admin@example.com"))
+                .thenReturn(Optional.of(
+                        new UserAccountService.Credentials(ADMIN_ID, "admin@example.com", "hash", Role.ADMIN, true)));
     }
 
     @ParameterizedTest
@@ -169,8 +171,9 @@ class WebSecurityTest extends WebLayerTestSupport {
      */
     @Test
     void enabledAccountSignsInThroughTheForm() throws Exception {
-        when(users.findCredentials("active@example.com")).thenReturn(Optional.of(new UserAccountService.Credentials(
-                UUID.randomUUID(), "active@example.com", "{noop}" + FORM_PASSWORD, Role.USER, true)));
+        when(users.findCredentials("active@example.com"))
+                .thenReturn(Optional.of(new UserAccountService.Credentials(
+                        UUID.randomUUID(), "active@example.com", "{noop}" + FORM_PASSWORD, Role.USER, true)));
 
         mvc.perform(formLogin("/login").user("active@example.com").password(FORM_PASSWORD))
                 .andExpect(redirectedUrl("/"))
@@ -179,8 +182,9 @@ class WebSecurityTest extends WebLayerTestSupport {
 
     @Test
     void disabledAccountCannotSignInEvenWithTheRightPassword() throws Exception {
-        when(users.findCredentials("blocked@example.com")).thenReturn(Optional.of(new UserAccountService.Credentials(
-                UUID.randomUUID(), "blocked@example.com", "{noop}" + FORM_PASSWORD, Role.USER, false)));
+        when(users.findCredentials("blocked@example.com"))
+                .thenReturn(Optional.of(new UserAccountService.Credentials(
+                        UUID.randomUUID(), "blocked@example.com", "{noop}" + FORM_PASSWORD, Role.USER, false)));
 
         mvc.perform(formLogin("/login").user("blocked@example.com").password(FORM_PASSWORD))
                 .andExpect(redirectedUrl("/login?error"))

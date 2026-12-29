@@ -20,15 +20,15 @@
             </div>
 
             <div class="filter-field">
-                <label for="f-okrug">Округ</label>
-                <select id="f-okrug" name="okrug"
+                <label for="f-adm-area">Округ</label>
+                <select id="f-adm-area" name="admArea"
                         hx-get="/catalog/districts" hx-target="#district-field" hx-swap="outerHTML"
                         hx-trigger="change">
                     <option value="">Все округа</option>
-                    <option th:each="o : ${okrugs}"
-                            th:value="${o.okrug()}"
-                            th:text="${o.okrug()} + ' (' + ${o.count()} + ')'"
-                            th:selected="${o.okrug() == query.okrug()}"></option>
+                    <option th:each="o : ${admAreas}"
+                            th:value="${o.admArea()}"
+                            th:text="${o.admArea()} + ' (' + ${o.count()} + ')'"
+                            th:selected="${o.admArea() == query.admArea()}"></option>
                 </select>
             </div>
 

@@ -18,8 +18,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService;
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.AccessPointView;
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.CatalogFilter;
-import ru.moscow.hotspot_tracker.main.web.port.TransportType;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService;
+import ru.moscow.hotspot_tracker.main.web.port.TransportType;
 
 /**
  * Access point catalog (FR-CAT, FR-WEB-02). The full page is opened at /catalog,
@@ -53,10 +53,10 @@ class CatalogController {
         return "catalog/rows :: rows";
     }
 
-    /** Dependent district list: choosing an okrug resets the district. */
+    /** Dependent district list: choosing an administrative area resets the district. */
     @GetMapping("/catalog/districts")
-    String districts(@RequestParam(required = false) String okrug, Model model) {
-        String selected = StringUtils.hasText(okrug) ? okrug : null;
+    String districts(@RequestParam(required = false) String admArea, Model model) {
+        String selected = StringUtils.hasText(admArea) ? admArea : null;
         model.addAttribute("districts", selected == null ? List.of() : stats.byDistrict(selected));
         model.addAttribute("selectedDistrict", null);
         return "catalog/filters :: district-field";
@@ -68,8 +68,8 @@ class CatalogController {
 
         model.addAttribute("query", query);
         model.addAttribute("page", page);
-        model.addAttribute("okrugs", stats.byOkrug());
-        model.addAttribute("districts", query.okrug() == null ? List.of() : stats.byDistrict(query.okrug()));
+        model.addAttribute("admAreas", stats.byAdmArea());
+        model.addAttribute("districts", query.admArea() == null ? List.of() : stats.byDistrict(query.admArea()));
         model.addAttribute("selectedDistrict", query.district());
         model.addAttribute("transportTypes", TransportType.values());
         model.addAttribute("pageSizes", List.of(10, 20, 50));
@@ -87,7 +87,7 @@ class CatalogController {
     /** Link with saved filters: empty fields are not added to the address. */
     private static String catalogUrl(String path, CatalogQuery query, Integer page) {
         MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
-        put(params, "okrug", query.okrug());
+        put(params, "admArea", query.admArea());
         put(params, "district", query.district());
         put(params, "q", query.q());
         put(params, "transportType", query.transportType());
@@ -99,8 +99,13 @@ class CatalogController {
         put(params, "size", query.size());
         put(params, "sort", query.sort());
         put(params, "page", page);
-        // Encoding is required: without it, Cyrillic text and spaces in the HX-Push-Url header and in href break the response
-        return UriComponentsBuilder.fromPath(path).queryParams(params).build().encode().toUriString();
+        // Encoding is required: without it, Cyrillic text and spaces in the HX-Push-Url header and in href break the
+        // response
+        return UriComponentsBuilder.fromPath(path)
+                .queryParams(params)
+                .build()
+                .encode()
+                .toUriString();
     }
 
     private static void put(MultiValueMap<String, String> params, String key, Object value) {
@@ -114,7 +119,7 @@ class CatalogController {
      * Page size is capped so that one request cannot export the whole catalog (FR-CAT-01).
      */
     record CatalogQuery(
-            String okrug,
+            String admArea,
             String district,
             String q,
             TransportType transportType,
@@ -132,7 +137,7 @@ class CatalogController {
 
         CatalogFilter filter() {
             return new CatalogFilter(
-                    blankToNull(okrug),
+                    blankToNull(admArea),
                     blankToNull(district),
                     blankToNull(q),
                     transportType,
@@ -150,11 +155,10 @@ class CatalogController {
         }
 
         private Sort parseSort() {
-            String[] parts = (sort == null ? DEFAULT_SORT : sort).split(",");
+            String[] parts = (sort == null ? DEFAULT_SORT : sort).split(",", -1);
             String property = SORT_FIELDS.contains(parts[0]) ? parts[0] : "name";
-            Sort.Direction direction = parts.length > 1 && "desc".equalsIgnoreCase(parts[1])
-                    ? Sort.Direction.DESC
-                    : Sort.Direction.ASC;
+            Sort.Direction direction =
+                    parts.length > 1 && "desc".equalsIgnoreCase(parts[1]) ? Sort.Direction.DESC : Sort.Direction.ASC;
             return Sort.by(direction, property);
         }
 

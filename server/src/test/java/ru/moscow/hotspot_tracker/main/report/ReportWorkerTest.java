@@ -47,7 +47,7 @@ class ReportWorkerTest {
         job = new ReportJob(
                 UUID.randomUUID(),
                 ReportType.DISTRICT,
-                new ReportParams(null, "Okrug", "District", null).toQuery(),
+                new ReportParams(null, "Area", "District", null).toQuery(),
                 UUID.fromString("11111111-1111-1111-1111-111111111111"),
                 Instant.now());
         when(jobs.findById(job.getId())).thenReturn(Optional.of(job));
@@ -68,7 +68,7 @@ class ReportWorkerTest {
         worker.generate(job.getId());
 
         Path expected = storage.toAbsolutePath().resolve(job.getId() + ".xlsx");
-        verify(writer).write(ReportType.DISTRICT, new ReportParams(null, "Okrug", "District", null), expected);
+        verify(writer).write(ReportType.DISTRICT, new ReportParams(null, "Area", "District", null), expected);
         assertThat(savedStatuses).containsExactly(ReportStatus.RUNNING, ReportStatus.DONE);
         assertThat(job.getStatus()).isEqualTo(ReportStatus.DONE);
         assertThat(Path.of(job.getFilePath())).isEqualTo(expected).exists();

@@ -21,7 +21,7 @@
             <tbody>
             <tr th:each="p : ${page.content}">
                 <td><a th:href="@{/access-points/{id}(id=${p.id()})}" th:text="${p.name()}">Точка</a></td>
-                <td th:text="${p.okrug()}">Округ</td>
+                <td th:text="${p.admArea()}">Округ</td>
                 <td th:text="${p.district()}">Район</td>
                 <td th:text="${p.nearestTransport().label()}">Транспорт</td>
                 <td th:text="${p.distanceToStopM()}">0</td>

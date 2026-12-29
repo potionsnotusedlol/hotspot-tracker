@@ -22,8 +22,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import ru.moscow.hotspot_tracker.main.report.ReportJob;
 import ru.moscow.hotspot_tracker.main.report.ReportParams;
 import ru.moscow.hotspot_tracker.main.report.ReportService;
@@ -49,9 +49,11 @@ class ReportController {
     @GetMapping("/reports")
     String page(Authentication auth, Model model) {
         boolean admin = isAdmin(auth);
-        model.addAttribute("reportTypes", Arrays.stream(ReportType.values())
-                .filter(t -> admin || !t.adminOnly())
-                .toList());
+        model.addAttribute(
+                "reportTypes",
+                Arrays.stream(ReportType.values())
+                        .filter(t -> admin || !t.adminOnly())
+                        .toList());
         model.addAttribute("rows", rows(auth));
         model.addAttribute("hasActive", hasActive(auth));
         return "reports/index";
@@ -59,16 +61,17 @@ class ReportController {
 
     /** The form is submitted via HTMX: the response contains only the list. Without JavaScript it is a plain redirect. */
     @PostMapping("/reports")
-    String create(@RequestParam ReportType type,
-                  @RequestParam(required = false) Long accessPointId,
-                  @RequestParam(required = false) String okrug,
-                  @RequestParam(required = false) String district,
-                  @RequestParam(required = false) Integer days,
-                  @RequestHeader(name = "HX-Request", required = false) String htmxRequest,
-                  Authentication auth,
-                  Model model,
-                  RedirectAttributes redirect) {
-        ReportParams params = new ReportParams(accessPointId, okrug, district, days);
+    String create(
+            @RequestParam ReportType type,
+            @RequestParam(required = false) Long accessPointId,
+            @RequestParam(required = false) String admArea,
+            @RequestParam(required = false) String district,
+            @RequestParam(required = false) Integer days,
+            @RequestHeader(name = "HX-Request", required = false) String htmxRequest,
+            Authentication auth,
+            Model model,
+            RedirectAttributes redirect) {
+        ReportParams params = new ReportParams(accessPointId, admArea, district, days);
         try {
             reports.request(type, params, currentUserId(auth), isAdmin(auth));
             if (htmxRequest == null) {
@@ -105,7 +108,7 @@ class ReportController {
                             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                     .body(new FileSystemResource(file));
         } catch (NoSuchElementException e) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Отчёт не найден или ещё не готов");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Отчёт не найден или ещё не готов", e);
         }
     }
 
@@ -126,12 +129,11 @@ class ReportController {
     }
 
     private static boolean isAdmin(Authentication auth) {
-        return auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+        return auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
     }
 
     /** Table row: everything is already prepared for the template. */
-    record ReportRow(UUID id, String type, String status, String created, boolean ready, boolean failed,
-                     String error) {
+    record ReportRow(UUID id, String type, String status, String created, boolean ready, boolean failed, String error) {
 
         static ReportRow of(ReportJob job) {
             return new ReportRow(

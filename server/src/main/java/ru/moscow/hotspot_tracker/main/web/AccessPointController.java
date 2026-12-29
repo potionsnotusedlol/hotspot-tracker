@@ -26,16 +26,20 @@ class AccessPointController {
 
     @GetMapping("/access-points/{id}")
     String card(@PathVariable long id, Model model) {
-        AccessPointView point = accessPoints.findById(id)
+        AccessPointView point = accessPoints
+                .findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Точка не найдена"));
 
         List<HourlyLoad> weekday = accessPoints.loadProfile(id, DayType.WEEKDAY);
         List<HourlyLoad> weekend = accessPoints.loadProfile(id, DayType.WEEKEND);
 
         model.addAttribute("point", point);
-        model.addAttribute("stops", accessPoints.nearestStops(id).stream()
-                .sorted(Comparator.comparing(stop -> stop.transportType().label()))
-                .toList());
+        model.addAttribute(
+                "stops",
+                accessPoints.nearestStops(id).stream()
+                        .sorted(Comparator.comparing(
+                                stop -> stop.transportType().label()))
+                        .toList());
         model.addAttribute("hourLabels", hourLabels());
         model.addAttribute("weekdayValues", values(weekday));
         model.addAttribute("weekendValues", values(weekend));
@@ -46,12 +50,17 @@ class AccessPointController {
 
     /** Hour labels: “0:00|1:00|…|23:00”. The separator is “|” because the labels contain colons. */
     private static String hourLabels() {
-        return IntStream.range(0, 24).mapToObj(h -> h + ":00").reduce((a, b) -> a + "|" + b).orElse("");
+        return IntStream.range(0, 24)
+                .mapToObj(h -> h + ":00")
+                .reduce((a, b) -> a + "|" + b)
+                .orElse("");
     }
 
     private static String values(List<HourlyLoad> hours) {
-        return hours.stream().map(h -> String.valueOf(Math.round(h.estimatedLoad())))
-                .reduce((a, b) -> a + "," + b).orElse("");
+        return hours.stream()
+                .map(h -> String.valueOf(Math.round(h.estimatedLoad())))
+                .reduce((a, b) -> a + "," + b)
+                .orElse("");
     }
 
     private static String peak(List<HourlyLoad> hours) {

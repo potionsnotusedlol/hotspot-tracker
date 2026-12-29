@@ -25,20 +25,22 @@ class PlaceholderStatsService implements StatsService {
     }
 
     @Override
-    public List<OkrugCount> byOkrug() {
+    public List<AdmAreaCount> byAdmArea() {
         return all().stream()
-                .collect(Collectors.groupingBy(AccessPointView::okrug, TreeMap::new, Collectors.counting()))
-                .entrySet().stream()
-                .map(e -> new OkrugCount(e.getKey(), e.getValue()))
+                .collect(Collectors.groupingBy(AccessPointView::admArea, TreeMap::new, Collectors.counting()))
+                .entrySet()
+                .stream()
+                .map(e -> new AdmAreaCount(e.getKey(), e.getValue()))
                 .toList();
     }
 
     @Override
-    public List<DistrictCount> byDistrict(String okrug) {
+    public List<DistrictCount> byDistrict(String admArea) {
         return all().stream()
-                .filter(p -> p.okrug().equals(okrug))
+                .filter(p -> p.admArea().equals(admArea))
                 .collect(Collectors.groupingBy(AccessPointView::district, TreeMap::new, Collectors.counting()))
-                .entrySet().stream()
+                .entrySet()
+                .stream()
                 .map(e -> new DistrictCount(e.getKey(), e.getValue()))
                 .toList();
     }
@@ -59,20 +61,22 @@ class PlaceholderStatsService implements StatsService {
     @Override
     public List<AccessPointView> topByLoad(int limit) {
         return all().stream()
-                .sorted(Comparator.comparingDouble(AccessPointView::estimatedLoad).reversed())
+                .sorted(Comparator.comparingDouble(AccessPointView::estimatedLoad)
+                        .reversed())
                 .limit(limit)
                 .toList();
     }
 
     @Override
     public List<DistrictLoad> topDistrictsByLoad(int limit) {
-        return all().stream()
-                .collect(Collectors.groupingBy(p -> List.of(p.okrug(), p.district())))
-                .values().stream()
+        return all().stream().collect(Collectors.groupingBy(p -> List.of(p.admArea(), p.district()))).values().stream()
                 .map(group -> {
                     AccessPointView first = group.get(0);
-                    double average = group.stream().mapToDouble(AccessPointView::estimatedLoad).average().orElse(0);
-                    return new DistrictLoad(first.okrug(), first.district(), group.size(), average);
+                    double average = group.stream()
+                            .mapToDouble(AccessPointView::estimatedLoad)
+                            .average()
+                            .orElse(0);
+                    return new DistrictLoad(first.admArea(), first.district(), group.size(), average);
                 })
                 .sorted(Comparator.comparingDouble(DistrictLoad::averageLoad).reversed())
                 .limit(limit)
@@ -84,6 +88,8 @@ class PlaceholderStatsService implements StatsService {
     }
 
     private static long count(List<AccessPointView> points, int from, int to) {
-        return points.stream().filter(p -> p.distanceToStopM() >= from && p.distanceToStopM() < to).count();
+        return points.stream()
+                .filter(p -> p.distanceToStopM() >= from && p.distanceToStopM() < to)
+                .count();
     }
 }

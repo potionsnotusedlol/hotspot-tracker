@@ -21,10 +21,10 @@ import ru.moscow.hotspot_tracker.main.web.port.AuditLogService.AuditEntry;
 import ru.moscow.hotspot_tracker.main.web.port.ImportJobService;
 import ru.moscow.hotspot_tracker.main.web.port.ModelParamService;
 import ru.moscow.hotspot_tracker.main.web.port.ModelParamService.ModelParam;
-import ru.moscow.hotspot_tracker.user.Role;
+import ru.moscow.hotspot_tracker.main.web.port.UsageEventService;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService.UserAccount;
-import ru.moscow.hotspot_tracker.main.web.port.UsageEventService;
+import ru.moscow.hotspot_tracker.user.Role;
 
 /**
  * Admin panel (FR-ADM-01…03): users and roles, model parameters, logs, usage summary.
@@ -45,8 +45,12 @@ class AdminController {
     private final AuditLogService audit;
     private final UsageEventService usage;
 
-    AdminController(UserAccountService users, ModelParamService params, ImportJobService imports,
-                    AuditLogService audit, UsageEventService usage) {
+    AdminController(
+            UserAccountService users,
+            ModelParamService params,
+            ImportJobService imports,
+            AuditLogService audit,
+            UsageEventService usage) {
         this.users = users;
         this.params = params;
         this.imports = imports;
@@ -70,8 +74,8 @@ class AdminController {
     }
 
     @PostMapping("/users/{id}/role")
-    String changeRole(@PathVariable UUID id, @RequestParam Role role,
-                      Authentication auth, RedirectAttributes redirect) {
+    String changeRole(
+            @PathVariable UUID id, @RequestParam Role role, Authentication auth, RedirectAttributes redirect) {
         try {
             // An admin cannot remove their own role: it would be easy to lose access to the panel
             if (role != Role.ADMIN && isSelf(id, auth)) {
@@ -86,8 +90,8 @@ class AdminController {
     }
 
     @PostMapping("/model-params")
-    String updateParam(@RequestParam String key, @RequestParam String value,
-                       Authentication auth, RedirectAttributes redirect) {
+    String updateParam(
+            @RequestParam String key, @RequestParam String value, Authentication auth, RedirectAttributes redirect) {
         String trimmed = value == null ? "" : value.trim();
         try {
             if (trimmed.isEmpty() || trimmed.length() > MAX_PARAM_LENGTH) {
@@ -102,7 +106,8 @@ class AdminController {
     }
 
     private boolean isSelf(UUID id, Authentication auth) {
-        return users.findAll().stream().anyMatch(u -> u.id().equals(id) && u.email().equals(auth.getName()));
+        return users.findAll().stream()
+                .anyMatch(u -> u.id().equals(id) && u.email().equals(auth.getName()));
     }
 
     record ParamRow(String key, String value, int version, String changedBy, String changedAt) {

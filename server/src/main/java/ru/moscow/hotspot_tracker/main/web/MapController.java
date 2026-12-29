@@ -31,14 +31,16 @@ class MapController {
     }
 
     @GetMapping("/map")
-    String map(@RequestParam(required = false) String okrug, Model model) {
-        String selected = StringUtils.hasText(okrug) ? okrug : null;
+    String map(@RequestParam(required = false) String admArea, Model model) {
+        String selected = StringUtils.hasText(admArea) ? admArea : null;
         String source = UriComponentsBuilder.fromPath("/map/points")
-                .queryParamIfPresent("okrug", Optional.ofNullable(selected))
-                .build().encode().toUriString();
+                .queryParamIfPresent("admArea", Optional.ofNullable(selected))
+                .build()
+                .encode()
+                .toUriString();
 
-        model.addAttribute("okrugs", stats.byOkrug());
-        model.addAttribute("selectedOkrug", selected);
+        model.addAttribute("admAreas", stats.byAdmArea());
+        model.addAttribute("selectedAdmArea", selected);
         model.addAttribute("source", source);
         return "map/index";
     }
@@ -46,10 +48,9 @@ class MapController {
     /** Points for the map in JSON format. Public, like the map itself. */
     @GetMapping(value = "/map/points", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
-    List<MapPoint> points(@RequestParam(required = false) String okrug) {
-        String selected = StringUtils.hasText(okrug) ? okrug : null;
+    List<MapPoint> points(@RequestParam(required = false) String admArea) {
+        String selected = StringUtils.hasText(admArea) ? admArea : null;
         return accessPoints.mapPoints(
-                new CatalogFilter(selected, null, null, null, null, null, null, null, null),
-                MAX_POINTS);
+                new CatalogFilter(selected, null, null, null, null, null, null, null, null), MAX_POINTS);
     }
 }

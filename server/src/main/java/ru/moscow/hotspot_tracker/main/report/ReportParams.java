@@ -9,11 +9,11 @@ import java.util.StringJoiner;
 import org.springframework.util.StringUtils;
 
 /**
- * Report parameters. The database stores them as a query string such as accessPointId=1&okrug=…,
+ * Report parameters. The database stores them as a query string such as accessPointId=1&admArea=…,
  * so that the reports module needs no JSON serializer. Names and values are encoded,
  * so the characters &, =, +, % and # in a district name do not change how the string is parsed.
  */
-public record ReportParams(Long accessPointId, String okrug, String district, Integer days) {
+public record ReportParams(Long accessPointId, String admArea, String district, Integer days) {
 
     /** Validation before queueing, so the user sees the error immediately. */
     public void validate(ReportType type) {
@@ -24,7 +24,7 @@ public record ReportParams(Long accessPointId, String okrug, String district, In
                 }
             }
             case DISTRICT -> {
-                if (!StringUtils.hasText(okrug)) {
+                if (!StringUtils.hasText(admArea)) {
                     throw new IllegalArgumentException("Выберите округ");
                 }
             }
@@ -44,8 +44,8 @@ public record ReportParams(Long accessPointId, String okrug, String district, In
         if (accessPointId != null) {
             query.add(pair("accessPointId", accessPointId.toString()));
         }
-        if (StringUtils.hasText(okrug)) {
-            query.add(pair("okrug", okrug));
+        if (StringUtils.hasText(admArea)) {
+            query.add(pair("admArea", admArea));
         }
         if (StringUtils.hasText(district)) {
             query.add(pair("district", district));
@@ -53,14 +53,15 @@ public record ReportParams(Long accessPointId, String okrug, String district, In
         if (days != null) {
             query.add(pair("days", days.toString()));
         }
-        // Without parameters (for example, the Moscow summary report) the string is empty: this is allowed in the database
+        // Without parameters (for example, the Moscow summary report) the string is empty: this is allowed in the
+        // database
         return query.toString();
     }
 
     static ReportParams fromQuery(String query) {
         Map<String, String> params = new HashMap<>();
         if (StringUtils.hasText(query)) {
-            for (String pair : query.split("&")) {
+            for (String pair : query.split("&", -1)) {
                 int equals = pair.indexOf('=');
                 String key = decode(equals < 0 ? pair : pair.substring(0, equals));
                 String value = equals < 0 ? "" : decode(pair.substring(equals + 1));
@@ -69,7 +70,7 @@ public record ReportParams(Long accessPointId, String okrug, String district, In
         }
         return new ReportParams(
                 parseLong(params.get("accessPointId")),
-                params.get("okrug"),
+                params.get("admArea"),
                 params.get("district"),
                 parseInt(params.get("days")));
     }

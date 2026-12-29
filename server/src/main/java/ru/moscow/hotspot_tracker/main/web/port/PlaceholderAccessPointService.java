@@ -2,6 +2,7 @@ package ru.moscow.hotspot_tracker.main.web.port;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Predicate;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -19,10 +20,10 @@ import org.springframework.stereotype.Service;
 class PlaceholderAccessPointService implements AccessPointService {
 
     private static final String[][] DISTRICTS = {
-            {"Центральный", "Тверской"},
-            {"Северный", "Савёловский"},
-            {"Южный", "Нагатинский"},
-            {"Западный", "Очаково-Матвеевское"}
+        {"Центральный", "Тверской"},
+        {"Северный", "Савёловский"},
+        {"Южный", "Нагатинский"},
+        {"Западный", "Очаково-Матвеевское"}
     };
 
     private static final List<AccessPointView> POINTS = buildSample();
@@ -65,15 +66,17 @@ class PlaceholderAccessPointService implements AccessPointService {
         return POINTS.stream()
                 .filter(matches(filter))
                 .limit(limit)
-                .map(p -> new MapPoint(p.id(), p.name(), p.latitude(), p.longitude(),
-                        p.estimatedLoad(), p.loadLevel()))
+                .map(p -> new MapPoint(p.id(), p.name(), p.latitude(), p.longitude(), p.estimatedLoad(), p.loadLevel()))
                 .toList();
     }
 
     private static Predicate<AccessPointView> matches(CatalogFilter filter) {
-        return p -> (filter.okrug() == null || filter.okrug().equals(p.okrug()))
+        return p -> (filter.admArea() == null || filter.admArea().equals(p.admArea()))
                 && (filter.district() == null || filter.district().equals(p.district()))
-                && (filter.query() == null || p.name().toLowerCase().contains(filter.query().toLowerCase()))
+                && (filter.query() == null
+                        || p.name()
+                                .toLowerCase(Locale.ROOT)
+                                .contains(filter.query().toLowerCase(Locale.ROOT)))
                 && (filter.transportType() == null || filter.transportType() == p.nearestTransport())
                 && (filter.distanceFrom() == null || p.distanceToStopM() >= filter.distanceFrom())
                 && (filter.distanceTo() == null || p.distanceToStopM() <= filter.distanceTo())

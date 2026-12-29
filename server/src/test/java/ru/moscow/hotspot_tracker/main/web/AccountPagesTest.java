@@ -1,6 +1,5 @@
 package ru.moscow.hotspot_tracker.main.web;
 
-import java.util.UUID;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -18,13 +17,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import ru.moscow.hotspot_tracker.user.Role;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService.UserAccount;
+import ru.moscow.hotspot_tracker.user.Role;
 
 /**
  * Registration, profile and chat widget (FR-AUTH-01 on the web, FR-WEB-02, FR-WEB-05).
@@ -39,7 +39,9 @@ class AccountPagesTest extends WebLayerTestSupport {
 
     @Test
     void validRegistrationRedirectsToLogin() throws Exception {
-        when(users.register("new@example.com", PASSWORD)).thenReturn(new UserAccount(UUID.fromString("77777777-7777-7777-7777-777777777777"), "new@example.com", Role.USER));
+        when(users.register("new@example.com", PASSWORD))
+                .thenReturn(new UserAccount(
+                        UUID.fromString("77777777-7777-7777-7777-777777777777"), "new@example.com", Role.USER));
 
         mvc.perform(register("  new@example.com ", PASSWORD, PASSWORD))
                 .andExpect(redirectedUrl("/login"))
@@ -49,7 +51,18 @@ class AccountPagesTest extends WebLayerTestSupport {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "plain", "no-domain@", "@example.com", "two@@example.com", "a b@example.com"})
+    @ValueSource(
+            strings = {
+                "",
+                "plain",
+                "no-domain@",
+                "@example.com",
+                "two@@example.com",
+                "a b@example.com",
+                "trailing-dot@example.",
+                "two-dots@example..com",
+                "no-tld@example"
+            })
     void invalidEmailIsRejectedBeforeTheService(String email) throws Exception {
         mvc.perform(register(email, PASSWORD, PASSWORD))
                 .andExpect(status().isOk())

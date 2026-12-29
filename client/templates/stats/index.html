@@ -21,11 +21,11 @@
 
         <form class="filters" th:action="@{/stats}" method="get">
             <div class="filter-field">
-                <label for="s-okrug">Округ (для районов)</label>
-                <select id="s-okrug" name="okrug">
+                <label for="s-adm-area">Округ (для районов)</label>
+                <select id="s-adm-area" name="admArea">
                     <option value="">Все округа</option>
-                    <option th:each="o : ${okrugs}" th:value="${o.okrug()}" th:text="${o.okrug()}"
-                            th:selected="${o.okrug() == selectedOkrug}"></option>
+                    <option th:each="o : ${admAreas}" th:value="${o.admArea()}" th:text="${o.admArea()}"
+                            th:selected="${o.admArea() == selectedAdmArea}"></option>
                 </select>
             </div>
             <div class="filter-field">
@@ -41,15 +41,15 @@
             </div>
         </form>
 
-        <section aria-labelledby="okrug-title">
-            <h2 id="okrug-title" class="section-title">По административным округам</h2>
+        <section aria-labelledby="adm-area-title">
+            <h2 id="adm-area-title" class="section-title">По административным округам</h2>
             <div class="card-grid">
                 <div class="table-wrap">
                     <table>
                         <thead><tr><th scope="col">Округ</th><th scope="col">Точек</th></tr></thead>
                         <tbody>
-                        <tr th:each="o : ${okrugs}">
-                            <td th:text="${o.okrug()}">Округ</td>
+                        <tr th:each="o : ${admAreas}">
+                            <td th:text="${o.admArea()}">Округ</td>
                             <td th:text="${o.count()}">0</td>
                         </tr>
                         </tbody>
@@ -57,13 +57,13 @@
                 </div>
                 <div class="chart-box">
                     <canvas data-chart="bar" data-label="Точек по округам" role="img"
-                            th:attr="data-labels=${okrugLabels},data-values=${okrugValues},aria-label='Диаграмма: точек по округам'"></canvas>
+                            th:attr="data-labels=${admAreaLabels},data-values=${admAreaValues},aria-label='Диаграмма: точек по округам'"></canvas>
                 </div>
             </div>
         </section>
 
-        <section th:if="${selectedOkrug != null}" aria-labelledby="district-title">
-            <h2 id="district-title" class="section-title">Районы округа «<span th:text="${selectedOkrug}">округ</span>»</h2>
+        <section th:if="${selectedAdmArea != null}" aria-labelledby="district-title">
+            <h2 id="district-title" class="section-title">Районы округа «<span th:text="${selectedAdmArea}">округ</span>»</h2>
             <p th:if="${districts.empty}">В этом округе районов не нашлось.</p>
             <div class="card-grid" th:unless="${districts.empty}">
                 <div class="table-wrap">
@@ -119,7 +119,7 @@
                     <tbody>
                     <tr th:each="p : ${top}">
                         <td><a th:href="@{/access-points/{id}(id=${p.id()})}" th:text="${p.name()}">Точка</a></td>
-                        <td th:text="${p.okrug()}">Округ</td>
+                        <td th:text="${p.admArea()}">Округ</td>
                         <td th:text="${#numbers.formatDecimal(p.estimatedLoad(), 1, 0)}">0</td>
                     </tr>
                     </tbody>
@@ -142,7 +142,7 @@
                     <tbody>
                     <tr th:each="d : ${topDistricts}">
                         <td th:text="${d.district()}">Район</td>
-                        <td th:text="${d.okrug()}">Округ</td>
+                        <td th:text="${d.admArea()}">Округ</td>
                         <td th:text="${d.count()}">0</td>
                         <td th:text="${#numbers.formatDecimal(d.averageLoad(), 1, 1)}">0</td>
                     </tr>

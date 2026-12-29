@@ -30,7 +30,7 @@ public interface AccessPointService {
             long id,
             String name,
             String address,
-            String okrug,
+            String admArea,
             String district,
             TransportType nearestTransport,
             int distanceToStopM,
@@ -41,7 +41,7 @@ public interface AccessPointService {
 
     /** Catalog filters (FR-CAT-02). Empty fields are ignored. */
     record CatalogFilter(
-            String okrug,
+            String admArea,
             String district,
             String query,
             TransportType transportType,
@@ -55,6 +55,6 @@ public interface AccessPointService {
 
     record HourlyLoad(int hour, double estimatedLoad) {}
 
-    record MapPoint(long id, String name, double latitude, double longitude,
-                    double estimatedLoad, LoadLevel loadLevel) {}
+    record MapPoint(
+            long id, String name, double latitude, double longitude, double estimatedLoad, LoadLevel loadLevel) {}
 }

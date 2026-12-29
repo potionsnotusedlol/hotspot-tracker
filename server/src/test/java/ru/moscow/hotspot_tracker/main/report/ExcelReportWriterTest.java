@@ -44,9 +44,9 @@ import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.HourlyLoad;
 import ru.moscow.hotspot_tracker.main.web.port.DayType;
 import ru.moscow.hotspot_tracker.main.web.port.LoadLevel;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService;
+import ru.moscow.hotspot_tracker.main.web.port.StatsService.AdmAreaCount;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.DistanceBucket;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.DistrictCount;
-import ru.moscow.hotspot_tracker.main.web.port.StatsService.OkrugCount;
 import ru.moscow.hotspot_tracker.main.web.port.TransportType;
 import ru.moscow.hotspot_tracker.main.web.port.UsageEventService;
 import ru.moscow.hotspot_tracker.main.web.port.UsageEventService.UsageSummary;
@@ -55,7 +55,7 @@ import ru.moscow.hotspot_tracker.main.web.port.UsageEventService.UsageSummary;
  * Excel files of the four report types (FR-REP-01\...05).
  *
  * <p>Contract from the PR description and {@link ExcelReportWriter}: ACCESS_POINT is the card with hourly load,
- * DISTRICT the points of an okrug or district plus its districts, MOSCOW the counts by okrug, by distance for each
+ * DISTRICT the points of an administrative area or district plus its districts, MOSCOW the counts by administrative area, by distance for each
  * transport type and the top by load, USAGE the usage summary for a period (30 days by default); points are read
  * page by page and continue on a new sheet after 1 000 000 rows; load figures are labelled as an estimate.
  */
@@ -91,7 +91,7 @@ class ExcelReportWriterTest {
         try (Workbook book = open(file)) {
             assertThat(book.getNumberOfSheets()).isEqualTo(2);
             Sheet card = book.getSheetAt(0);
-            assertThat(columnValues(card, 1)).contains("Point 5", "Address 5", "Okrug A", "District A", "150", "121");
+            assertThat(columnValues(card, 1)).contains("Point 5", "Address 5", "Area A", "District A", "150", "121");
             assertThat(columnValues(card, 0)).anyMatch(title -> title.contains(ESTIMATE));
             Sheet hours = book.getSheetAt(1);
             assertThat(hours.getLastRowNum()).isEqualTo(24);
@@ -114,15 +114,15 @@ class ExcelReportWriterTest {
     @Test
     void districtReportReadsAllPagesOfTheSelectedArea() throws Exception {
         stubPoints(1_234);
-        when(stats.byDistrict("Okrug A"))
+        when(stats.byDistrict("Area A"))
                 .thenReturn(List.of(new DistrictCount("District A", 1_000), new DistrictCount("District B", 234)));
 
-        Path file = write(ReportType.DISTRICT, new ReportParams(null, "Okrug A", "District A", null));
+        Path file = write(ReportType.DISTRICT, new ReportParams(null, "Area A", "District A", null));
 
         ArgumentCaptor<CatalogFilter> filter = ArgumentCaptor.forClass(CatalogFilter.class);
         verify(accessPoints, org.mockito.Mockito.atLeast(2)).search(filter.capture(), any());
         assertThat(filter.getValue())
-                .isEqualTo(new CatalogFilter("Okrug A", "District A", null, null, null, null, null, null, null));
+                .isEqualTo(new CatalogFilter("Area A", "District A", null, null, null, null, null, null, null));
         try (Workbook book = open(file)) {
             assertThat(book.getNumberOfSheets()).isEqualTo(2);
             Sheet points = book.getSheetAt(0);
@@ -139,8 +139,8 @@ class ExcelReportWriterTest {
     }
 
     @Test
-    void moscowReportHasOkrugsDistanceByEveryTransportTypeAndTopFifty() throws Exception {
-        when(stats.byOkrug()).thenReturn(List.of(new OkrugCount("A", 3), new OkrugCount("B", 4)));
+    void moscowReportHasAdmAreasDistanceByEveryTransportTypeAndTopFifty() throws Exception {
+        when(stats.byAdmArea()).thenReturn(List.of(new AdmAreaCount("A", 3), new AdmAreaCount("B", 4)));
         List<DistanceBucket> buckets = List.of(new DistanceBucket("0-100", 1), new DistanceBucket("100-250", 2));
         when(stats.byStopDistance(any())).thenReturn(buckets);
         when(stats.byStopDistance(null)).thenReturn(buckets);
@@ -154,8 +154,8 @@ class ExcelReportWriterTest {
         }
         try (Workbook book = open(file)) {
             assertThat(book.getNumberOfSheets()).isEqualTo(3);
-            Sheet okrugs = book.getSheetAt(0);
-            assertThat(columnValues(okrugs, 0)).contains("A", "B");
+            Sheet admAreas = book.getSheetAt(0);
+            assertThat(columnValues(admAreas, 0)).contains("A", "B");
             Sheet distance = book.getSheetAt(1);
             assertThat(distance.getLastRowNum()).isEqualTo(TransportType.values().length);
             assertThat(text(distance.getRow(0).getCell(1))).isEqualTo("0-100");
@@ -194,7 +194,7 @@ class ExcelReportWriterTest {
 
     @Test
     void missingDirectoriesOfTheTargetAreCreated() throws Exception {
-        when(stats.byOkrug()).thenReturn(List.of());
+        when(stats.byAdmArea()).thenReturn(List.of());
         when(stats.byStopDistance(any())).thenReturn(List.of());
         when(stats.byStopDistance(null)).thenReturn(List.of());
         Path target = dir.resolve("nested/deeper/report.xlsx");
@@ -214,7 +214,7 @@ class ExcelReportWriterTest {
         stubPoints(total);
         when(stats.byDistrict(any())).thenReturn(List.of());
 
-        Path file = write(ReportType.DISTRICT, new ReportParams(null, "Okrug A", null, null));
+        Path file = write(ReportType.DISTRICT, new ReportParams(null, "Area A", null, null));
 
         try (ZipFile zip = new ZipFile(file.toFile())) {
             List<String> sheetNames = sheetNames(zip);
@@ -259,7 +259,7 @@ class ExcelReportWriterTest {
                 id,
                 "Point " + id,
                 "Address " + id,
-                "Okrug A",
+                "Area A",
                 "District A",
                 TransportType.BUS,
                 150,

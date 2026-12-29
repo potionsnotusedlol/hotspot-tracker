@@ -20,11 +20,11 @@ import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.AccessPointVie
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.CatalogFilter;
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.HourlyLoad;
 import ru.moscow.hotspot_tracker.main.web.port.DayType;
-import ru.moscow.hotspot_tracker.main.web.port.TransportType;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService;
+import ru.moscow.hotspot_tracker.main.web.port.StatsService.AdmAreaCount;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.DistanceBucket;
 import ru.moscow.hotspot_tracker.main.web.port.StatsService.DistrictCount;
-import ru.moscow.hotspot_tracker.main.web.port.StatsService.OkrugCount;
+import ru.moscow.hotspot_tracker.main.web.port.TransportType;
 import ru.moscow.hotspot_tracker.main.web.port.UsageEventService;
 import ru.moscow.hotspot_tracker.main.web.port.UsageEventService.UsageSummary;
 
@@ -55,10 +55,13 @@ class ExcelReportWriter {
     }
 
     void write(ReportType type, ReportParams params, Path target) throws IOException {
-        Files.createDirectories(target.getParent());
+        Path directory = target.toAbsolutePath().getParent();
+        if (directory != null) {
+            Files.createDirectories(directory);
+        }
         // close() deletes SXSSF temporary files, so the workbook is closed via try-with-resources
         try (SXSSFWorkbook workbook = new SXSSFWorkbook(WINDOW);
-             OutputStream out = Files.newOutputStream(target)) {
+                OutputStream out = Files.newOutputStream(target)) {
             CellStyle header = headerStyle(workbook);
             switch (type) {
                 case ACCESS_POINT -> accessPointSheets(workbook, header, params);
@@ -71,7 +74,8 @@ class ExcelReportWriter {
     }
 
     private void accessPointSheets(SXSSFWorkbook wb, CellStyle header, ReportParams params) {
-        AccessPointView point = accessPoints.findById(params.accessPointId())
+        AccessPointView point = accessPoints
+                .findById(params.accessPointId())
                 .orElseThrow(() -> new IllegalArgumentException("Точка не найдена"));
 
         Sheet card = wb.createSheet("Точка");
@@ -79,7 +83,7 @@ class ExcelReportWriter {
         int r = 1;
         r = keyValue(card, r, "Название", point.name());
         r = keyValue(card, r, "Адрес", point.address());
-        r = keyValue(card, r, "Округ", point.okrug());
+        r = keyValue(card, r, "Округ", point.admArea());
         r = keyValue(card, r, "Район", point.district());
         r = keyValue(card, r, "Ближайший транспорт", point.nearestTransport().label());
         r = keyValue(card, r, "До остановки, м", String.valueOf(point.distanceToStopM()));
@@ -101,28 +105,28 @@ class ExcelReportWriter {
     }
 
     private void districtSheets(SXSSFWorkbook wb, CellStyle header, ReportParams params) {
-        CatalogFilter filter = new CatalogFilter(params.okrug(), params.district(),
-                null, null, null, null, null, null, null);
+        CatalogFilter filter =
+                new CatalogFilter(params.admArea(), params.district(), null, null, null, null, null, null, null);
         writePoints(wb, header, filter);
 
         Sheet districts = wb.createSheet("Районы");
         headerRow(districts, header, "Район", "Точек");
-        int r = 1;
-        for (DistrictCount d : stats.byDistrict(params.okrug())) {
-            Row row = districts.createRow(r++);
-            text(row, 0, d.district());
-            number(row, 1, d.count());
+        List<DistrictCount> counts = stats.byDistrict(params.admArea());
+        for (int i = 0; i < counts.size(); i++) {
+            Row row = districts.createRow(i + 1);
+            text(row, 0, counts.get(i).district());
+            number(row, 1, counts.get(i).count());
         }
     }
 
     private void moscowSheets(SXSSFWorkbook wb, CellStyle header) {
-        Sheet okrugs = wb.createSheet("По округам");
-        headerRow(okrugs, header, "Округ", "Точек");
-        int r = 1;
-        for (OkrugCount o : stats.byOkrug()) {
-            Row row = okrugs.createRow(r++);
-            text(row, 0, o.okrug());
-            number(row, 1, o.count());
+        Sheet admAreas = wb.createSheet("По округам");
+        headerRow(admAreas, header, "Округ", "Точек");
+        List<AdmAreaCount> counts = stats.byAdmArea();
+        for (int i = 0; i < counts.size(); i++) {
+            Row row = admAreas.createRow(i + 1);
+            text(row, 0, counts.get(i).admArea());
+            number(row, 1, counts.get(i).count());
         }
 
         // Distance distribution by transport type (FR-STAT-03)
@@ -134,9 +138,10 @@ class ExcelReportWriter {
             titles[i + 1] = allBuckets.get(i).label();
         }
         headerRow(distance, header, titles);
-        r = 1;
-        for (TransportType type : TransportType.values()) {
-            Row row = distance.createRow(r++);
+        TransportType[] types = TransportType.values();
+        for (int t = 0; t < types.length; t++) {
+            TransportType type = types[t];
+            Row row = distance.createRow(t + 1);
             text(row, 0, type.label());
             List<DistanceBucket> buckets = stats.byStopDistance(type);
             for (int i = 0; i < buckets.size(); i++) {
@@ -146,11 +151,12 @@ class ExcelReportWriter {
 
         Sheet top = wb.createSheet("Топ по нагрузке");
         headerRow(top, header, "Название", "Округ", "Район", "Нагрузка, чел. (оценка)");
-        r = 1;
-        for (AccessPointView p : stats.topByLoad(TOP_LIMIT)) {
-            Row row = top.createRow(r++);
+        List<AccessPointView> topPoints = stats.topByLoad(TOP_LIMIT);
+        for (int i = 0; i < topPoints.size(); i++) {
+            AccessPointView p = topPoints.get(i);
+            Row row = top.createRow(i + 1);
             text(row, 0, p.name());
-            text(row, 1, p.okrug());
+            text(row, 1, p.admArea());
             text(row, 2, p.district());
             number(row, 3, Math.round(p.estimatedLoad()));
         }
@@ -181,16 +187,19 @@ class ExcelReportWriter {
         int pageNumber = 0;
         Page<AccessPointView> page;
         do {
-            page = accessPoints.search(filter, PageRequest.of(pageNumber++, PAGE_SIZE));
+            page = accessPoints.search(filter, PageRequest.of(pageNumber, PAGE_SIZE));
+            pageNumber++;
             for (AccessPointView p : page.getContent()) {
                 if (row > MAX_ROWS_PER_SHEET) {
-                    sheet = newPointSheet(wb, header, ++sheetNumber);
+                    sheetNumber++;
+                    sheet = newPointSheet(wb, header, sheetNumber);
                     row = 1;
                 }
-                Row out = sheet.createRow(row++);
+                Row out = sheet.createRow(row);
+                row++;
                 text(out, 0, p.name());
                 text(out, 1, p.address());
-                text(out, 2, p.okrug());
+                text(out, 2, p.admArea());
                 text(out, 3, p.district());
                 text(out, 4, p.nearestTransport().label());
                 number(out, 5, p.distanceToStopM());
@@ -202,8 +211,17 @@ class ExcelReportWriter {
 
     private static Sheet newPointSheet(SXSSFWorkbook wb, CellStyle header, int number) {
         Sheet sheet = wb.createSheet(number == 1 ? "ТД" : "ТД " + number);
-        headerRow(sheet, header, "Название", "Адрес", "Округ", "Район", "Ближайший транспорт",
-                "До остановки, м", "Нагрузка, чел. (оценка)", "Уровень (оценка)");
+        headerRow(
+                sheet,
+                header,
+                "Название",
+                "Адрес",
+                "Округ",
+                "Район",
+                "Ближайший транспорт",
+                "До остановки, м",
+                "Нагрузка, чел. (оценка)",
+                "Уровень (оценка)");
         return sheet;
     }
 
@@ -235,7 +253,8 @@ class ExcelReportWriter {
         row.createCell(column).setCellValue(value == null ? "" : value);
     }
 
-    private static void number(Row row, int column, double value) {
-        row.createCell(column).setCellValue(value);
+    /** Counts and rounded loads are far below 2^53, so the double that Excel stores holds them exactly. */
+    private static void number(Row row, int column, long value) {
+        row.createCell(column).setCellValue((double) value);
     }
 }

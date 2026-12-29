@@ -19,9 +19,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,9 +29,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -41,9 +39,9 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import ru.moscow.hotspot_tracker.main.report.ReportJob;
 import ru.moscow.hotspot_tracker.main.report.ReportService;
 import ru.moscow.hotspot_tracker.main.report.ReportStatus;
-import ru.moscow.hotspot_tracker.user.Role;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
 import ru.moscow.hotspot_tracker.main.web.port.UserAccountService.Credentials;
+import ru.moscow.hotspot_tracker.user.Role;
 
 /**
  * The web interface and reports on the real application with a database (FR-WEB-01, FR-REP-01\...07).
@@ -57,10 +55,8 @@ import ru.moscow.hotspot_tracker.main.web.port.UserAccountService.Credentials;
  * <p>Reports belong to a row of {@code app_user}. The placeholder accounts port has no users, so the accounts that
  * sign in here are stored in {@code app_user} and only their lookup by email is taken from the test.
  */
-@SpringBootTest
 @AutoConfigureMockMvc
-@Import(TestcontainersConfiguration.class)
-class WebApplicationIntegrationTest {
+class WebApplicationIntegrationTest extends AbstractIntegrationTest {
 
     private static final String OWNER = "owner@example.com";
 
@@ -76,8 +72,8 @@ class WebApplicationIntegrationTest {
             "expiring@example.com",
             "busy@example.com");
 
-    /** "Central okrug" in Russian: an okrug of the placeholder catalog. */
-    private static final String PLACEHOLDER_OKRUG = "Центральный округ";
+    /** An administrative area of the placeholder catalog ("Central" in Russian). */
+    private static final String PLACEHOLDER_ADM_AREA = "Центральный округ";
 
     private static final Duration REPORT_TIMEOUT = Duration.ofSeconds(60);
 
@@ -129,17 +125,18 @@ class WebApplicationIntegrationTest {
 
     @Test
     void catalogCardMapAndStatisticsWorkOnPlaceholderData() throws Exception {
-        mvc.perform(get("/catalog").param("okrug", PLACEHOLDER_OKRUG).param("sort", "estimatedLoad,desc"))
+        mvc.perform(get("/catalog").param("admArea", PLACEHOLDER_ADM_AREA).param("sort", "estimatedLoad,desc"))
                 .andExpect(status().isOk());
         mvc.perform(get("/catalog/rows").param("q", "1").param("size", "5").param("page", "1"))
                 .andExpect(status().isOk());
-        mvc.perform(get("/catalog/districts").param("okrug", PLACEHOLDER_OKRUG)).andExpect(status().isOk());
+        mvc.perform(get("/catalog/districts").param("admArea", PLACEHOLDER_ADM_AREA))
+                .andExpect(status().isOk());
         mvc.perform(get("/access-points/5")).andExpect(status().isOk());
         mvc.perform(get("/access-points/999999")).andExpect(status().isNotFound());
         mvc.perform(get("/map/points"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").exists());
-        mvc.perform(get("/stats").param("okrug", PLACEHOLDER_OKRUG).param("transportType", "BUS"))
+        mvc.perform(get("/stats").param("admArea", PLACEHOLDER_ADM_AREA).param("transportType", "BUS"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("top-districts-title")))
                 .andExpect(model().attribute("topDistrictValues", not(emptyString())));

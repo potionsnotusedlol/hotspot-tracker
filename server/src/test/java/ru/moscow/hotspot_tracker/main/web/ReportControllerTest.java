@@ -1,14 +1,10 @@
 package ru.moscow.hotspot_tracker.main.web;
 
-import org.junit.jupiter.api.BeforeEach;
-import ru.moscow.hotspot_tracker.user.Role;
-import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -29,8 +25,9 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
-import java.util.UUID;
 import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.security.access.AccessDeniedException;
@@ -40,6 +37,8 @@ import ru.moscow.hotspot_tracker.main.report.ReportJob;
 import ru.moscow.hotspot_tracker.main.report.ReportParams;
 import ru.moscow.hotspot_tracker.main.report.ReportStatus;
 import ru.moscow.hotspot_tracker.main.report.ReportType;
+import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
+import ru.moscow.hotspot_tracker.user.Role;
 
 /**
  * Report page, creation, status polling and download (FR-REP-01\...06).
@@ -59,10 +58,10 @@ class ReportControllerTest extends WebLayerTestSupport {
     /** Controllers look up the user id of the signed-in email in the accounts port. */
     @BeforeEach
     void accounts() {
-        when(users.findCredentials(OWNER)).thenReturn(
-                Optional.of(new UserAccountService.Credentials(OWNER_ID, OWNER, "hash", Role.USER, true)));
-        when(users.findCredentials(ADMIN)).thenReturn(
-                Optional.of(new UserAccountService.Credentials(ADMIN_ID, ADMIN, "hash", Role.ADMIN, true)));
+        when(users.findCredentials(OWNER))
+                .thenReturn(Optional.of(new UserAccountService.Credentials(OWNER_ID, OWNER, "hash", Role.USER, true)));
+        when(users.findCredentials(ADMIN))
+                .thenReturn(Optional.of(new UserAccountService.Credentials(ADMIN_ID, ADMIN, "hash", Role.ADMIN, true)));
     }
 
     @TempDir
@@ -88,7 +87,7 @@ class ReportControllerTest extends WebLayerTestSupport {
     void plainFormRequestsReportForTheSignedInUserAndRedirects() throws Exception {
         mvc.perform(post("/reports")
                         .param("type", "DISTRICT")
-                        .param("okrug", "Okrug A")
+                        .param("admArea", "Area A")
                         .param("district", "District A")
                         .with(csrf())
                         .with(owner()))
@@ -96,7 +95,7 @@ class ReportControllerTest extends WebLayerTestSupport {
                 .andExpect(flash().attributeExists("message"));
 
         verify(reports)
-                .request(ReportType.DISTRICT, new ReportParams(null, "Okrug A", "District A", null), OWNER_ID, false);
+                .request(ReportType.DISTRICT, new ReportParams(null, "Area A", "District A", null), OWNER_ID, false);
     }
 
     @Test
@@ -141,11 +140,11 @@ class ReportControllerTest extends WebLayerTestSupport {
     @Test
     void invalidParametersAreShownAfterRedirect() throws Exception {
         when(reports.request(any(), any(), any(UUID.class), anyBoolean()))
-                .thenThrow(new IllegalArgumentException("choose an okrug"));
+                .thenThrow(new IllegalArgumentException("choose an administrative area"));
 
         mvc.perform(post("/reports").param("type", "DISTRICT").with(csrf()).with(owner()))
                 .andExpect(redirectedUrl("/reports"))
-                .andExpect(flash().attribute("error", "choose an okrug"));
+                .andExpect(flash().attribute("error", "choose an administrative area"));
     }
 
     @Test

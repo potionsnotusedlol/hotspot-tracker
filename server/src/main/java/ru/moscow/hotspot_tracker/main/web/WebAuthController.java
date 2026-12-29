@@ -16,7 +16,8 @@ import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
 @Controller
 class WebAuthController {
 
-    private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    // Domain labels cannot contain the dot that separates them, so the match never backtracks
+    private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s.]+(?:\\.[^@\\s.]+)+$");
     private static final int MIN_PASSWORD = 8;
     private static final int MAX_PASSWORD = 128;
     private static final int MAX_EMAIL = 255;
@@ -38,11 +39,12 @@ class WebAuthController {
     }
 
     @PostMapping("/register")
-    String register(@RequestParam String email,
-                    @RequestParam String password,
-                    @RequestParam String passwordRepeat,
-                    RedirectAttributes redirect,
-                    Model model) {
+    String register(
+            @RequestParam String email,
+            @RequestParam String password,
+            @RequestParam String passwordRepeat,
+            RedirectAttributes redirect,
+            Model model) {
         String normalized = email == null ? "" : email.trim();
         String error = validate(normalized, password, passwordRepeat);
         if (error == null) {
@@ -61,7 +63,9 @@ class WebAuthController {
 
     /** Error text for the user, or null if everything is valid. The password is never returned in the response. */
     private static String validate(String email, String password, String passwordRepeat) {
-        if (email.isEmpty() || email.length() > MAX_EMAIL || !EMAIL.matcher(email).matches()) {
+        if (email.isEmpty()
+                || email.length() > MAX_EMAIL
+                || !EMAIL.matcher(email).matches()) {
             return "Введите корректный email";
         }
         if (password == null || password.length() < MIN_PASSWORD || password.length() > MAX_PASSWORD) {

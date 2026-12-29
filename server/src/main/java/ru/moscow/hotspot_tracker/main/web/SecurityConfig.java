@@ -19,7 +19,8 @@ class SecurityConfig {
      * CSP policy. Scripts and styles only from our own domain: inline code is forbidden.
      * Map tiles come from OpenStreetMap.
      */
-    private static final String CONTENT_SECURITY_POLICY = String.join("; ",
+    private static final String CONTENT_SECURITY_POLICY = String.join(
+            "; ",
             "default-src 'self'",
             "script-src 'self'",
             "style-src 'self'",
@@ -39,24 +40,35 @@ class SecurityConfig {
     @Order(2)
     SecurityFilterChain webSecurity(HttpSecurity http) throws Exception {
         http.securityMatcher(request -> !request.getRequestURI().startsWith("/api/"))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/", "/catalog", "/catalog/rows", "/catalog/districts", "/access-points/**",
-                                "/map", "/map/points", "/stats", "/stats/**", "/login", "/register",
-                                "/css/**", "/js/**", "/webjars/**", "/error", "/actuator/health", "/actuator/health/**")
+                .authorizeHttpRequests(auth -> auth.requestMatchers(
+                                "/",
+                                "/catalog",
+                                "/catalog/rows",
+                                "/catalog/districts",
+                                "/access-points/**",
+                                "/map",
+                                "/map/points",
+                                "/stats",
+                                "/stats/**",
+                                "/login",
+                                "/register",
+                                "/css/**",
+                                "/js/**",
+                                "/webjars/**",
+                                "/error",
+                                "/actuator/health",
+                                "/actuator/health/**")
                         .permitAll()
-                        .requestMatchers("/admin/**").hasRole("ADMIN")
-                        .anyRequest().authenticated())
-                .formLogin(form -> form
-                        .loginPage("/login")
-                        .defaultSuccessUrl("/", false)
-                        .failureUrl("/login?error"))
+                        .requestMatchers("/admin/**")
+                        .hasRole("ADMIN")
+                        .anyRequest()
+                        .authenticated())
+                .formLogin(form ->
+                        form.loginPage("/login").defaultSuccessUrl("/", false).failureUrl("/login?error"))
                 .logout(logout -> logout.logoutSuccessUrl("/"))
-                .headers(headers -> headers
-                        .contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY))
-                        .httpStrictTransportSecurity(hsts -> hsts
-                                .includeSubDomains(true)
-                                .maxAgeInSeconds(31_536_000)));
+                .headers(headers -> headers.contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY))
+                        .httpStrictTransportSecurity(
+                                hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31_536_000)));
         return http.build();
     }
-
 }
