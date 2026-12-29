@@ -1,6 +1,19 @@
 spring:
   application:
     name: main
+  jpa:
+    open-in-view: false
+  # Templates and static files from client/ are copied into the jar at build time
+  # (build.gradle.kts, processResources), so they work from the jar and in the Docker image.
+
+hotspot:
+  web:
+    # true: the web uses placeholder implementations of the ports (web/port). A module that
+    # provides its own implementation sets false, otherwise there are two beans of one interface
+    placeholders: ${WEB_PLACEHOLDERS:true}
+  reports:
+    # Generated Excel files, var/ in the repository root by default
+    storage-dir: ${REPORTS_DIR:../var/reports}
 
 app:
   jwt:

@@ -71,8 +71,8 @@ class CsvColumnMapperTest {
     }
 
     private ConfigurationFailure resolveFailure(Options options, String... names) {
-        return catchThrowableOfType(ConfigurationException.class,
-                () -> mapper.resolve(options, header(names))).reason();
+        return catchThrowableOfType(ConfigurationException.class, () -> mapper.resolve(options, header(names)))
+                .reason();
     }
 
     private RecordMappingException mapFailure(ResolvedMapping mapping, CsvRecordReader.Record input) {
@@ -113,8 +113,8 @@ class CsvColumnMapperTest {
         void nullsAreRejected() {
             assertThatNullPointerException().isThrownBy(() -> new Options(null, columns, 1, false));
             assertThatNullPointerException().isThrownBy(() -> new Options(DATASET, null, 1, false));
-            assertThatNullPointerException().isThrownBy(
-                    () -> new Options(DATASET, Arrays.asList(column("a", "x"), null), 1, false));
+            assertThatNullPointerException()
+                    .isThrownBy(() -> new Options(DATASET, Arrays.asList(column("a", "x"), null), 1, false));
         }
 
         @ParameterizedTest
@@ -145,8 +145,7 @@ class CsvColumnMapperTest {
         @ParameterizedTest
         @ValueSource(ints = {-1, 0, 3})
         void headerRecordsOutsideOneAndTwoAreRejected(int headerRecords) {
-            assertThatIllegalArgumentException()
-                    .isThrownBy(() -> new Options(DATASET, columns, headerRecords, false));
+            assertThatIllegalArgumentException().isThrownBy(() -> new Options(DATASET, columns, headerRecords, false));
         }
 
         @ParameterizedTest
@@ -198,7 +197,8 @@ class CsvColumnMapperTest {
 
         @Test
         void headerMayStartAfterBlankLines() {
-            assertThat(mapper.resolve(options(column("a", "x")), record(1, 5, "a")).sourceIndexes())
+            assertThat(mapper.resolve(options(column("a", "x")), record(1, 5, "a"))
+                            .sourceIndexes())
                     .containsExactly(0);
         }
 
@@ -230,12 +230,14 @@ class CsvColumnMapperTest {
 
         @Test
         void unmappedNamedColumnsAreAllowed() {
-            assertThat(plan(options(column("b", "y")), "a", "b", "c").sourceIndexes()).containsExactly(1);
+            assertThat(plan(options(column("b", "y")), "a", "b", "c").sourceIndexes())
+                    .containsExactly(1);
         }
 
         @Test
         void oneSourceFeedingSeveralTargetsResolvesToTheSameIndex() {
-            assertThat(plan(options(column("b", "x"), column("b", "y")), "a", "b").sourceIndexes())
+            assertThat(plan(options(column("b", "x"), column("b", "y")), "a", "b")
+                            .sourceIndexes())
                     .containsExactly(1, 1);
         }
 
@@ -302,7 +304,8 @@ class CsvColumnMapperTest {
 
         @Test
         void namesDifferingInCaseOrSpacesAreNotDuplicates() {
-            assertThat(plan(options(column("a", "x")), "a", "A", " a").sourceIndexes()).containsExactly(0);
+            assertThat(plan(options(column("a", "x")), "a", "A", " a").sourceIndexes())
+                    .containsExactly(0);
         }
 
         @Test
@@ -340,8 +343,9 @@ class CsvColumnMapperTest {
         private final Options options = options(column("a", "x"), column("b", "y"));
 
         private ConfigurationFailure failure(Options config, List<String> header, List<Integer> indexes) {
-            return catchThrowableOfType(ConfigurationException.class,
-                    () -> new ResolvedMapping(config, header, indexes)).reason();
+            return catchThrowableOfType(
+                            ConfigurationException.class, () -> new ResolvedMapping(config, header, indexes))
+                    .reason();
         }
 
         @Test
@@ -358,10 +362,10 @@ class CsvColumnMapperTest {
             assertThatNullPointerException().isThrownBy(() -> new ResolvedMapping(null, header, indexes));
             assertThatNullPointerException().isThrownBy(() -> new ResolvedMapping(options, null, indexes));
             assertThatNullPointerException().isThrownBy(() -> new ResolvedMapping(options, header, null));
-            assertThatNullPointerException().isThrownBy(
-                    () -> new ResolvedMapping(options, Arrays.asList("a", null), indexes));
-            assertThatNullPointerException().isThrownBy(
-                    () -> new ResolvedMapping(options, header, Arrays.asList(0, null)));
+            assertThatNullPointerException()
+                    .isThrownBy(() -> new ResolvedMapping(options, Arrays.asList("a", null), indexes));
+            assertThatNullPointerException()
+                    .isThrownBy(() -> new ResolvedMapping(options, header, Arrays.asList(0, null)));
         }
 
         @Test
@@ -379,22 +383,19 @@ class CsvColumnMapperTest {
 
         @Test
         void wrongNumberOfIndexesIsAnInvalidPlan() {
-            assertThat(failure(options, List.of("a", "b"), List.of(0)))
-                    .isEqualTo(ConfigurationFailure.INVALID_PLAN);
+            assertThat(failure(options, List.of("a", "b"), List.of(0))).isEqualTo(ConfigurationFailure.INVALID_PLAN);
             assertThat(failure(options, List.of("a", "b"), List.of(0, 1, 1)))
                     .isEqualTo(ConfigurationFailure.INVALID_PLAN);
         }
 
         @Test
         void indexPointingToAnotherColumnIsAnInvalidPlan() {
-            assertThat(failure(options, List.of("a", "b"), List.of(1, 0)))
-                    .isEqualTo(ConfigurationFailure.INVALID_PLAN);
+            assertThat(failure(options, List.of("a", "b"), List.of(1, 0))).isEqualTo(ConfigurationFailure.INVALID_PLAN);
         }
 
         @Test
         void indexOutsideTheHeaderIsAnInvalidPlan() {
-            assertThat(failure(options, List.of("a", "b"), List.of(0, 2)))
-                    .isEqualTo(ConfigurationFailure.INVALID_PLAN);
+            assertThat(failure(options, List.of("a", "b"), List.of(0, 2))).isEqualTo(ConfigurationFailure.INVALID_PLAN);
             assertThat(failure(options, List.of("a", "b"), List.of(-1, 1)))
                     .isEqualTo(ConfigurationFailure.INVALID_PLAN);
         }
@@ -413,8 +414,7 @@ class CsvColumnMapperTest {
 
         @Test
         void headerChecksComeBeforeThePlanCheck() {
-            assertThat(failure(options, List.of("a", " "), List.of()))
-                    .isEqualTo(ConfigurationFailure.INVALID_HEADER);
+            assertThat(failure(options, List.of("a", " "), List.of())).isEqualTo(ConfigurationFailure.INVALID_HEADER);
         }
     }
 
@@ -518,7 +518,10 @@ class CsvColumnMapperTest {
             MappedRecord mapped = mapper.map(mapping, record(2, 2, "1", "2", "3"));
 
             assertThat(mapped.values().keySet()).containsExactly("y", "x");
-            assertThat(mapped.values()).containsEntry("y", "2").containsEntry("x", "1").hasSize(2);
+            assertThat(mapped.values())
+                    .containsEntry("y", "2")
+                    .containsEntry("x", "1")
+                    .hasSize(2);
         }
 
         @Test
@@ -533,7 +536,9 @@ class CsvColumnMapperTest {
         void oneSourceFeedsEveryConfiguredTarget() throws RecordMappingException {
             ResolvedMapping shared = plan(options(column("a", "x"), column("a", "y")), "a");
 
-            assertThat(mapper.map(shared, record(2, 2, "1")).values()).containsEntry("x", "1").containsEntry("y", "1");
+            assertThat(mapper.map(shared, record(2, 2, "1")).values())
+                    .containsEntry("x", "1")
+                    .containsEntry("y", "1");
         }
 
         @Test
@@ -547,7 +552,8 @@ class CsvColumnMapperTest {
         void unicodeValuesArePreserved() throws RecordMappingException {
             String value = "Имя 😀";
 
-            assertThat(mapper.map(mapping, record(2, 2, value, "", "")).values()).containsEntry("x", value);
+            assertThat(mapper.map(mapping, record(2, 2, value, "", "")).values())
+                    .containsEntry("x", value);
         }
 
         @Test
@@ -597,7 +603,10 @@ class CsvColumnMapperTest {
         void failureMessageNamesTheRecordButNotItsValues() {
             RecordMappingException failure = mapFailure(mapping, record(7, 9, "secret-value"));
 
-            assertThat(failure.getMessage()).contains(DATASET).contains("7").contains("9")
+            assertThat(failure.getMessage())
+                    .contains(DATASET)
+                    .contains("7")
+                    .contains("9")
                     .doesNotContain("secret-value");
         }
 
@@ -606,7 +615,8 @@ class CsvColumnMapperTest {
             mapFailure(mapping, record(2, 2, "too", "short"));
 
             assertThat(mapper.map(mapping, record(3, 3, "1", "2", "3")).values())
-                    .containsEntry("x", "1").containsEntry("y", "2");
+                    .containsEntry("x", "1")
+                    .containsEntry("y", "2");
         }
     }
 
@@ -618,7 +628,8 @@ class CsvColumnMapperTest {
         @Test
         void isExcludedFromTheResult() throws RecordMappingException {
             assertThat(mapper.map(mapping, record(2, 2, "1", "2", "")).values())
-                    .containsOnlyKeys("x").containsEntry("x", "1");
+                    .containsOnlyKeys("x")
+                    .containsEntry("x", "1");
         }
 
         @Test
@@ -668,11 +679,12 @@ class CsvColumnMapperTest {
                     + "\r\n"
                     + "\"2\";\"\";\"z\";\r\n";
             Path path = Files.writeString(directory.resolve("input.csv"), content, StandardCharsets.UTF_8);
-            Options options = new Options(DATASET, List.of(column("Name", "name"), column("id", "externalId")), 2, true);
+            Options options =
+                    new Options(DATASET, List.of(column("Name", "name"), column("id", "externalId")), 2, true);
             List<CsvRecordReader.Record> records = new ArrayList<>();
 
-            new CsvRecordReader().read(path, StandardCharsets.UTF_8, ';', 1_000, 10_000, records::add,
-                    (rejection, text) -> { });
+            new CsvRecordReader()
+                    .read(path, StandardCharsets.UTF_8, ';', 1_000, 10_000, records::add, (rejection, text) -> {});
 
             ResolvedMapping mapping = mapper.resolve(options, records.get(0));
             List<MappedRecord> mapped = new ArrayList<>();

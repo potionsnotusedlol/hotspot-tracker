@@ -1,10 +1,10 @@
 FR-IMP-03 | 2026-12-18 | implementation #32 | contract #23, PR #87
 Source and tests from 303f665046b6669041df5b85205839fb89ab600a
-Java 27, javac --release 25, JUnit Platform Launcher 6.0.3
+Target: Java 25 (javac --release 25). Runtime: Java 27.
+Direct JUnit Platform Launcher 6.0.3 run outside Gradle and CI with DisabledCondition deactivated.
 Each class was selected separately via selectClass with this launcher parameter
 junit.jupiter.conditions.deactivate=org.junit.jupiter.engine.extension.DisabledCondition
 This enabled the disabled mapper suite for this run only. No test files changed.
-Direct JUnit execution outside Gradle and CI.
 
 CsvColumnMapperTest
 Test run finished after 212 ms
