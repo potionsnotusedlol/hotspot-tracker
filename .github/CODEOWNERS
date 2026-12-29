@@ -1,31 +1,5 @@
-# server side
+# Every change to the repository needs the owner's approval.
+# Team members still review pull requests in their own areas,
+# but only the owner's approval satisfies the master ruleset.
 
-server/src/* @potionsnotusedlol @VasyaSamosval22 @Turbofen156
-
-# client side
-
-client/ @potionsnotusedlol @Turbofen156 @temychem
-android/ @potionsnotusedlol @Mother-nud-jpg
-tgbot/ @potionsnotusedlol
-
-# load tests
-
-loadtests/ @potionsnotusedlol
-
-# ops
-
-.gitattributes @potionsnotusedlol @Tsaryapkin00
-*.yaml @potionsnotusedlol @Tsaryapkin00
-*.yml @potionsnotusedlol @Tsaryapkin00
-.editorconfig @potionsnotusedlol @Tsaryapkin00
-ops/ @potionsnotusedlol @Tsaryapkin00
-.github/ @potionsnotusedlol @Tsaryapkin00
-*gradle* @potionsnotusedlol @Tsaryapkin00
-server/Dockerfile @potionsnotusedlol @Tsaryapkin00
-server/Dockerfile.dockerignore @potionsnotusedlol @Tsaryapkin00
-
-# documentation
-
-/README.MD @potionsnotusedlol
-
-data/ @potionsnotusedlol @nobodyallowed
+* @potionsnotusedlol
