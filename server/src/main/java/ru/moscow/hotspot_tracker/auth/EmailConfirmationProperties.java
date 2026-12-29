@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "app.auth.email")
 public class EmailConfirmationProperties {
 
-    private boolean requireVerification = false;
+    private boolean requireVerification;
 
     public boolean isRequireVerification() {
         return requireVerification;
