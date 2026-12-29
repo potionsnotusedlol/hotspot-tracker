@@ -112,6 +112,17 @@ class OAuthLoginFlowContractTest extends AbstractIntegrationTest {
         assertThat(response.<String>read("$.accessToken")).isNotBlank();
         assertThat(response.<String>read("$.refreshToken")).isNotBlank();
         assertThat(usersWithEmail(email)).isEqualTo(1);
+        UUID userId = UUID.fromString(response.read("$.id"));
+        assertThat(jdbc.queryForList(
+                        "SELECT target_type, target_id, details::text AS details FROM audit_log"
+                                + " WHERE action = 'LOGIN' AND actor_id = ?",
+                        userId))
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.get("target_type")).isNull();
+                    assertThat(event.get("target_id")).isNull();
+                    assertThat(event.get("details")).isEqualTo("{}");
+                });
         assertThat(get("/api/v1/auth/me", response.read("$.accessToken")).status())
                 .isEqualTo(200);
     }

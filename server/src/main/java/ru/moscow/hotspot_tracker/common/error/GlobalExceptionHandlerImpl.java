@@ -14,6 +14,8 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Exception mapping to problem+json (FR-AUTH-01).
@@ -32,10 +34,8 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
     public ResponseEntity<ProblemDetails> handleApi(ApiException ex, HttpServletRequest request) {
         ProblemDetails body = problem(ex.getStatus(), ex.getCode(), ex.getDetail(), ex.getErrors(), request);
         var response = ResponseEntity.status(ex.getStatus()).contentType(PROBLEM_JSON);
-        if (ex instanceof LoginLockedException locked) {
-            response.header(HttpHeaders.RETRY_AFTER, Long.toString(locked.getRetryAfterSeconds()));
-        } else if (ex instanceof RateLimitException limited) {
-            response.header(HttpHeaders.RETRY_AFTER, Long.toString(limited.getRetryAfterSeconds()));
+        if (ex instanceof RetryAfterException delayed) {
+            response.header(HttpHeaders.RETRY_AFTER, Long.toString(delayed.getRetryAfterSeconds()));
         }
         return response.body(body);
     }
@@ -46,6 +46,18 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             HttpMessageNotReadableException ex, HttpServletRequest request) {
         ProblemDetails body = problem(
                 400, ErrorCode.MALFORMED_BODY, "Request body is missing or is not valid JSON.", Map.of(), request);
+        return ResponseEntity.badRequest().contentType(PROBLEM_JSON).body(body);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ProblemDetails> handleArgumentTypeMismatch(
+            MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+        ProblemDetails body = problem(
+                400,
+                ErrorCode.VALIDATION_FAILED,
+                "A request parameter has an invalid value.",
+                Map.of(ex.getName(), "must have the expected format"),
+                request);
         return ResponseEntity.badRequest().contentType(PROBLEM_JSON).body(body);
     }
 
@@ -67,6 +79,11 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
         return ResponseEntity.status(401).contentType(PROBLEM_JSON).body(body);
     }
 
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ProblemDetails> handleNotFound(HttpServletRequest request) {
+        return handleApi(new ApiException(404, ErrorCode.NOT_FOUND, "Resource not found."), request);
+    }
+
     @Override
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ProblemDetails> handleUnexpected(Exception ex, HttpServletRequest request) {
@@ -85,9 +102,7 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
     /** Builds an RFC 9457 body with relative type and instance. */
     private static ProblemDetails problem(
             int status, ErrorCode code, String detail, Map<String, String> errors, HttpServletRequest request) {
-        String slug = code == ErrorCode.VALIDATION_ERROR
-                ? "validation-error"
-                : code.name().toLowerCase(Locale.ROOT).replace('_', '-');
+        String slug = code.name().toLowerCase(Locale.ROOT).replace('_', '-');
         return new ProblemDetails(
                 URI.create("/problems/" + slug),
                 title(code),
@@ -119,9 +134,12 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             case OAUTH_PROVIDER_ERROR -> "Identity provider rejected the request";
             case EMAIL_NOT_VERIFIED -> "Email is not confirmed.";
             case VALIDATION_ERROR -> "Invalid request parameters.";
-            case RATE_LIMIT -> "Too many Requests";
             case REFRESH_TOKEN_REUSED -> "Refresh token was already used";
+            case INVALID_LINK_CODE -> "Telegram link code is invalid";
+            case TELEGRAM_ALREADY_LINKED -> "Telegram account is already linked";
             case LOGIN_LOCKED -> "Too many login attempts";
+            case WRONG_PASSWORD -> "Wrong password";
+            case RATE_LIMIT -> "Too many requests";
             case INTERNAL_ERROR -> "Internal server error";
         };
     }

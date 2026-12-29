@@ -5,6 +5,8 @@ import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.moscow.hotspot_tracker.audit.AuditAction;
+import ru.moscow.hotspot_tracker.audit.AuditService;
 import ru.moscow.hotspot_tracker.auth.dto.LoginResponse;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
@@ -23,6 +25,7 @@ public class OAuthSessionService {
     private final RefreshTokenService refreshTokens;
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
+    private final AuditService audit;
 
     public OAuthSessionService(
             OAuthAccountRepository accounts,
@@ -31,7 +34,8 @@ public class OAuthSessionService {
             TokenGenerator tokens,
             RefreshTokenService refreshTokens,
             JwtService jwtService,
-            JwtProperties jwtProperties) {
+            JwtProperties jwtProperties,
+            AuditService audit) {
         this.accounts = accounts;
         this.users = users;
         this.passwordHasher = passwordHasher;
@@ -39,6 +43,7 @@ public class OAuthSessionService {
         this.refreshTokens = refreshTokens;
         this.jwtService = jwtService;
         this.jwtProperties = jwtProperties;
+        this.audit = audit;
     }
 
     @Transactional
@@ -52,6 +57,7 @@ public class OAuthSessionService {
         String refresh = refreshTokens.issue(user.getId());
         String access = jwtService.issueAccessToken(
                 new AuthenticatedUser(user.getId(), user.getEmail(), user.getRole(), user.getTokenVersion()));
+        audit.record(user.getId(), AuditAction.LOGIN, null, null, Map.of());
         return new LoginResponse(
                 user.getId(),
                 user.getEmail(),
