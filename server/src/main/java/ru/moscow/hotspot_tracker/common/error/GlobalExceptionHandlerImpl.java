@@ -29,6 +29,11 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
     private static final Logger LOG = LoggerFactory.getLogger(GlobalExceptionHandlerImpl.class);
     private static final MediaType PROBLEM_JSON = MediaType.parseMediaType("application/problem+json");
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ProblemDetails> uploadTooLarge(HttpServletRequest request) {
+        return handleApi(new ApiException(413, ErrorCode.FILE_TOO_LARGE, "Upload exceeds the size limit"), request);
+    }
+
     @Override
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ProblemDetails> handleApi(ApiException ex, HttpServletRequest request) {
