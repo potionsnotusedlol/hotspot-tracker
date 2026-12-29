@@ -76,7 +76,11 @@ impl Options {
     }
 
     /// Builds the plan from the first header record. All header problems are checked first.
+    ///
+    /// # Panics
+    /// If the record is not the first one of the file.
     pub fn resolve(self, header: &Record) -> Result<Mapping, ConfigurationError> {
+        assert_eq!(header.number, 1, "the header is the first record");
         let failed = |reason| ConfigurationError {
             dataset_id: self.dataset_id.clone(),
             reason,
@@ -163,6 +167,9 @@ pub struct Mapping {
 
 impl Mapping {
     /// Maps one data record. Header records must be skipped by the caller.
+    ///
+    /// # Panics
+    /// If the record is one of the header records.
     pub fn map(&self, record: &Record) -> Result<MappedRecord, RecordError> {
         let failed = |reason| RecordError {
             dataset_id: self.options.dataset_id.clone(),
@@ -170,7 +177,10 @@ impl Mapping {
             source_line: record.source_line,
             reason,
         };
-        debug_assert!(record.number > self.options.header_records);
+        assert!(
+            record.number > self.options.header_records,
+            "header records are not mapped"
+        );
         if record.fields.len() != self.width {
             return Err(failed(RecordFailure::FieldCountMismatch));
         }
