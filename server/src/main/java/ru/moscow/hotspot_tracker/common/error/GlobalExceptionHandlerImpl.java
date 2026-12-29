@@ -105,6 +105,7 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             case INVALID_REFRESH_TOKEN -> "Refresh token is invalid";
             case OAUTH_NOT_CONFIGURED -> "OAuth provider is not configured";
             case INVALID_OAUTH_STATE -> "OAuth state is invalid";
+            case OAUTH_ACCOUNT_LINK_REQUIRED -> "Account linking is required";
             case OAUTH_PROVIDER_ERROR -> "Identity provider rejected the request";
             case REFRESH_TOKEN_REUSED -> "Refresh token was already used";
             case INTERNAL_ERROR -> "Internal server error";

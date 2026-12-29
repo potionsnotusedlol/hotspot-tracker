@@ -60,9 +60,12 @@ public class OAuthClientProperties {
         }
 
         public boolean isConfigured() {
-            return clientId != null && !clientId.isBlank()
-                    && clientSecret != null && !clientSecret.isBlank()
-                    && redirectUri != null && !redirectUri.isBlank();
+            return clientId != null
+                    && !clientId.isBlank()
+                    && clientSecret != null
+                    && !clientSecret.isBlank()
+                    && redirectUri != null
+                    && !redirectUri.isBlank();
         }
     }
 }

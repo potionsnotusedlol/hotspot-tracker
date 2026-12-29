@@ -1,13 +1,12 @@
 package ru.moscow.hotspot_tracker.auth;
 
+import java.util.Locale;
+import java.util.Map;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.ObjectMapper;
 import org.springframework.web.client.RestClient;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
-
-import java.util.Locale;
-import java.util.Map;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Google and Yandex ID clients (FR-AUTH-03).
@@ -24,26 +23,28 @@ public class OAuthProviderRegistry {
         RestClient http = RestClient.builder().requestFactory(requestFactory).build();
         ObjectMapper json = new ObjectMapper();
         providers = Map.of(
-                "google", new HttpOAuthIdentityProvider(
-                        "google",
-                        "https://accounts.google.com/o/oauth2/v2/auth",
-                        "https://oauth2.googleapis.com/token",
-                        "https://openidconnect.googleapis.com/v1/userinfo",
-                        "openid email",
-                        false,
-                        properties.getGoogle(),
-                        http,
-                        json),
-                "yandex", new HttpOAuthIdentityProvider(
-                        "yandex",
-                        "https://oauth.yandex.ru/authorize",
-                        "https://oauth.yandex.ru/token",
-                        "https://login.yandex.ru/info?format=json",
-                        "",
-                        true,
-                        properties.getYandex(),
-                        http,
-                        json));
+                "google",
+                        new HttpOAuthIdentityProvider(
+                                "google",
+                                "https://accounts.google.com/o/oauth2/v2/auth",
+                                "https://oauth2.googleapis.com/token",
+                                "https://openidconnect.googleapis.com/v1/userinfo",
+                                "openid email",
+                                false,
+                                properties.getGoogle(),
+                                http,
+                                json),
+                "yandex",
+                        new HttpOAuthIdentityProvider(
+                                "yandex",
+                                "https://oauth.yandex.ru/authorize",
+                                "https://oauth.yandex.ru/token",
+                                "https://login.yandex.ru/info?format=json",
+                                "",
+                                true,
+                                properties.getYandex(),
+                                http,
+                                json));
     }
 
     public OAuthIdentityProvider require(String rawProvider) {

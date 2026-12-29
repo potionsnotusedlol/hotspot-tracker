@@ -16,18 +16,23 @@ import java.util.Base64;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import ru.moscow.hotspot_tracker.auth.OAuthIdentity;
 import ru.moscow.hotspot_tracker.auth.OAuthIdentityProvider;
 import ru.moscow.hotspot_tracker.auth.OAuthProviderRegistry;
+import ru.moscow.hotspot_tracker.auth.OAuthStateCleanup;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 
@@ -37,7 +42,7 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  * <p>Contract from the description of PR #78 and {@code OAuthIdentityProvider}: a callback with the {@code state}
  * issued by {@code start} for the same provider exchanges the code for the provider profile and returns the same
  * access and refresh token pair as a password login; the provider subject is stored, so the next sign-in finds the
- * same user; a new email creates a user, an existing email is linked instead of duplicated; a {@code state} is valid
+ * same user; a new email creates a user, an existing email requires explicit linking; a {@code state} is valid
  * for 10 minutes and only once, and only for the provider that issued it (otherwise 401 {@code invalid_oauth_state});
  * a provider failure is 502 {@code oauth_provider_error} without tokens; a disabled user is 403; an email the
  * provider did not confirm is 403 and neither creates nor links an account; the authorization uses PKCE: the
@@ -49,9 +54,8 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  *
  * <p>The expiry is simulated by moving {@code oauth_state.expires_at} into the past.
  */
-@Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class OAuthLoginFlowContractTest {
+class OAuthLoginFlowContractTest extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "correct-horse-battery";
     private static final AtomicInteger COUNTER = new AtomicInteger();
@@ -63,6 +67,9 @@ class OAuthLoginFlowContractTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    OAuthStateCleanup cleanup;
 
     @MockitoBean
     OAuthProviderRegistry registry;
@@ -91,7 +98,8 @@ class OAuthLoginFlowContractTest {
         assertThat(response.<String>read("$.accessToken")).isNotBlank();
         assertThat(response.<String>read("$.refreshToken")).isNotBlank();
         assertThat(usersWithEmail(email)).isEqualTo(1);
-        assertThat(get("/api/v1/auth/me", response.read("$.accessToken")).status()).isEqualTo(200);
+        assertThat(get("/api/v1/auth/me", response.read("$.accessToken")).status())
+                .isEqualTo(200);
     }
 
     @Test
@@ -101,8 +109,7 @@ class OAuthLoginFlowContractTest {
         String first = callback("google", google.willReturn(new OAuthIdentity(subject, email, true)), start("google"))
                 .read("$.id");
 
-        String second = callback(
-                        "google", google.willReturn(new OAuthIdentity(subject, email, true)), start("google"))
+        String second = callback("google", google.willReturn(new OAuthIdentity(subject, email, true)), start("google"))
                 .read("$.id");
 
         assertThat(second).isEqualTo(first);
@@ -110,20 +117,23 @@ class OAuthLoginFlowContractTest {
     }
 
     @Test
-    void existingEmailIsLinkedNotDuplicated() throws Exception {
+    void aMatchingLocalEmailDoesNotLinkOrCreateAnAccount() throws Exception {
         String email = newEmail();
         Response registered = post("/api/v1/auth/register", credentials(email));
         assertThat(registered.status()).isEqualTo(201);
+        String identity = subject();
 
-        Response response = callback(
-                "google", google.willReturn(new OAuthIdentity(subject(), email, true)), start("google"));
+        Response response =
+                callback("google", google.willReturn(new OAuthIdentity(identity, email, true)), start("google"));
 
-        assertThat(response.status()).isEqualTo(200);
-        assertThat(response.<String>read("$.id")).isEqualTo(registered.read("$.id"));
+        assertProblem(response, 409, ErrorCode.OAUTH_ACCOUNT_LINK_REQUIRED);
+        assertThat(response.body()).doesNotContain("accessToken").doesNotContain("refreshToken");
         assertThat(usersWithEmail(email)).isEqualTo(1);
-        assertThat(post("/api/v1/auth/login", credentials(email)).status())
-                .as("the password still works")
-                .isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM oauth_account WHERE subject = ?", Integer.class, identity))
+                .isZero();
+        Response passwordLogin = post("/api/v1/auth/login", credentials(email));
+        assertThat(passwordLogin.status()).isEqualTo(200);
+        assertThat(passwordLogin.<String>read("$.id")).isEqualTo(registered.<String>read("$.id"));
     }
 
     @Test
@@ -159,6 +169,19 @@ class OAuthLoginFlowContractTest {
     }
 
     @Test
+    void cleanupKeepsTheUnexpiredState() throws Exception {
+        String expired = start("google");
+        String active = start("google");
+        jdbc.update("UPDATE oauth_state SET expires_at = now() - interval '1 minute' WHERE state = ?", expired);
+
+        cleanup.deleteExpired();
+
+        assertThat(jdbc.queryForList(
+                        "SELECT state FROM oauth_state WHERE state IN (?, ?)", String.class, expired, active))
+                .containsExactly(active);
+    }
+
+    @Test
     void stateIsValidForTenMinutes() throws Exception {
         String state = start("google");
 
@@ -171,11 +194,41 @@ class OAuthLoginFlowContractTest {
     }
 
     @Test
-    void providerFailureIsABadGatewayWithoutTokens() throws Exception {
-        Response response = callback("google", google.willFail(), start("google"));
+    void providerFailureIsABadGatewayWithoutTokensAndStillConsumesTheState() throws Exception {
+        String state = start("google");
+        Response response = callback("google", google.willFail(), state);
 
         assertProblem(response, 502, ErrorCode.OAUTH_PROVIDER_ERROR);
         assertThat(response.body()).doesNotContain("accessToken").doesNotContain("refreshToken");
+        assertProblem(
+                callback("google", google.willReturn(new OAuthIdentity(subject(), newEmail(), true)), state),
+                401,
+                ErrorCode.INVALID_OAUTH_STATE);
+    }
+
+    @Test
+    void onlyOneConcurrentCallbackConsumesAState() throws Exception {
+        String state = start("google");
+        String firstCode = google.willReturn(new OAuthIdentity(subject(), newEmail(), true));
+        String secondCode = google.willReturn(new OAuthIdentity(subject(), newEmail(), true));
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = executor.submit(() -> {
+                start.await();
+                return callback("google", firstCode, state).status();
+            });
+            var second = executor.submit(() -> {
+                start.await();
+                return callback("google", secondCode, state).status();
+            });
+            start.countDown();
+            assertThat(new Integer[] {first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS)})
+                    .containsExactlyInAnyOrder(200, 401);
+            assertThat(Stream.of(firstCode, secondCode)
+                            .filter(google.verifiers::containsKey)
+                            .toList())
+                    .hasSize(1);
+        }
     }
 
     @Test
@@ -196,9 +249,10 @@ class OAuthLoginFlowContractTest {
         String registered = newEmail();
         post("/api/v1/auth/register", credentials(registered));
 
-        Response forNew = callback("google", google.willReturn(new OAuthIdentity(subject(), fresh, false)), start("google"));
-        Response forExisting = callback(
-                "google", google.willReturn(new OAuthIdentity(subject(), registered, false)), start("google"));
+        Response forNew =
+                callback("google", google.willReturn(new OAuthIdentity(subject(), fresh, false)), start("google"));
+        Response forExisting =
+                callback("google", google.willReturn(new OAuthIdentity(subject(), registered, false)), start("google"));
 
         assertThat(forNew.status()).isEqualTo(403);
         assertThat(forExisting.status()).isEqualTo(403);
@@ -225,7 +279,8 @@ class OAuthLoginFlowContractTest {
         assertThat(challenge).as("challenge sent with the state").isNotBlank();
         assertThat(verifier).as("verifier sent with the code").isNotBlank();
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));
-        assertThat(Base64.getUrlEncoder().withoutPadding().encodeToString(digest)).isEqualTo(challenge);
+        assertThat(Base64.getUrlEncoder().withoutPadding().encodeToString(digest))
+                .isEqualTo(challenge);
     }
 
     @Test
@@ -239,11 +294,14 @@ class OAuthLoginFlowContractTest {
     @Test
     void disabledUserIsForbidden() throws Exception {
         String email = newEmail();
-        post("/api/v1/auth/register", credentials(email));
+        String subject = subject();
+        OAuthIdentity identity = new OAuthIdentity(subject, email, true);
+        assertThat(callback("google", google.willReturn(identity), start("google"))
+                        .status())
+                .isEqualTo(200);
         jdbc.update("UPDATE app_user SET enabled = false WHERE email = ?", email);
 
-        Response response = callback(
-                "google", google.willReturn(new OAuthIdentity(subject(), email, true)), start("google"));
+        Response response = callback("google", google.willReturn(identity), start("google"));
 
         assertProblem(response, 403, ErrorCode.USER_DISABLED);
         assertThat(response.body()).doesNotContain("accessToken");
@@ -260,7 +318,8 @@ class OAuthLoginFlowContractTest {
 
         assertThat(response.headers().firstValue("Set-Cookie").orElse(""))
                 .startsWith("oauth_state=" + state + ";")
-                .contains("HttpOnly", "SameSite=Lax", "Path=/api/v1/auth/oauth", "Max-Age=600");
+                .contains("HttpOnly", "Secure", "SameSite=Lax", "Path=/api/v1/auth/oauth", "Max-Age=600");
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
     }
 
     @Test
@@ -297,9 +356,8 @@ class OAuthLoginFlowContractTest {
 
     private Response callback(String provider, String code, String state, String cookieState)
             throws IOException, InterruptedException {
-        HttpRequest.Builder request = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + "/api/v1/auth/oauth/%s/callback?code=%s&state=%s"
-                                .formatted(provider, code, state)))
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port
+                        + "/api/v1/auth/oauth/%s/callback?code=%s&state=%s".formatted(provider, code, state)))
                 .GET();
         if (cookieState != null) {
             request.header("Cookie", "oauth_state=" + cookieState);
@@ -339,8 +397,8 @@ class OAuthLoginFlowContractTest {
     }
 
     private Response get(String path, String accessToken) throws IOException, InterruptedException {
-        HttpRequest.Builder builder =
-                HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET();
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .GET();
         if (accessToken != null) {
             builder.header("Authorization", "Bearer " + accessToken);
         }
@@ -406,6 +464,9 @@ class OAuthLoginFlowContractTest {
 
         @Override
         public OAuthIdentity exchange(String code, String codeVerifier) {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive())
+                    .as("provider exchange is outside a database transaction")
+                    .isFalse();
             if (codeVerifier != null) {
                 verifiers.put(code, codeVerifier);
             }
@@ -416,7 +477,8 @@ class OAuthLoginFlowContractTest {
         public OAuthIdentity exchange(String code) {
             OAuthIdentity identity = identities.remove(code);
             if (identity == null) {
-                throw new ApiException(502, ErrorCode.OAUTH_PROVIDER_ERROR, "The identity provider rejected the request.");
+                throw new ApiException(
+                        502, ErrorCode.OAUTH_PROVIDER_ERROR, "The identity provider rejected the request.");
             }
             return identity;
         }

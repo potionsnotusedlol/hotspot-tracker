@@ -14,3 +14,5 @@ CREATE TABLE oauth_state (
     code_verifier varchar(128) NOT NULL,
     expires_at    timestamptz  NOT NULL
 );
+
+CREATE INDEX oauth_state_expires_at_idx ON oauth_state (expires_at);

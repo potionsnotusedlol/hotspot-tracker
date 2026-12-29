@@ -1,7 +1,8 @@
 package ru.moscow.hotspot_tracker.auth;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -10,9 +11,8 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
-
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Authorization-code exchange for Google or Yandex ID (FR-AUTH-03).
@@ -31,15 +31,16 @@ public class HttpOAuthIdentityProvider implements OAuthIdentityProvider {
     private final RestClient http;
     private final ObjectMapper json;
 
-    public HttpOAuthIdentityProvider(String name,
-                                     String authorizeUrl,
-                                     String tokenUrl,
-                                     String userInfoUrl,
-                                     String scope,
-                                     boolean yandex,
-                                     OAuthClientProperties.Registration registration,
-                                     RestClient http,
-                                     ObjectMapper json) {
+    public HttpOAuthIdentityProvider(
+            String name,
+            String authorizeUrl,
+            String tokenUrl,
+            String userInfoUrl,
+            String scope,
+            boolean yandex,
+            OAuthClientProperties.Registration registration,
+            RestClient http,
+            ObjectMapper json) {
         this.name = name;
         this.authorizeUrl = authorizeUrl;
         this.tokenUrl = tokenUrl;
@@ -101,22 +102,30 @@ public class HttpOAuthIdentityProvider implements OAuthIdentityProvider {
                     .body(form)
                     .retrieve()
                     .body(String.class);
-            String accessToken = json.readTree(tokenBody).path("access_token").asText("");
+            String accessToken = parseBody(tokenBody).path("access_token").asText("");
             if (accessToken.isBlank()) {
-                throw providerError();
+                throw providerError(null);
             }
             String info = http.get()
                     .uri(userInfoUrl)
                     .header("Authorization", (yandex ? "OAuth " : "Bearer ") + accessToken)
                     .retrieve()
                     .body(String.class);
-            return readIdentity(json.readTree(info));
-        } catch (ApiException ex) {
-            throw ex;
+            return readIdentity(parseBody(info));
         } catch (RestClientException | tools.jackson.core.JacksonException ex) {
-            LOG.warn("OAuth provider {} rejected the code exchange: {}", name, ex.getClass().getSimpleName());
-            throw providerError();
+            LOG.warn(
+                    "OAuth provider {} rejected the code exchange: {}",
+                    name,
+                    ex.getClass().getSimpleName());
+            throw providerError(ex);
         }
+    }
+
+    private JsonNode parseBody(String content) {
+        if (content == null || content.isBlank()) {
+            throw providerError(null);
+        }
+        return json.readTree(content);
     }
 
     private OAuthIdentity readIdentity(JsonNode info) {
@@ -142,7 +151,9 @@ public class HttpOAuthIdentityProvider implements OAuthIdentityProvider {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
-    private static ApiException providerError() {
-        return new ApiException(502, ErrorCode.OAUTH_PROVIDER_ERROR, "The identity provider rejected the request.");
+    private static ApiException providerError(Throwable cause) {
+        // HTTP and JSON exceptions may contain credentials; only the class is logged above.
+        return new ApiException(
+                502, ErrorCode.OAUTH_PROVIDER_ERROR, "The identity provider rejected the request.", Map.of(), cause);
     }
 }

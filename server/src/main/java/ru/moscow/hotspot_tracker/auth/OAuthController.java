@@ -1,6 +1,8 @@
 package ru.moscow.hotspot_tracker.auth;
 
 import jakarta.servlet.http.HttpServletResponse;
+import java.time.Duration;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.web.bind.annotation.CookieValue;
@@ -12,14 +14,15 @@ import org.springframework.web.bind.annotation.RestController;
 import ru.moscow.hotspot_tracker.auth.dto.LoginResponse;
 import ru.moscow.hotspot_tracker.auth.dto.OAuthStartResponse;
 
-import java.time.Duration;
-
 /**
  * OAuth 2.0 / OIDC login for Google and Yandex ID (FR-AUTH-03).
  */
 @RestController
 @RequestMapping("/api/v1/auth/oauth")
 public class OAuthController {
+
+    private static final String STATE_COOKIE = "oauth_state";
+    private static final String COOKIE_PATH = "/api/v1/auth/oauth";
 
     private final OAuthLoginService oauth;
 
@@ -35,23 +38,34 @@ public class OAuthController {
     @GetMapping("/{provider}/start")
     public OAuthStartResponse start(@PathVariable String provider, HttpServletResponse response) {
         OAuthStartResponse body = oauth.start(provider);
-        ResponseCookie cookie = ResponseCookie.from(STATE_COOKIE, body.state())
-                .httpOnly(true)
-                .path("/api/v1/auth/oauth")
-                .maxAge(Duration.ofMinutes(10))
-                .sameSite("Lax")
-                .build();
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+        response.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noStore().getHeaderValue());
+        response.addHeader(
+                HttpHeaders.SET_COOKIE,
+                stateCookie(body.state(), OAuthStateService.STATE_TTL).toString());
         return body;
     }
 
     @GetMapping("/{provider}/callback")
-    public LoginResponse callback(@PathVariable String provider,
-                                  @RequestParam(required = false) String code,
-                                  @RequestParam(required = false) String state,
-                                  @CookieValue(name = STATE_COOKIE, required = false) String cookieState) {
-        return oauth.callback(provider, code, state, cookieState);
+    public LoginResponse callback(
+            @PathVariable String provider,
+            @RequestParam(required = false) String code,
+            @RequestParam(required = false) String state,
+            @CookieValue(name = STATE_COOKIE, required = false) String cookieState,
+            HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noStore().getHeaderValue());
+        LoginResponse body = oauth.callback(provider, code, state, cookieState);
+        response.addHeader(
+                HttpHeaders.SET_COOKIE, stateCookie("", Duration.ZERO).toString());
+        return body;
     }
 
-    private static final String STATE_COOKIE = "oauth_state";
+    private static ResponseCookie stateCookie(String state, Duration ttl) {
+        return ResponseCookie.from(STATE_COOKIE, state)
+                .httpOnly(true)
+                .secure(true)
+                .path(COOKIE_PATH)
+                .maxAge(ttl)
+                .sameSite("Lax")
+                .build();
+    }
 }
