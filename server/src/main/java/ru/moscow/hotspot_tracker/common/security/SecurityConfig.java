@@ -59,7 +59,8 @@ public class SecurityConfig {
                                 "/actuator/health/**",
                                 "/error")
                         .permitAll()
-                        .requestMatchers("/api/v1/auth/me")
+                        .requestMatchers(
+                                "/api/v1/auth/me", "/api/v1/auth/telegram/link-code", "/api/v1/auth/telegram/unlink")
                         .authenticated()
                         .requestMatchers("/api/v1/admin/**")
                         .hasRole("ADMIN")

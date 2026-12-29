@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -13,6 +14,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Exception mapping to problem+json (FR-AUTH-01).
@@ -30,7 +32,11 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ProblemDetails> handleApi(ApiException ex, HttpServletRequest request) {
         ProblemDetails body = problem(ex.getStatus(), ex.getCode(), ex.getDetail(), ex.getErrors(), request);
-        return ResponseEntity.status(ex.getStatus()).contentType(PROBLEM_JSON).body(body);
+        var response = ResponseEntity.status(ex.getStatus()).contentType(PROBLEM_JSON);
+        if (ex instanceof RetryAfterException delayed) {
+            response.header(HttpHeaders.RETRY_AFTER, Long.toString(delayed.getRetryAfterSeconds()));
+        }
+        return response.body(body);
     }
 
     @Override
@@ -58,6 +64,11 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
     public ResponseEntity<ProblemDetails> handleAuthentication(HttpServletRequest request) {
         ProblemDetails body = problem(401, ErrorCode.UNAUTHORIZED, "Authentication is required.", Map.of(), request);
         return ResponseEntity.status(401).contentType(PROBLEM_JSON).body(body);
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ProblemDetails> handleNotFound(HttpServletRequest request) {
+        return handleApi(new ApiException(404, ErrorCode.NOT_FOUND, "Resource not found."), request);
     }
 
     @Override
@@ -106,6 +117,11 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             case TOKEN_EXPIRED -> "Access token is expired";
             case INVALID_REFRESH_TOKEN -> "Refresh token is invalid";
             case REFRESH_TOKEN_REUSED -> "Refresh token was already used";
+            case INVALID_LINK_CODE -> "Telegram link code is invalid";
+            case TELEGRAM_ALREADY_LINKED -> "Telegram account is already linked";
+            case LOGIN_LOCKED -> "Too many login attempts";
+            case WRONG_PASSWORD -> "Wrong password";
+            case RATE_LIMIT -> "Too many requests";
             case INTERNAL_ERROR -> "Internal server error";
         };
     }
