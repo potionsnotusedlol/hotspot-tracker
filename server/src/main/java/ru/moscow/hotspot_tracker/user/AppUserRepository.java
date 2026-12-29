@@ -1,9 +1,8 @@
 package ru.moscow.hotspot_tracker.user;
 
-import org.springframework.data.jpa.repository.JpaRepository;
-
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.jpa.repository.JpaRepository;
 
 /**
  * Access to the app_user table (FR-AUTH-01).
