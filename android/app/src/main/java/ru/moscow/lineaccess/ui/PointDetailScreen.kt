@@ -25,7 +25,7 @@ import ru.moscow.lineaccess.api.model.TransportType
 import ru.moscow.lineaccess.data.CatalogError
 import ru.moscow.lineaccess.data.DetailResult
 import ru.moscow.lineaccess.data.MapTile
-import ru.moscow.lineaccess.data.NearbyStop
+import ru.moscow.lineaccess.api.model.NearestStop
 
 @Composable
 internal fun PointDetailScreen(
@@ -62,14 +62,22 @@ internal fun PointDetailScreen(
                     Text(point.value.name, Modifier.semantics { heading() },
                         style = type.headlineLarge, color = colors.onBackground)
                     PointFacts(point.value)
-                    PointPanel(R.string.point_location) { PointMap(point.value.location, loadMap) }
+                    PointPanel(R.string.point_location) {
+                        PointMap(point.value.location, point.value.status, loadMap)
+                    }
                     PointPanel(R.string.point_stops) { Stops(state.stops) }
                     PointPanel(R.string.point_hourly) {
                         Text(stringResource(R.string.point_estimate_note), style = type.bodyMedium,
                             color = colors.onSurfaceVariant)
-                        HourlyProfile(R.string.point_weekday, state.weekday)
-                        HorizontalDivider()
-                        HourlyProfile(R.string.point_weekend, state.weekend)
+                        when (val load = state.load) {
+                            null -> SectionLoading(R.string.point_profile_loading)
+                            is DetailResult.Error -> SectionError(load)
+                            is DetailResult.Data -> {
+                                HourlyProfile(R.string.point_weekday, load.value.weekday)
+                                HorizontalDivider()
+                                HourlyProfile(R.string.point_weekend, load.value.weekend)
+                            }
+                        }
                     }
                 }
             }
@@ -101,8 +109,8 @@ private fun PointPanel(title: Int, content: @Composable ColumnScope.() -> Unit) 
 @Composable
 private fun PointFacts(point: AccessPoint) = PointPanel(R.string.point_facts) {
     Fact(R.string.point_address, point.address)
-    Fact(R.string.point_borough, point.borough)
-    Fact(R.string.point_district, point.district)
+    Fact(R.string.point_adm_area, point.admArea?.shortName ?: stringResource(R.string.point_area_unknown))
+    Fact(R.string.point_district, point.district?.name ?: stringResource(R.string.point_area_unknown))
     val status = when (point.status) {
         AccessPointStatus.ACTIVE -> R.string.point_active
         AccessPointStatus.INACTIVE -> R.string.point_inactive
@@ -110,7 +118,8 @@ private fun PointFacts(point: AccessPoint) = PointPanel(R.string.point_facts) {
     }
     Fact(R.string.point_status, stringResource(status))
     point.nearestStop?.let {
-        Fact(R.string.point_transport, stringResource(transportLabel(it.type)))
+        val types = it.types.map { type -> stringResource(transportLabel(type)) }.joinToString()
+        Fact(R.string.point_transport, types)
         Fact(R.string.point_stop_distance, stringResource(R.string.point_meters, it.distanceM))
     }
     point.peakLoad?.let {
@@ -135,7 +144,7 @@ private fun Fact(label: Int, value: String) {
 }
 
 @Composable
-private fun Stops(result: DetailResult<List<NearbyStop>>?) {
+private fun Stops(result: DetailResult<List<NearestStop>>?) {
     when (result) {
         null -> SectionLoading(R.string.point_stops_loading)
         is DetailResult.Error -> SectionError(result)

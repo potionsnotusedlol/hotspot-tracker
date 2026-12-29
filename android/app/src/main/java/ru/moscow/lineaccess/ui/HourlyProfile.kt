@@ -23,49 +23,38 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.max
 import ru.moscow.lineaccess.R
-import ru.moscow.lineaccess.data.DetailResult
-import ru.moscow.lineaccess.data.HourEstimate
-import ru.moscow.lineaccess.data.LoadProfile
+import ru.moscow.lineaccess.api.model.HourLoad
 
 @Composable
-internal fun HourlyProfile(label: Int, result: DetailResult<LoadProfile>?) {
+internal fun HourlyProfile(label: Int, hours: List<HourLoad>?) {
     val title = stringResource(label)
     val type = MaterialTheme.typography
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, Modifier.semantics { heading() }, style = type.titleMedium)
-        when (result) {
-            null -> SectionLoading(R.string.point_profile_loading)
-            is DetailResult.Error -> SectionError(result)
-            is DetailResult.Data -> {
-                val hours = result.value.hours.sortedBy { it.hour }
-                val peak = hours.maxByOrNull { it.load ?: -1.0 }
-                val peakLoad = peak?.load
-                if (peakLoad == null) {
-                    Text(stringResource(R.string.point_profile_empty), style = type.bodyMedium)
-                } else {
-                    val peakText = stringResource(
-                        R.string.point_peak, hourLabel(peak.hour), formatEstimate(peakLoad)
-                    )
-                    LoadChart(hours, stringResource(R.string.point_chart_description, title), peakLoad)
-                    Text(peakText, style = type.bodyMedium)
-                    var showValues by rememberSaveable { mutableStateOf(false) }
-                    TextButton(onClick = { showValues = !showValues }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(if (showValues) R.string.point_hide_hours else R.string.point_show_hours))
-                    }
-                    if (showValues) hours.forEach { estimate ->
-                        val value = estimate.load?.let { stringResource(R.string.point_people, formatEstimate(it)) }
-                            ?: stringResource(R.string.point_hour_missing)
-                        Text(stringResource(R.string.point_hour_value, hourLabel(estimate.hour), value),
-                            style = type.bodyMedium)
-                    }
-                }
+        if (hours.isNullOrEmpty()) {
+            Text(stringResource(R.string.point_profile_empty), style = type.bodyMedium)
+        } else {
+            val peak = hours.maxBy { it.load }
+            val peakText = stringResource(
+                R.string.point_peak, hourLabel(peak.hour), formatEstimate(peak.load)
+            )
+            LoadChart(hours, stringResource(R.string.point_chart_description, title), peak.load)
+            Text(peakText, style = type.bodyMedium)
+            var showValues by rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick = { showValues = !showValues }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(if (showValues) R.string.point_hide_hours else R.string.point_show_hours))
+            }
+            if (showValues) hours.forEach { estimate ->
+                val value = stringResource(R.string.point_people, formatEstimate(estimate.load))
+                Text(stringResource(R.string.point_hour_value, hourLabel(estimate.hour), value),
+                    style = type.bodyMedium)
             }
         }
     }
 }
 
 @Composable
-private fun LoadChart(hours: List<HourEstimate>, description: String, peak: Double) {
+private fun LoadChart(hours: List<HourLoad>, description: String, peak: Double) {
     val colors = MaterialTheme.colorScheme
     val labelStyle = MaterialTheme.typography.labelMedium
     Canvas(Modifier.fillMaxWidth().height(132.dp).semantics { contentDescription = description }) {
@@ -73,22 +62,15 @@ private fun LoadChart(hours: List<HourEstimate>, description: String, peak: Doub
         val width = (size.width - 2 * inset).coerceAtLeast(0f)
         val height = size.height - 2 * inset
         val path = Path()
-        var contiguous = false
         for (index in 0..4) {
             val y = inset + height * index / 4
             drawLine(colors.outlineVariant, Offset(inset, y), Offset(inset + width, y), 1.dp.toPx())
         }
-        hours.forEach { hour ->
-            val load = hour.load
-            if (load == null) {
-                contiguous = false
-            } else {
-                val x = inset + width * hour.hour / 23
-                val y = inset + height * (1 - load / max(peak, 1.0)).toFloat()
-                if (contiguous) path.lineTo(x, y) else path.moveTo(x, y)
-                drawCircle(colors.primary, 2.dp.toPx(), Offset(x, y))
-                contiguous = true
-            }
+        hours.forEachIndexed { index, hour ->
+            val x = inset + width * hour.hour / 23
+            val y = inset + height * (1 - hour.load / max(peak, 1.0)).toFloat()
+            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            drawCircle(colors.primary, 2.dp.toPx(), Offset(x, y))
         }
         drawPath(path, colors.primary, style = Stroke(2.dp.toPx()))
     }

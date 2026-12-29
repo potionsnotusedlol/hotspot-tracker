@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -25,13 +26,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import ru.moscow.lineaccess.R
+import ru.moscow.lineaccess.api.model.AccessPointStatus
 import ru.moscow.lineaccess.api.model.GeoPoint
 import ru.moscow.lineaccess.data.MapTile
 import ru.moscow.lineaccess.data.POINT_MAP_ZOOM
 import ru.moscow.lineaccess.data.pointMapTile
 
 @Composable
-internal fun PointMap(location: GeoPoint, loadMap: suspend (MapTile) -> Bitmap?) {
+internal fun PointMap(location: GeoPoint, status: AccessPointStatus, loadMap: suspend (MapTile) -> Bitmap?) {
     val tile = remember(location) { pointMapTile(location.lat, location.lon) }
     val preview by produceState<MapPreview>(MapPreview.Loading, tile) {
         value = MapPreview.Loading
@@ -40,6 +42,11 @@ internal fun PointMap(location: GeoPoint, loadMap: suspend (MapTile) -> Bitmap?)
     }
     val uriHandler = LocalUriHandler.current
     val colors = MaterialTheme.colorScheme
+    val markerColor = when (status) {
+        AccessPointStatus.ACTIVE -> Color(0xFFD32F2F)
+        AccessPointStatus.UNKNOWN -> Color(0xFF1565C0)
+        AccessPointStatus.INACTIVE -> Color.White
+    }
     val coordinates = String.format(Locale.ROOT, "%.5f, %.5f", location.lat, location.lon)
 
     when (val image = preview) {
@@ -59,8 +66,8 @@ internal fun PointMap(location: GeoPoint, loadMap: suspend (MapTile) -> Bitmap?)
                 )
                 Canvas(Modifier.matchParentSize()) {
                     val marker = Offset(tile.markerX * size.width, tile.markerY * size.height)
-                    drawCircle(colors.onPrimary, 9.dp.toPx(), marker)
-                    drawCircle(colors.primary, 6.dp.toPx(), marker)
+                    drawCircle(Color(0xFF263238), 9.dp.toPx(), marker)
+                    drawCircle(markerColor, 6.dp.toPx(), marker)
                 }
             }
             TextButton(

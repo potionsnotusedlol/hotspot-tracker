@@ -34,9 +34,6 @@ import ru.moscow.hotspot_tracker.main.importing.CsvColumnMapper.ResolvedMapping;
 
 /**
  * Tests the behaviour described in the {@link CsvColumnMapper} contract (FR-IMP-03).
- *
- * <p>Disabled while the mapper is a stub: every test fails on {@link UnsupportedOperationException}. The tests still
- * compile against the contract, so a change of the API shows up here. The implementation (#32) enables them.
  */
 class CsvColumnMapperTest {
 

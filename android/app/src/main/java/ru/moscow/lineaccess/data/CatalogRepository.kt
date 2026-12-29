@@ -1,6 +1,7 @@
 package ru.moscow.lineaccess.data
 
 import java.io.IOException
+import java.time.format.DateTimeParseException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import retrofit2.Response
@@ -31,8 +32,9 @@ internal class NetworkCatalogRepository(
         json = json,
         onFailure = { it },
         onSuccess = { page ->
-            if (page.totalElements < 0) CatalogResult.Failure(CatalogError.INVALID_RESPONSE)
-            else CatalogResult.Count(page.totalElements, page.content.map {
+            val total = page.totalElements
+            if (total == null || total < 0) CatalogResult.Failure(CatalogError.INVALID_RESPONSE)
+            else CatalogResult.Count(total, page.content.map {
                 PointSummary(it.id, it.name, it.address)
             })
         },
@@ -75,5 +77,7 @@ internal suspend fun <T, R> catalogRequest(
 } catch (_: IOException) {
     onFailure(CatalogResult.Failure(CatalogError.NETWORK))
 } catch (_: SerializationException) {
+    onFailure(CatalogResult.Failure(CatalogError.INVALID_RESPONSE))
+} catch (_: DateTimeParseException) {
     onFailure(CatalogResult.Failure(CatalogError.INVALID_RESPONSE))
 }
