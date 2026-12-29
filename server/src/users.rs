@@ -87,6 +87,21 @@ pub async fn find_by_id(
     .await
 }
 
+/// Locks the account row until the end of the transaction. Everything that issues sessions or
+/// changes credentials takes this lock first.
+pub async fn find_for_update(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+) -> Result<Option<User>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, email, password_hash, role, enabled, email_verified, token_version \
+         FROM app_user WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(executor)
+    .await
+}
+
 pub async fn find_by_email(
     executor: impl PgExecutor<'_>,
     email_normalized: &str,

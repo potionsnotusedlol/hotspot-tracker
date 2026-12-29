@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 
 use crate::config::LockoutConfig;
 use crate::error::{ApiError, ApiResult, ErrorCode};
@@ -92,16 +92,28 @@ pub async fn on_failure(pool: &PgPool, email: &str, config: LockoutConfig) -> Ap
 /// Forgets the failures; refuses the login if a concurrent attempt has just locked the address.
 pub async fn on_success(pool: &PgPool, email: &str) -> ApiResult<()> {
     let mut tx = pool.begin().await?;
-    if let Some((_, until)) = row_for_update(&mut tx, email).await? {
+    on_success_in(&mut tx, email).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// [`on_success`] inside the caller's transaction.
+pub async fn on_success_in(conn: &mut PgConnection, email: &str) -> ApiResult<()> {
+    if let Some((_, until)) = row_for_update(conn, email).await? {
         if let Some(until) = until.filter(|until| *until > Utc::now()) {
             return Err(locked(until));
         }
-        sqlx::query("DELETE FROM login_throttle WHERE email_normalized = $1")
-            .bind(email)
-            .execute(&mut *tx)
-            .await?;
+        clear(conn, email).await?;
     }
-    tx.commit().await?;
+    Ok(())
+}
+
+/// Removes the counter and any lock of the address.
+pub async fn clear(executor: impl PgExecutor<'_>, email: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM login_throttle WHERE email_normalized = $1")
+        .bind(email)
+        .execute(executor)
+        .await?;
     Ok(())
 }
 

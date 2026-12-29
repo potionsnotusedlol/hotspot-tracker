@@ -7,11 +7,12 @@ use uuid::Uuid;
 
 use crate::auth::tokens;
 use crate::error::{ApiError, ApiResult, ErrorCode};
+use crate::users::{self, User};
 
 /// A successful rotation: the new token and its owner.
 pub struct Rotated {
     pub raw_token: String,
-    pub user_id: Uuid,
+    pub user: User,
 }
 
 fn invalid() -> ApiError {
@@ -62,21 +63,30 @@ pub async fn rotate(pool: &PgPool, raw: Option<&str>, ttl: Duration) -> ApiResul
     let raw = raw
         .filter(|raw| !raw.trim().is_empty())
         .ok_or_else(invalid)?;
+    let hash = tokens::hash(raw);
     let mut tx = pool.begin().await?;
+    // The account is locked before the token, in the same order as a password reset.
+    let owner: Uuid = sqlx::query_scalar("SELECT user_id FROM refresh_token WHERE token_hash = $1")
+        .bind(&hash)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(invalid)?;
+    let user = users::find_for_update(&mut *tx, owner)
+        .await?
+        .ok_or_else(invalid)?;
     #[derive(sqlx::FromRow)]
     struct Current {
         id: Uuid,
-        user_id: Uuid,
         family_id: Uuid,
         expires_at: DateTime<Utc>,
         used_at: Option<DateTime<Utc>>,
         revoked_at: Option<DateTime<Utc>>,
     }
     let current: Current = sqlx::query_as(
-        "SELECT id, user_id, family_id, expires_at, used_at, revoked_at FROM refresh_token \
+        "SELECT id, family_id, expires_at, used_at, revoked_at FROM refresh_token \
          WHERE token_hash = $1 FOR UPDATE",
     )
-    .bind(tokens::hash(raw))
+    .bind(&hash)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(invalid)?;
@@ -94,7 +104,14 @@ pub async fn rotate(pool: &PgPool, raw: Option<&str>, ttl: Duration) -> ApiResul
             "Refresh token has already been used. The token family was revoked.",
         ));
     }
-    let (next_id, raw_token) = insert(&mut *tx, current.user_id, current.family_id, ttl).await?;
+    if !user.enabled {
+        return Err(ApiError::new(
+            403,
+            ErrorCode::UserDisabled,
+            "User is disabled.",
+        ));
+    }
+    let (next_id, raw_token) = insert(&mut *tx, user.id, current.family_id, ttl).await?;
     sqlx::query("UPDATE refresh_token SET used_at = $2, replaced_by = $3 WHERE id = $1")
         .bind(current.id)
         .bind(now)
@@ -102,10 +119,7 @@ pub async fn rotate(pool: &PgPool, raw: Option<&str>, ttl: Duration) -> ApiResul
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(Rotated {
-        raw_token,
-        user_id: current.user_id,
-    })
+    Ok(Rotated { raw_token, user })
 }
 
 async fn revoke_family_by_id(

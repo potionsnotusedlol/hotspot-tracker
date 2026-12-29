@@ -1,18 +1,24 @@
 //! `/api/v1/auth` endpoints.
 
+use std::time::Duration;
+
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{Request, State};
 use axum::http::StatusCode;
-use axum::response::Json;
-use axum::routing::{get, post};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Json, Response};
+use axum::routing::{MethodRouter, get, post};
 use serde::{Deserialize, Serialize};
+use serde_json::Map;
 use uuid::Uuid;
 
 use crate::audit::{self, Action};
 use crate::auth::jwt::Principal;
+use crate::auth::mail::Kind;
 use crate::auth::{oauth, recovery, refresh, telegram, throttle, validation};
 use crate::error::{ApiError, ApiResult, ErrorCode};
 use crate::extract::Body;
+use crate::limits::{ClientIp, Rule};
 use crate::security::CurrentUser;
 use crate::state::AppState;
 use crate::users::{self, Profile, Role, User};
@@ -64,16 +70,53 @@ pub(crate) struct Login {
     tokens: Tokens,
 }
 
-pub fn router() -> Router<AppState> {
+const VERIFY_LIMIT: Rule = Rule {
+    name: "recovery:verify",
+    limit: 30,
+    window: Duration::from_secs(15 * 60),
+};
+const FORGOT_LIMIT: Rule = Rule {
+    name: "recovery:forgot",
+    limit: 10,
+    window: Duration::from_secs(60 * 60),
+};
+const RESET_LIMIT: Rule = Rule {
+    name: "recovery:reset",
+    limit: 30,
+    window: Duration::from_secs(15 * 60),
+};
+
+/// Counts the request before its body is read, so that invalid bodies count too.
+fn limited(state: &AppState, rule: Rule, route: MethodRouter<AppState>) -> MethodRouter<AppState> {
+    let check = move |State(state): State<AppState>, request: Request, next: Next| async move {
+        let client = ClientIp::of(request.extensions());
+        match state.limits.check(rule, &client.0).await {
+            Ok(()) => next.run(request).await,
+            Err(error) => Response::into_response(error.into_response()),
+        }
+    };
+    route.route_layer(middleware::from_fn_with_state(state.clone(), check))
+}
+
+pub fn router(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/register", post(register))
         .route("/login", post(login))
         .route("/refresh", post(refresh_tokens))
         .route("/logout", post(logout))
         .route("/me", get(me))
-        .route("/email/verify", post(verify_email))
-        .route("/password/forgot", post(forgot_password))
-        .route("/password/reset", post(reset_password))
+        .route(
+            "/email/verify",
+            limited(state, VERIFY_LIMIT, post(verify_email)),
+        )
+        .route(
+            "/password/forgot",
+            limited(state, FORGOT_LIMIT, post(forgot_password)),
+        )
+        .route(
+            "/password/reset",
+            limited(state, RESET_LIMIT, post(reset_password)),
+        )
         .nest("/telegram", telegram::router())
         .nest("/oauth", oauth::router())
 }
@@ -128,8 +171,9 @@ async fn register(
         sqlx::Error::Database(database) if database.is_unique_violation() => email_taken(),
         _ => error.into(),
     })?;
-    recovery::send_verification(&state, &mut tx, id, &email).await?;
+    let token = recovery::issue_verification(&mut tx, id).await?;
     tx.commit().await?;
+    state.mail.deliver(email.clone(), Kind::ConfirmEmail, token);
 
     let profile = Profile {
         id,
@@ -168,13 +212,7 @@ async fn login(
             ));
         }
     };
-    if !user.enabled {
-        return Err(ApiError::new(
-            403,
-            ErrorCode::UserDisabled,
-            "User is disabled.",
-        ));
-    }
+    require_enabled(&user)?;
     if state.config.require_email_verification && !user.email_verified {
         return Err(ApiError::new(
             403,
@@ -182,18 +220,45 @@ async fn login(
             "Email is not confirmed.",
         ));
     }
-    throttle::on_success(&state.pool, &normalized).await?;
-    audit::record(
-        &state.pool,
-        Some(user.id),
-        Action::Login,
-        "user",
-        &user.id.to_string(),
-        "password",
-    )
-    .await?;
+    Ok(Json(password_session(&state, user).await?))
+}
 
-    Ok(Json(start_session(&state, user).await?))
+/// Issues the tokens of a password login while holding the account lock that a password reset
+/// also takes, so a reset that happens in between cannot leave a session behind.
+async fn password_session(state: &AppState, checked: User) -> ApiResult<Login> {
+    let mut tx = state.pool.begin().await?;
+    let user = users::find_for_update(&mut *tx, checked.id)
+        .await?
+        .filter(|user| user.token_version == checked.token_version)
+        .ok_or_else(|| {
+            ApiError::new(
+                401,
+                ErrorCode::InvalidCredentials,
+                "Invalid email or password.",
+            )
+        })?;
+    require_enabled(&user)?;
+    throttle::on_success_in(&mut tx, &user.email.to_ascii_lowercase()).await?;
+    let refresh_token = refresh::issue(&mut *tx, user.id, state.config.jwt.refresh_ttl).await?;
+    audit::record(&mut *tx, Some(user.id), Action::Login, None, Map::new()).await?;
+    let tokens = tokens_for(state, &user, refresh_token)?;
+    tx.commit().await?;
+    Ok(Login {
+        profile: user.into(),
+        tokens,
+    })
+}
+
+fn require_enabled(user: &User) -> ApiResult<()> {
+    if user.enabled {
+        Ok(())
+    } else {
+        Err(ApiError::new(
+            403,
+            ErrorCode::UserDisabled,
+            "User is disabled.",
+        ))
+    }
 }
 
 /// Issues a new token pair for an authenticated user.
@@ -216,23 +281,7 @@ async fn refresh_tokens(
         state.config.jwt.refresh_ttl,
     )
     .await?;
-    let user = users::find_by_id(&state.pool, rotated.user_id)
-        .await?
-        .ok_or_else(|| {
-            ApiError::new(
-                401,
-                ErrorCode::InvalidRefreshToken,
-                "Refresh token is invalid.",
-            )
-        })?;
-    if !user.enabled {
-        return Err(ApiError::new(
-            403,
-            ErrorCode::UserDisabled,
-            "User is disabled.",
-        ));
-    }
-    Ok(Json(tokens_for(&state, &user, rotated.raw_token)?))
+    Ok(Json(tokens_for(&state, &rotated.user, rotated.raw_token)?))
 }
 
 async fn logout(
@@ -263,7 +312,7 @@ async fn forgot_password(
     State(state): State<AppState>,
     Body(body): Body<Forgot>,
 ) -> ApiResult<StatusCode> {
-    recovery::forgot_password(&state, body.email.as_deref()).await?;
+    recovery::forgot_password(&state, body.email.as_deref())?;
     Ok(StatusCode::NO_CONTENT)
 }
 

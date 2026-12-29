@@ -3,13 +3,15 @@
 use std::collections::HashMap;
 
 use axum::Router;
-use axum::extract::{Path, Query, State};
-use axum::response::Json;
+use axum::extract::{OriginalUri, Path, Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, patch};
 use serde::Deserialize;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::audit::{self, Action};
+use crate::audit::{self, Action, Target};
 use crate::error::{ApiError, ApiResult, ErrorCode};
 use crate::extract::{Body, invalid_parameter};
 use crate::security::AdminUser;
@@ -73,34 +75,50 @@ async fn change_role(
     .bind(role.as_str())
     .fetch_one(&mut *tx)
     .await?;
-    let detail = format!("{previous} -> {}", role.as_str());
+    let mut details = serde_json::Map::new();
+    details.insert("from".into(), Value::String(previous));
+    details.insert("to".into(), Value::String(role.as_str().into()));
     audit::record(
         &mut *tx,
         Some(actor.id),
         Action::RoleChanged,
-        "user",
-        &id.to_string(),
-        &detail,
+        Some(Target {
+            kind: "USER",
+            id: &id.to_string(),
+        }),
+        details,
     )
     .await?;
     tx.commit().await?;
     Ok(Json(user.into()))
 }
 
+/// The journal answers invalid parameters with a list of violations, as its contract publishes,
+/// instead of the map that other operations use.
 async fn list_audit(
-    _admin: AdminUser,
+    AdminUser(actor): AdminUser,
     State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
     Query(query): Query<HashMap<String, String>>,
-) -> ApiResult<Json<audit::Page>> {
-    let number = |name: &'static str, default: i32| match query.get(name) {
-        Some(value) if !value.is_empty() => {
-            value.parse::<i32>().map_err(|_| invalid_parameter(name))
+) -> ApiResult<Response> {
+    let no_store = [(header::CACHE_CONTROL, "no-store")];
+    let response = match audit::Filter::parse(&query) {
+        Ok(filter) => {
+            let page = audit::list(&state.pool, &actor, &filter).await?;
+            (no_store, Json(page)).into_response()
         }
-        _ => Ok(default),
+        Err(errors) => {
+            let body = json!({
+                "type": "/problems/validation-error",
+                "title": "Invalid request parameters.",
+                "status": 400,
+                "detail": "One or more parameters did not pass validation.",
+                "instance": uri.path(),
+                "errors": errors,
+            });
+            let problem = [(header::CONTENT_TYPE, "application/problem+json")];
+            (StatusCode::BAD_REQUEST, no_store, problem, body.to_string()).into_response()
+        }
     };
-    let page = number("page", 0)?;
-    let size = number("size", 20)?;
-    Ok(Json(
-        audit::list(&state.pool, page.into(), size.into()).await?,
-    ))
+    Ok(response)
 }

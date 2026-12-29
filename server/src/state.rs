@@ -6,9 +6,10 @@ use std::time::Duration;
 use sqlx::PgPool;
 
 use crate::auth::jwt::JwtService;
-use crate::auth::mail::Mailer;
+use crate::auth::mail::{MailQueue, Mailer};
 use crate::auth::password::PasswordHasher;
 use crate::config::Config;
+use crate::limits::RateLimiter;
 use crate::ports::Ports;
 use crate::reports::excel::ReportWriter;
 use crate::reports::service::{self, ReportService, ReportWorker};
@@ -21,7 +22,10 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub jwt: Arc<JwtService>,
     pub passwords: PasswordHasher,
-    pub mailer: Arc<dyn Mailer>,
+    /// Account mail waiting to be delivered.
+    pub mail: MailQueue,
+    /// Request limits per client address.
+    pub limits: Arc<RateLimiter>,
     /// For calls to external services; redirects are not followed.
     pub http: reqwest::Client,
     /// Data of other modules used by the web pages and reports.
@@ -37,8 +41,8 @@ impl AppState {
         Self::with_ports(pool, config, mailer, Ports::demo())
     }
 
-    /// Builds the state and starts the report workers, so it must be called inside a Tokio
-    /// runtime. Fails when the configured JWT keys cannot be read.
+    /// Builds the state and starts the report and mail workers, so it must be called inside a
+    /// Tokio runtime. Fails when the configured JWT keys or the Redis address cannot be read.
     pub fn with_ports(
         pool: PgPool,
         config: Config,
@@ -58,6 +62,7 @@ impl AppState {
             std::path::absolute(&config.reports_dir)?,
         );
         service::spawn_workers(queue, Arc::new(worker));
+        let limits = Arc::new(RateLimiter::new(&config.redis_url, &config.redis_prefix)?);
         Ok(Self {
             reports: Arc::new(reports),
             sessions: Arc::default(),
@@ -67,7 +72,8 @@ impl AppState {
             config: Arc::new(config),
             jwt,
             passwords: PasswordHasher::new(),
-            mailer,
+            mail: MailQueue::start(mailer),
+            limits,
         })
     }
 }

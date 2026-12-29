@@ -19,12 +19,23 @@ use uuid::Uuid;
 use crate::auth::{routes, tokens};
 use crate::config::{OauthClient, OauthConfig};
 use crate::error::{ApiError, ApiResult, ErrorCode};
+use crate::limits::{ClientIp, Rule};
 use crate::state::AppState;
 use crate::users::{self, User};
 
 const STATE_TTL: Duration = Duration::from_secs(10 * 60);
 const STATE_COOKIE: &str = "oauth_state";
 const COOKIE_PATH: &str = "/api/v1/auth/oauth";
+const START_LIMIT: Rule = Rule {
+    name: "oauth:start",
+    limit: 30,
+    window: Duration::from_secs(15 * 60),
+};
+const CALLBACK_LIMIT: Rule = Rule {
+    name: "oauth:callback",
+    limit: 30,
+    window: Duration::from_secs(15 * 60),
+};
 
 #[derive(Clone, Copy)]
 enum Provider {
@@ -88,6 +99,8 @@ struct Start {
 struct Callback {
     code: Option<String>,
     state: Option<String>,
+    /// Set by the provider when the user refused the login.
+    error: Option<String>,
 }
 
 pub fn router() -> Router<AppState> {
@@ -97,7 +110,28 @@ pub fn router() -> Router<AppState> {
 }
 
 fn invalid_state() -> ApiError {
-    ApiError::new(401, ErrorCode::InvalidOauthState, "OAuth state is invalid.")
+    ApiError::new(400, ErrorCode::InvalidOauthState, "OAuth state is invalid.")
+}
+
+/// A callback parameter that breaks the published contract.
+fn invalid_parameter(field: &'static str, message: String) -> ApiError {
+    let mut error = ApiError::new(
+        400,
+        ErrorCode::ValidationError,
+        "Invalid request parameters.",
+    );
+    error.errors.insert(field, message);
+    error
+}
+
+fn require_length(value: Option<&str>, maximum: usize, field: &'static str) -> ApiResult<()> {
+    match value {
+        Some(value) if value.encode_utf16().count() > maximum => Err(invalid_parameter(
+            field,
+            format!("must be at most {maximum} characters"),
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// The cause may contain credentials, so only its kind is logged.
@@ -115,7 +149,12 @@ fn state_cookie(value: &str, max_age: u64) -> String {
     )
 }
 
-async fn start(State(state): State<AppState>, Path(provider): Path<String>) -> ApiResult<Response> {
+async fn start(
+    State(state): State<AppState>,
+    Path(provider): Path<String>,
+    client: ClientIp,
+) -> ApiResult<Response> {
+    state.limits.check(START_LIMIT, &client.0).await?;
     let provider = Provider::require(&provider, &state.config.oauth)?;
     let client = provider.client(&state.config.oauth);
     let (value, verifier) = (tokens::generate(), tokens::generate());
@@ -173,9 +212,13 @@ async fn callback(
     State(state): State<AppState>,
     Path(provider): Path<String>,
     Query(query): Query<Callback>,
+    client: ClientIp,
     headers: HeaderMap,
 ) -> Response {
     let no_store = [(header::CACHE_CONTROL, "no-store")];
+    if let Err(error) = state.limits.check(CALLBACK_LIMIT, &client.0).await {
+        return (no_store, error).into_response();
+    }
     match sign_in(&state, &provider, query, cookie(&headers, STATE_COOKIE)).await {
         Ok(login) => {
             let clear = AppendHeaders([(header::SET_COOKIE, state_cookie("", 0))]);
@@ -193,6 +236,9 @@ async fn sign_in(
     cookie_state: Option<&str>,
 ) -> ApiResult<routes::Login> {
     let provider = Provider::require(provider, &state.config.oauth)?;
+    require_length(query.state.as_deref(), 512, "state")?;
+    require_length(query.code.as_deref(), 2048, "code")?;
+    require_length(query.error.as_deref(), 128, "error")?;
     let value = match (cookie_state, query.state.as_deref()) {
         (Some(cookie), Some(query)) if !query.trim().is_empty() => {
             // Comparing the digests does not reveal how much of the value matched.
@@ -212,10 +258,21 @@ async fn sign_in(
     .fetch_optional(&state.pool)
     .await?
     .ok_or_else(invalid_state)?;
+    if query
+        .error
+        .as_deref()
+        .is_some_and(|error| !error.trim().is_empty())
+    {
+        return Err(ApiError::new(
+            400,
+            ErrorCode::OauthDenied,
+            "The provider has refused the login.",
+        ));
+    }
     let code = query
         .code
         .filter(|code| !code.trim().is_empty())
-        .ok_or_else(invalid_state)?;
+        .ok_or_else(|| invalid_parameter("code", "is required".into()))?;
 
     let identity = exchange(state, provider, &code, &verifier).await?;
     let email = identity.email.trim();
@@ -229,7 +286,7 @@ async fn sign_in(
     if !identity.email_verified {
         return Err(ApiError::new(
             403,
-            ErrorCode::Forbidden,
+            ErrorCode::EmailNotVerified,
             "The provider did not confirm the email.",
         ));
     }

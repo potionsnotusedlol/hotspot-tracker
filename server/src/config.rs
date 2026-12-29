@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use anyhow::Context;
 
+const DAY: u64 = 24 * 60 * 60;
+
 /// Access and refresh token settings (FR-AUTH-02).
 #[derive(Clone, Debug)]
 pub struct JwtConfig {
@@ -100,6 +102,36 @@ impl Default for OauthConfig {
     }
 }
 
+/// SMTP relay for account mail. An empty host keeps mail out of the network.
+#[derive(Clone, Debug)]
+pub struct MailConfig {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub password: String,
+    /// Sender address, required when the host is set.
+    pub from: String,
+    pub auth: bool,
+    pub starttls: bool,
+    /// Implicit TLS, usually on port 465.
+    pub ssl: bool,
+}
+
+impl Default for MailConfig {
+    fn default() -> Self {
+        Self {
+            host: String::new(),
+            port: 587,
+            username: String::new(),
+            password: String::new(),
+            from: String::new(),
+            auth: true,
+            starttls: true,
+            ssl: false,
+        }
+    }
+}
+
 /// All server settings.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -111,6 +143,13 @@ pub struct Config {
     pub oauth: OauthConfig,
     /// Where generated Excel reports are stored.
     pub reports_dir: PathBuf,
+    /// Shared by the request limits of all instances.
+    pub redis_url: String,
+    /// Put in front of every Redis key, so that several installations can share one Redis.
+    pub redis_prefix: String,
+    pub mail: MailConfig,
+    /// Audit entries older than this are deleted.
+    pub audit_retention: Duration,
 }
 
 impl Config {
@@ -124,6 +163,10 @@ impl Config {
             require_email_verification: false,
             oauth: OauthConfig::default(),
             reports_dir: PathBuf::from("../var/reports"),
+            redis_url: "redis://127.0.0.1:6379".into(),
+            redis_prefix: String::new(),
+            mail: MailConfig::default(),
+            audit_retention: Duration::from_secs(90 * DAY),
         }
     }
 
@@ -137,6 +180,13 @@ impl Config {
         if let Some(directory) = var("REPORTS_DIR") {
             config.reports_dir = directory.into();
         }
+        if let Some(url) = var("REDIS_URL") {
+            config.redis_url = url;
+        }
+        if let Some(days) = parsed::<u64>("AUDIT_RETENTION_DAYS")? {
+            config.audit_retention = Duration::from_secs(days.saturating_mul(DAY));
+        }
+        config.mail = mail_from_env()?;
         config.jwt.private_key = var("JWT_PRIVATE_KEY");
         config.jwt.public_key = var("JWT_PUBLIC_KEY");
         if let Some(value) = parsed("REQUIRE_EMAIL_VERIFICATION")? {
@@ -154,6 +204,31 @@ impl Config {
         }
         Ok(config)
     }
+}
+
+fn mail_from_env() -> anyhow::Result<MailConfig> {
+    let mut mail = MailConfig::default();
+    for (name, value) in [
+        ("MAIL_HOST", &mut mail.host),
+        ("MAIL_USERNAME", &mut mail.username),
+        ("MAIL_PASSWORD", &mut mail.password),
+        ("MAIL_FROM", &mut mail.from),
+    ] {
+        *value = var(name).unwrap_or_default();
+    }
+    if let Some(port) = parsed("MAIL_PORT")? {
+        mail.port = port;
+    }
+    for (name, value) in [
+        ("MAIL_AUTH", &mut mail.auth),
+        ("MAIL_STARTTLS", &mut mail.starttls),
+        ("MAIL_SSL", &mut mail.ssl),
+    ] {
+        if let Some(enabled) = parsed(name)? {
+            *value = enabled;
+        }
+    }
+    Ok(mail)
 }
 
 /// Returns the variable if it is set and not blank.

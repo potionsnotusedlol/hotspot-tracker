@@ -84,12 +84,13 @@ fn already_linked() -> ApiError {
     )
 }
 
-/// Asks for the current password again; wrong attempts count towards the login lock.
+/// Asks for the current password again; wrong attempts count towards the login lock. Returns the
+/// token version the password was checked against.
 async fn confirm_password(
     state: &AppState,
     user_id: Uuid,
     password: Option<String>,
-) -> ApiResult<()> {
+) -> ApiResult<i64> {
     let password = password
         .filter(|password| (1..=128).contains(&password.encode_utf16().count()))
         .ok_or_else(|| {
@@ -117,7 +118,30 @@ async fn confirm_password(
             "The current password is incorrect.",
         ));
     }
-    throttle::on_success(&state.pool, &email).await
+    throttle::on_success(&state.pool, &email).await?;
+    Ok(user.token_version)
+}
+
+/// Locks the account and fails if the password was reset after it had been checked.
+async fn require_current_password(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    checked_version: i64,
+) -> ApiResult<()> {
+    users::find_for_update(conn, user_id)
+        .await?
+        .filter(|user| user.enabled && user.token_version == checked_version)
+        .map(|_| ())
+        .ok_or_else(unauthorized)
+}
+
+/// Removes the link and cancels pending codes, for unlinking and for a password reset.
+pub async fn remove_link(conn: &mut PgConnection, user_id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM telegram_account WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    cancel_active_codes(conn, user_id).await
 }
 
 /// Locks the account row so that codes of one user are issued and used one at a time.
@@ -154,11 +178,9 @@ pub async fn issue(
     user_id: Uuid,
     password: Option<String>,
 ) -> ApiResult<LinkCode> {
-    confirm_password(state, user_id, password).await?;
+    let version = confirm_password(state, user_id, password).await?;
     let mut tx = state.pool.begin().await?;
-    if !lock_account(&mut tx, user_id).await? {
-        return Err(unauthorized());
-    }
+    require_current_password(&mut tx, user_id, version).await?;
     let now = Utc::now();
     let issued: Vec<DateTime<Utc>> = sqlx::query_scalar(
         "SELECT created_at FROM telegram_link_code WHERE user_id = $1 AND created_at > $2 ORDER BY created_at",
@@ -243,16 +265,10 @@ pub async fn confirm(state: &AppState, raw_code: &str, telegram_id: i64) -> ApiR
 }
 
 pub async fn unlink(state: &AppState, user_id: Uuid, password: Option<String>) -> ApiResult<()> {
-    confirm_password(state, user_id, password).await?;
+    let version = confirm_password(state, user_id, password).await?;
     let mut tx = state.pool.begin().await?;
-    if !lock_account(&mut tx, user_id).await? {
-        return Err(unauthorized());
-    }
-    sqlx::query("DELETE FROM telegram_account WHERE user_id = $1")
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?;
-    cancel_active_codes(&mut tx, user_id).await?;
+    require_current_password(&mut tx, user_id, version).await?;
+    remove_link(&mut tx, user_id).await?;
     tx.commit().await?;
     Ok(())
 }

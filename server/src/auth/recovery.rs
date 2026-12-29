@@ -3,10 +3,12 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::auth::{refresh, tokens, validation};
+use crate::audit::{self, Action, Target};
+use crate::auth::mail::Kind;
+use crate::auth::{refresh, telegram, throttle, tokens, validation};
 use crate::error::{ApiError, ApiResult, ErrorCode};
 use crate::state::AppState;
 use crate::users::{self, User};
@@ -35,7 +37,6 @@ impl Purpose {
 #[derive(sqlx::FromRow)]
 struct TokenRow {
     id: Uuid,
-    user_id: Uuid,
     purpose: String,
     expires_at: DateTime<Utc>,
     used_at: Option<DateTime<Utc>>,
@@ -90,15 +91,28 @@ async fn consume(conn: &mut PgConnection, raw: Option<&str>, purpose: Purpose) -
     if raw.trim().is_empty() {
         return Err(invalid());
     }
-    let row: Option<TokenRow> = sqlx::query_as(
-        "SELECT id, user_id, purpose, expires_at, used_at FROM email_token WHERE token_hash = $1 FOR UPDATE",
+    let hash = tokens::hash(raw);
+    // The account is locked before the token, in the same order as a login and a refresh.
+    let owner: Uuid = sqlx::query_scalar(
+        "SELECT user_id FROM email_token WHERE token_hash = $1 AND purpose = $2",
     )
-    .bind(tokens::hash(raw))
+    .bind(&hash)
+    .bind(purpose.as_str())
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(invalid)?;
+    let user = users::find_for_update(&mut *conn, owner)
+        .await?
+        .filter(|user| user.enabled)
+        .ok_or_else(invalid)?;
+    let row: Option<TokenRow> = sqlx::query_as(
+        "SELECT id, purpose, expires_at, used_at FROM email_token WHERE token_hash = $1 FOR UPDATE",
+    )
+    .bind(&hash)
     .fetch_optional(&mut *conn)
     .await?;
     let TokenRow {
         id,
-        user_id,
         expires_at,
         used_at,
         ..
@@ -112,24 +126,15 @@ async fn consume(conn: &mut PgConnection, raw: Option<&str>, purpose: Purpose) -
     sqlx::query("UPDATE email_token SET used_at = $2 WHERE id = $1")
         .bind(id)
         .bind(now)
-        .execute(&mut *conn)
+        .execute(conn)
         .await?;
-    users::find_by_id(conn, user_id)
-        .await?
-        .filter(|user| user.enabled)
-        .ok_or_else(invalid)
+    Ok(user)
 }
 
-/// Sends the address confirmation inside the caller's transaction.
-pub async fn send_verification(
-    state: &AppState,
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    email: &str,
-) -> ApiResult<()> {
-    let token = issue(conn, user_id, Purpose::Verify, VERIFY_TTL).await?;
-    state.mailer.send(email, "confirm-email", &token);
-    Ok(())
+/// Creates the address confirmation token inside the caller's transaction. The caller mails it
+/// after the commit.
+pub async fn issue_verification(conn: &mut PgConnection, user_id: Uuid) -> ApiResult<String> {
+    issue(conn, user_id, Purpose::Verify, VERIFY_TTL).await
 }
 
 pub async fn confirm_email(state: &AppState, raw: Option<&str>) -> ApiResult<()> {
@@ -143,9 +148,9 @@ pub async fn confirm_email(state: &AppState, raw: Option<&str>) -> ApiResult<()>
     Ok(())
 }
 
-/// Sends a reset token. Unknown and disabled accounts and the hourly limit are silent, so the
-/// response does not reveal whether an address is registered.
-pub async fn forgot_password(state: &AppState, raw: Option<&str>) -> ApiResult<()> {
+/// Queues a reset mail. The account is looked up on the mail worker, so neither the response nor
+/// its timing reveals whether an address is registered.
+pub fn forgot_password(state: &AppState, raw: Option<&str>) -> ApiResult<()> {
     let raw = raw
         .filter(|raw| raw.len() <= EMAIL_MAX_LENGTH)
         .ok_or_else(|| {
@@ -155,12 +160,30 @@ pub async fn forgot_password(state: &AppState, raw: Option<&str>) -> ApiResult<(
                 "Email is required and must be at most 254 characters.",
             )
         })?;
-    let mut tx = state.pool.begin().await?;
-    let Some(user) = users::find_by_email(&mut *tx, &raw.trim().to_lowercase())
+    let email = raw.trim().to_lowercase();
+    let pool = state.pool.clone();
+    let mail = state.mail.clone();
+    state.mail.submit(async move {
+        if let Some((address, token)) = prepare_reset(&pool, &email).await? {
+            mail.delivery(address, Kind::ResetPassword, token).await?;
+        }
+        Ok(())
+    });
+    Ok(())
+}
+
+/// Returns the address and a new token, unless the account is unknown, disabled or has already
+/// had its mails for this hour.
+async fn prepare_reset(pool: &PgPool, email: &str) -> anyhow::Result<Option<(String, String)>> {
+    let mut tx = pool.begin().await?;
+    let Some(user) = users::find_by_email(&mut *tx, email).await? else {
+        return Ok(None);
+    };
+    let Some(user) = users::find_for_update(&mut *tx, user.id)
         .await?
         .filter(|user| user.enabled)
     else {
-        return Ok(());
+        return Ok(None);
     };
     let recent: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM email_token WHERE user_id = $1 AND purpose = $2 AND issued_at > $3",
@@ -171,15 +194,16 @@ pub async fn forgot_password(state: &AppState, raw: Option<&str>) -> ApiResult<(
     .fetch_one(&mut *tx)
     .await?;
     if recent >= RESETS_PER_HOUR {
-        return Ok(());
+        return Ok(None);
     }
-    let token = issue(&mut tx, user.id, Purpose::Reset, RESET_TTL).await?;
-    state.mailer.send(&user.email, "reset-password", &token);
+    let token = issue(&mut tx, user.id, Purpose::Reset, RESET_TTL)
+        .await
+        .map_err(|error| anyhow::anyhow!("reset token: {}", error.detail))?;
     tx.commit().await?;
-    Ok(())
+    Ok(Some((user.email, token)))
 }
 
-/// Sets a new password and revokes every session of the user.
+/// Sets a new password, lifts the login lock, removes the Telegram link and revokes every session.
 pub async fn reset_password(
     state: &AppState,
     raw: Option<&str>,
@@ -197,7 +221,25 @@ pub async fn reset_password(
     .bind(hash)
     .execute(&mut *tx)
     .await?;
+    throttle::clear(&mut *tx, &user.email.to_ascii_lowercase()).await?;
+    telegram::remove_link(&mut tx, user.id).await?;
     refresh::revoke_all_for_user(&mut *tx, user.id).await?;
+    let id = user.id.to_string();
+    let target = Target {
+        kind: "user",
+        id: &id,
+    };
+    audit::record(
+        &mut *tx,
+        Some(user.id),
+        Action::PasswordReset,
+        Some(target),
+        serde_json::Map::new(),
+    )
+    .await?;
     tx.commit().await?;
+    state
+        .mail
+        .deliver(user.email, Kind::PasswordChanged, String::new());
     Ok(())
 }
