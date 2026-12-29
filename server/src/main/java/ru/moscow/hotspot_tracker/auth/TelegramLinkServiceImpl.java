@@ -105,7 +105,7 @@ public class TelegramLinkServiceImpl implements TelegramLinkService {
         }
         accounts.findByTelegramId(telegramId).ifPresent(existing -> {
             if (!existing.getUserId().equals(code.getUserId())) {
-                throw alreadyLinked();
+                throw alreadyLinked(null);
             }
         });
         TelegramAccount account = accounts.findById(code.getUserId()).orElseGet(TelegramAccount::new);
@@ -115,7 +115,7 @@ public class TelegramLinkServiceImpl implements TelegramLinkService {
         try {
             accounts.saveAndFlush(account);
         } catch (DataIntegrityViolationException ex) {
-            throw alreadyLinked();
+            throw alreadyLinked(ex);
         }
         code.setUsedAt(now);
         codes.save(code);
@@ -175,7 +175,9 @@ public class TelegramLinkServiceImpl implements TelegramLinkService {
         return new ApiException(401, ErrorCode.INVALID_LINK_CODE, "Telegram link code is invalid.");
     }
 
-    private static ApiException alreadyLinked() {
-        return new ApiException(409, ErrorCode.TELEGRAM_ALREADY_LINKED, "This Telegram account is already linked.");
+    private static ApiException alreadyLinked(Throwable cause) {
+        // The database conflict may contain the Telegram ID; do not log or return the cause.
+        return new ApiException(
+                409, ErrorCode.TELEGRAM_ALREADY_LINKED, "This Telegram account is already linked.", Map.of(), cause);
     }
 }
