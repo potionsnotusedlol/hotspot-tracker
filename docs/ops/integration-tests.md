@@ -1,57 +1,48 @@
-# Integration tests
+# Server tests
 
-Integration tests run against a real PostGIS and Redis started by Testcontainers. Unit tests do not need Docker.
+The tests of the server run against a real PostGIS and Redis. The other crates need neither.
 
 ## Commands
 
-Run from `server/`:
+| Command | Where the database and Redis come from |
+|---|---|
+| `bash ops/dev/cargo.sh server test` (from the repository root) | containers that the script starts; needs Docker only |
+| `cargo test` (from `server/`) | the addresses in the variables below |
 
-| Command | What it runs | Docker |
-|---|---|---|
-| `./gradlew test` | unit tests (everything not tagged `integration`) | not needed |
-| `./gradlew integrationTest` | tests tagged `integration` | needed |
-| `./gradlew build` | analyzers, both test tasks, coverage rules (the same as CI) | needed |
+| Variable | Meaning |
+|---|---|
+| `TEST_DATABASE_URL` | a superuser of the server, on any database: every test creates its own database |
+| `TEST_APP_DATABASE_URL` | the application role in the `hotspot` database |
+| `TEST_MIGRATION_DATABASE_URL` | the migration role in the same database |
+| `TEST_REDIS_URL` | Redis; every test uses its own key prefix |
 
-Coverage (JaCoCo) is collected from both test tasks, so the rules for the service layer, `auth` and `load` see the integration tests too.
+The two roles come from `ops/compose/initdb/20-roles.sh`, the same script as on the stand. With the compose database the addresses are on port 5433 and use the passwords of `ops/compose/.env`.
 
-## Writing an integration test
+The images are the same as in `ops/compose/docker-compose.yml` (PostGIS 18-3.6 by digest, Redis 8.10.2). When you change one, change the other.
 
-Extend `AbstractIntegrationTest` (`server/src/test/java/ru/moscow/hotspot_tracker/main`):
+## Writing a test
 
-```java
-class AccessPointRepositoryTest extends AbstractIntegrationTest {
-    @Autowired
-    private JdbcTemplate jdbc;
+Tests of the HTTP API and of the web pages live in `server/tests/` and share `tests/common`:
 
-    @Test
-    void findsPointsWithinRadius() {
-        // ...
-    }
+```rust
+#[tokio::test]
+async fn a_guest_sees_the_catalog() {
+    let app = TestApp::start().await;
+    let reply = app.get("/catalog", None).await;
+    assert_eq!(reply.status, StatusCode::OK);
 }
 ```
 
-The base class provides the full application context, the containers and the `integration` tag. To change the web environment or add properties, annotate the subclass (`@SpringBootTest(webEnvironment = RANDOM_PORT)`, `@TestPropertySource`, ...).
+`TestApp` gives a fresh database with the migrations, the application in the same process and a mail outbox instead of a relay. Unit tests of a module go next to it, in a `tests` submodule.
 
-A test that already has its own annotations can import the containers directly: `@Import(TestcontainersConfiguration.class)`. Tagged tests go to `integrationTest`; an untagged test with containers still works, but runs in `test` and needs Docker there. Prefer the base class.
+## Coverage
 
-## What the containers look like
+CI measures the line coverage of the server with `cargo-llvm-cov` and checks the minimums with `ops/ci/check-coverage.sh`: 85% for authentication and the load model, 70% for the service layer. Locally:
 
-- Images are the same as in `ops/compose/docker-compose.yml` (PostGIS 18-3.6 by digest, Redis 8.10.2). When you change one, change the other.
-- The containers start once per test JVM and are shared by all Spring contexts, so a new context does not start new containers.
-- The database is prepared by `ops/compose/initdb/20-roles.sh`, the same script as on the stand: the migration role owns the schema and runs Flyway, the application connects as the application role without DDL rights (NFR-SEC-05). A test that needs DDL has to go through a migration.
-- The database is shared by all test classes: clean up what a test creates, or use unique values.
-
-`./gradlew bootTestRun` starts the application with the same containers.
+```sh
+bash ops/dev/cargo.sh server llvm-cov
+```
 
 ## Docker on Windows
 
-Testcontainers needs a Docker daemon.
-
-- **Docker Desktop:** nothing to configure.
-- **Docker Engine in WSL:** expose the daemon on `127.0.0.1:2375` and put `docker.host=tcp://127.0.0.1:2375` into `~/.testcontainers.properties`. WSL stops when idle: run `wsl -d Ubuntu -e true` before the tests.
-
-## Troubleshooting
-
-- **`Could not find a valid Docker environment`:** Docker is not running or not reachable (see above). `./gradlew test` still works.
-- **The first run is slow:** the images are pulled once. Later runs reuse them.
-- **A port or container conflict:** Testcontainers picks random host ports, so it does not clash with the compose stand.
+Docker Desktop needs no setup. With Docker Engine inside WSL, run `ops/dev/cargo.sh` from the WSL shell.

@@ -14,13 +14,12 @@ Secrets never go into git, logs, issues, PR comments or AI assistants (NFR-SEC-0
 
 | Secret | Used by | Local | CI | Stand |
 |---|---|---|---|---|
-| PostgreSQL passwords (superuser, migration role, application role) | Database, server | yes | no: Testcontainers creates its own | yes |
+| PostgreSQL passwords (superuser, migration role, application role) | Database, server | yes | no: the placeholders of `.env.example` for a throwaway database | yes |
 | JWT signing keys | Server | yes | no | yes |
 | `BOT_TOKEN` | Telegram bot | test bot only | no | yes |
 | LLM provider API key | Chat bot | own key if needed | no: tests use a fake model | yes |
 | OAuth client secret | Server | if needed | no | yes |
-| `SPRING_MAIL_PASSWORD` | Server, SMTP relay | only for a test relay | no: tests use a local SMTP server | when SMTP is enabled |
-| `NVD_API_KEY` | Dependency-Check | no | yes | no |
+| `MAIL_PASSWORD` | Server, SMTP relay | only for a test relay | no: tests use a local SMTP server | when SMTP is enabled |
 | `SONAR_TOKEN` | SonarCloud | no | yes | no |
 | Android signing key and passwords | Release build | no | yes | no |
 
@@ -28,14 +27,14 @@ Add a new secret to this table and to `ops/compose/.env.example`, with a placeho
 
 ## Recovery email (SMTP)
 
-- Set `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT` (usually `587`), `SPRING_MAIL_USERNAME`,
-  `SPRING_MAIL_PASSWORD` and `APP_AUTH_EMAIL_FROM` to a mailbox the relay accepts as sender.
+- Set `MAIL_HOST`, `MAIL_PORT` (usually `587`), `MAIL_USERNAME`,
+  `MAIL_PASSWORD` and `MAIL_FROM` to a mailbox the relay accepts as sender.
   Compose passes these variables to the `app` service. When running the server without Compose, set
   them in the server process environment.
 - SMTP authentication and required STARTTLS are on by default. For implicit TLS on port `465`,
-  set `SMTP_SSL=true`, `SMTP_STARTTLS=false` and `SPRING_MAIL_PORT=465`. Only for an isolated local
-  SMTP test sink without credentials, set `SMTP_AUTH=false` and `SMTP_STARTTLS=false`.
-- Leave `SPRING_MAIL_HOST` empty to keep the logging fallback. It records only the message kind,
+  set `MAIL_SSL=true`, `MAIL_STARTTLS=false` and `MAIL_PORT=465`. Only for an isolated local
+  SMTP test sink without credentials, set `MAIL_AUTH=false` and `MAIL_STARTTLS=false`.
+- Leave `MAIL_HOST` empty to keep the logging fallback. It records only the message kind,
   never addresses, credentials or tokens. Do not require email verification until the relay has
   been configured and tested.
 - Verify with a test address you control: register, read the confirmation token from the email
