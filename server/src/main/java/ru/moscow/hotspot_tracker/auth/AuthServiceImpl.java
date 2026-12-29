@@ -1,10 +1,11 @@
 package ru.moscow.hotspot_tracker.auth;
 
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Pattern;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import ru.moscow.hotspot_tracker.auth.dto.AuthResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LoginRequest;
@@ -15,6 +16,7 @@ import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
 import ru.moscow.hotspot_tracker.auth.dto.TokenResponse;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
+import ru.moscow.hotspot_tracker.common.error.LoginLockedException;
 import ru.moscow.hotspot_tracker.user.AppUser;
 import ru.moscow.hotspot_tracker.user.AppUserRepository;
 import ru.moscow.hotspot_tracker.user.Role;
@@ -32,31 +34,39 @@ public class AuthServiceImpl implements AuthService {
     private static final int PASSWORD_MIN_LENGTH = 12;
     private static final int PASSWORD_MAX_LENGTH = 128;
 
+    private static final int LOCAL_MAX_LENGTH = 64;
+    private static final int LABEL_MAX_LENGTH = 63;
+
+    /** Extra characters allowed in the local part, besides ASCII letters and digits. */
+    private static final String LOCAL_EXTRA = ".!#$%&'*+/=?^_`{|}~-";
+
     /**
-     * Fairly strict address check: a local part of up to 64 characters,
-     * a domain of labels up to 63 characters, a mandatory dot and a TLD.
+     * Name of the password field in a validation error.
+     * This is not a credential; Sonar treats the word itself as one (java:S2068).
      */
-    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@"
-            + "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
-            + "(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$");
+    @SuppressWarnings({"java:S2068", "squid:S2068"})
+    private static final String PASSWORD_FIELD = "password";
 
     private final AppUserRepository users;
     private final PasswordHasher passwordHasher;
     private final RefreshTokenService refreshTokens;
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
+    private final LoginThrottleService loginThrottle;
 
     public AuthServiceImpl(
             AppUserRepository users,
             PasswordHasher passwordHasher,
             RefreshTokenService refreshTokens,
             JwtService jwtService,
-            JwtProperties jwtProperties) {
+            JwtProperties jwtProperties,
+            LoginThrottleService loginThrottle) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.refreshTokens = refreshTokens;
         this.jwtService = jwtService;
         this.jwtProperties = jwtProperties;
+        this.loginThrottle = loginThrottle;
     }
 
     /**
@@ -96,21 +106,27 @@ public class AuthServiceImpl implements AuthService {
      *
      * <p>An unknown email and a wrong password produce the same response
      * so that brute force cannot reveal whether an address is registered.
+     * The account lookup, counter update and token issuance must not share an outer transaction.
      */
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public LoginResponse login(LoginRequest request) {
         String email = validatedEmail(request == null ? null : request.email());
         String password = validatedPassword(request == null ? null : request.password());
         String normalized = email.toLowerCase(Locale.ROOT);
+        loginThrottle.checkAllowed(normalized);
 
         AppUser user = users.findByEmailNormalized(normalized).orElse(null);
         if (user == null || !passwordHasher.matches(password, user.getPasswordHash())) {
+            loginThrottle.onFailure(normalized).ifPresent(lockedUntil -> {
+                throw new LoginLockedException(lockedUntil, Instant.now());
+            });
             throw new ApiException(401, ErrorCode.INVALID_CREDENTIALS, "Invalid email or password.");
         }
         if (!user.isEnabled()) {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
         }
+        loginThrottle.onSuccess(normalized);
 
         String refreshToken = refreshTokens.issue(user.getId());
         String accessToken = jwtService.issueAccessToken(principalOf(user));
@@ -166,9 +182,7 @@ public class AuthServiceImpl implements AuthService {
     /** Trims surrounding whitespace and checks the length and format of the address. */
     private static String validatedEmail(String rawEmail) {
         String email = rawEmail == null ? "" : rawEmail.trim();
-        if (email.isEmpty()
-                || email.length() > EMAIL_MAX_LENGTH
-                || !EMAIL_PATTERN.matcher(email).matches()) {
+        if (email.isEmpty() || email.length() > EMAIL_MAX_LENGTH || !isValidEmail(email)) {
             throw new ApiException(
                     400,
                     ErrorCode.VALIDATION_FAILED,
@@ -185,9 +199,71 @@ public class AuthServiceImpl implements AuthService {
                     400,
                     ErrorCode.VALIDATION_FAILED,
                     "Password is invalid.",
-                    Map.of("password", "must be between 12 and 128 characters"));
+                    Map.of(PASSWORD_FIELD, "must be between 12 and 128 characters"));
         }
         return password;
+    }
+
+    /**
+     * Same address rules as before, but without a nested regex repetition.
+     * Java compiles a repeated group that itself contains a quantifier into
+     * recursive calls, so a long input can overflow the stack (java:S5998).
+     */
+    private static boolean isValidEmail(String email) {
+        int at = email.indexOf('@');
+        if (at <= 0 || at != email.lastIndexOf('@') || at == email.length() - 1) {
+            return false;
+        }
+        String local = email.substring(0, at);
+        if (local.length() > LOCAL_MAX_LENGTH || !isLocalPart(local)) {
+            return false;
+        }
+        String[] labels = email.substring(at + 1).split("\\.", -1);
+        if (labels.length < 2) {
+            return false;
+        }
+        for (String label : labels) {
+            if (!isDomainLabel(label)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Local part: 1 to 64 characters from the allowed ASCII set. */
+    private static boolean isLocalPart(String local) {
+        for (int i = 0; i < local.length(); i++) {
+            char c = local.charAt(i);
+            if (!isAsciiAlphanumeric(c) && LOCAL_EXTRA.indexOf(c) < 0) {
+                return false;
+            }
+        }
+        return !local.isEmpty();
+    }
+
+    /**
+     * Domain label: 1 to 63 characters, alphanumeric at both ends,
+     * hyphens allowed only in the middle.
+     */
+    private static boolean isDomainLabel(String label) {
+        int length = label.length();
+        if (length == 0 || length > LABEL_MAX_LENGTH) {
+            return false;
+        }
+        if (!isAsciiAlphanumeric(label.charAt(0)) || !isAsciiAlphanumeric(label.charAt(length - 1))) {
+            return false;
+        }
+        for (int i = 1; i < length - 1; i++) {
+            char c = label.charAt(i);
+            if (!isAsciiAlphanumeric(c) && c != '-') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isAsciiAlphanumeric(char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
     }
 
     /** Error for a taken email that does not reveal the address itself. */

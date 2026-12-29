@@ -75,6 +75,13 @@ dependencies {
 	implementation("org.springframework.modulith:spring-modulith-starter-core")
 	implementation("org.springframework.modulith:spring-modulith-starter-jpa")
 	implementation("org.thymeleaf.extras:thymeleaf-extras-springsecurity6")
+	implementation("org.apache.poi:poi:6.0.0")
+	implementation("org.apache.poi:poi-ooxml:6.0.0")
+	implementation("org.webjars:webjars-locator-core")
+	implementation("org.webjars.npm:htmx.org:4.0.2")
+	implementation("org.webjars.npm:chart.js:4.6.1")
+	implementation("org.webjars:leaflet:1.9.4")
+	implementation("org.webjars.npm:leaflet.markercluster:1.5.3")
 	developmentOnly("org.springframework.boot:spring-boot-docker-compose")
 	runtimeOnly("org.postgresql:postgresql")
 	runtimeOnly("org.springframework.modulith:spring-modulith-actuator")
@@ -105,6 +112,12 @@ dependencyManagement {
 	}
 }
 
+// Templates and static files from client/ go into the jar: templates/ and static/ at the classpath root
+tasks.processResources {
+	from("../client/templates") { into("templates") }
+	from("../client/static") { into("static") }
+}
+
 tasks.withType<Test> {
 	useJUnitPlatform()
 }
@@ -120,6 +133,8 @@ tasks.test {
 val integrationTest by tasks.registering(Test::class) {
 	description = "Runs the integration tests (Testcontainers, needs Docker)."
 	group = "verification"
+	// The lockout contract runs 30 real Argon2 checks at once (19 MiB each), plus Spring's test contexts.
+	maxHeapSize = "1536m"
 	testClassesDirs = sourceSets.test.get().output.classesDirs
 	classpath = sourceSets.test.get().runtimeClasspath
 	useJUnitPlatform {
