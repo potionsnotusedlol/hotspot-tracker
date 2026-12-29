@@ -1,5 +1,8 @@
 package ru.moscow.hotspot_tracker.auth;
 
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Pattern;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,10 +19,6 @@ import ru.moscow.hotspot_tracker.user.AppUser;
 import ru.moscow.hotspot_tracker.user.AppUserRepository;
 import ru.moscow.hotspot_tracker.user.Role;
 
-import java.util.Locale;
-import java.util.Map;
-import java.util.regex.Pattern;
-
 /**
  * Registration and login by email and password (FR-AUTH-01).
  *
@@ -35,10 +34,9 @@ public class AuthServiceImpl implements AuthService {
      * Fairly strict address check: a local part of up to 64 characters,
      * a domain of labels up to 63 characters, a mandatory dot and a TLD.
      */
-    private static final Pattern EMAIL_PATTERN = Pattern.compile(
-            "^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@"
-                    + "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
-                    + "(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$");
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@"
+            + "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+            + "(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$");
 
     private final AppUserRepository users;
     private final PasswordHasher passwordHasher;
@@ -48,13 +46,14 @@ public class AuthServiceImpl implements AuthService {
     private final AccountRecoveryService recovery;
     private final EmailConfirmationProperties emailConfirmation;
 
-    public AuthServiceImpl(AppUserRepository users,
-                           PasswordHasher passwordHasher,
-                           RefreshTokenService refreshTokens,
-                           JwtService jwtService,
-                           JwtProperties jwtProperties,
-                           AccountRecoveryService recovery,
-                           EmailConfirmationProperties emailConfirmation) {
+    public AuthServiceImpl(
+            AppUserRepository users,
+            PasswordHasher passwordHasher,
+            RefreshTokenService refreshTokens,
+            JwtService jwtService,
+            JwtProperties jwtProperties,
+            AccountRecoveryService recovery,
+            EmailConfirmationProperties emailConfirmation) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.refreshTokens = refreshTokens;
@@ -74,7 +73,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     public AuthResponse register(RegisterRequest request) {
         String email = validatedEmail(request == null ? null : request.email());
-        String password = validatedPassword(request == null ? null : request.password());
+        String password = PasswordRules.require(request == null ? null : request.password());
         String normalized = email.toLowerCase(Locale.ROOT);
 
         if (users.existsByEmailNormalized(normalized)) {
@@ -95,7 +94,7 @@ public class AuthServiceImpl implements AuthService {
             return toResponse(saved);
         } catch (DataIntegrityViolationException ex) {
             // Race between two registrations: the app_user_email_normalized_uq unique index.
-            throw emailTaken();
+            throw emailTaken(ex);
         }
     }
 
@@ -109,7 +108,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     public LoginResponse login(LoginRequest request) {
         String email = validatedEmail(request == null ? null : request.email());
-        String password = validatedPassword(request == null ? null : request.password());
+        String password = PasswordRules.require(request == null ? null : request.password());
         String normalized = email.toLowerCase(Locale.ROOT);
 
         AppUser user = users.findByEmailNormalized(normalized).orElse(null);
@@ -149,8 +148,7 @@ public class AuthServiceImpl implements AuthService {
         RefreshTokenService.RotatedToken rotated = refreshTokens.rotate(rawRefreshToken);
 
         AppUser user = users.findById(rotated.userId())
-                .orElseThrow(() -> new ApiException(401, ErrorCode.INVALID_REFRESH_TOKEN,
-                        "Refresh token is invalid."));
+                .orElseThrow(() -> new ApiException(401, ErrorCode.INVALID_REFRESH_TOKEN, "Refresh token is invalid."));
         if (!user.isEnabled()) {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
         }
@@ -178,22 +176,31 @@ public class AuthServiceImpl implements AuthService {
     /** Trims surrounding whitespace and checks the length and format of the address. */
     private static String validatedEmail(String rawEmail) {
         String email = rawEmail == null ? "" : rawEmail.trim();
-        if (email.isEmpty() || email.length() > EMAIL_MAX_LENGTH || !EMAIL_PATTERN.matcher(email).matches()) {
-            throw new ApiException(400, ErrorCode.VALIDATION_FAILED,
+        if (email.isEmpty()
+                || email.length() > EMAIL_MAX_LENGTH
+                || !EMAIL_PATTERN.matcher(email).matches()) {
+            throw new ApiException(
+                    400,
+                    ErrorCode.VALIDATION_FAILED,
                     "Email is invalid.",
                     Map.of("email", "must be a valid address of at most 254 characters"));
         }
         return email;
     }
 
-    /** Checks the password length: from 12 to 128 characters inclusive. */
-    private static String validatedPassword(String password) {
-        return PasswordRules.require(password);
-    }
-
     /** Error for a taken email that does not reveal the address itself. */
     private static ApiException emailTaken() {
-        return new ApiException(409, ErrorCode.EMAIL_TAKEN, "Email is already registered.");
+        return emailTaken(null);
+    }
+
+    /**
+     * Same as {@link #emailTaken()}, keeping the database error that revealed the duplicate.
+     *
+     * <p>The PostgreSQL message of the unique index contains the duplicated email, so this exception must never be
+     * logged together with its cause.
+     */
+    private static ApiException emailTaken(Throwable cause) {
+        return new ApiException(409, ErrorCode.EMAIL_TAKEN, "Email is already registered.", Map.of(), cause);
     }
 
     /** Converts the entity into a public profile without the password hash. */
@@ -203,7 +210,6 @@ public class AuthServiceImpl implements AuthService {
 
     /** Principal for issuing an access token: role and token version from the database. */
     private static AuthenticatedUser principalOf(AppUser user) {
-        return new AuthenticatedUser(
-                user.getId(), user.getEmail(), user.getRole(), user.getTokenVersion());
+        return new AuthenticatedUser(user.getId(), user.getEmail(), user.getRole(), user.getTokenVersion());
     }
 }

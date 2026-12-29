@@ -19,7 +19,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import ru.moscow.hotspot_tracker.auth.EmailSender;
@@ -30,21 +29,20 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  *
  * <p>Contract from the description of PR #77 and {@code EmailSender}: registration stores the address as not confirmed
  * and mails a one-time confirmation token valid for 24 hours; only the SHA-256 of a token is stored;
- * {@code POST /api/v1/auth/email/verify} confirms the address (204), a used, empty, unknown or expired token is 401
- * {@code invalid_email_token}; {@code POST /api/v1/auth/password/forgot} always answers 204 and mails a reset token
- * valid for 1 hour only to an existing enabled account, at most 3 per hour, and a new reset token cancels the older
- * unused ones; {@code POST /api/v1/auth/password/reset} sets a new password of
- * 12 to 128 characters (204) and stops old access tokens; tokens are not logged; login does not require a confirmed
- * address unless {@code app.auth.email.require-verification} is on (off by default).
+ * {@code POST /api/v1/auth/email/verify} confirms the address (204), a used, empty, unknown or expired token is 400
+ * {@code invalid_email_token}; {@code POST /api/v1/auth/password/forgot} answers 204 for any supplied address,
+ * but sends a one-hour token only for an existing enabled account, at most three times per hour. A new token
+ * cancels older unused ones. {@code POST /api/v1/auth/password/reset} sets a new password of 12 to 128
+ * characters (204), confirms the address and stops old access tokens. Tokens are not logged. Login does not
+ * require a confirmed address unless {@code app.auth.email.require-verification} is on (off by default).
  *
  * <p>Ending the old sessions after a reset (refresh tokens too) follows NFR-SEC-01 (OWASP ASVS level 2, V3.3.3).
  *
  * <p>Mail is captured by replacing {@link EmailSender}; the token is the text of the message.
  */
-@Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ExtendWith(OutputCaptureExtension.class)
-class AccountRecoveryContractTest {
+class AccountRecoveryContractTest extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "correct-horse-battery";
     private static final String NEW_PASSWORD = "brand-new-horse-battery";
@@ -85,14 +83,27 @@ class AccountRecoveryContractTest {
 
         assertThat(post("/api/v1/auth/email/verify", tokenBody(token)).status()).isEqualTo(204);
         assertThat(emailVerified(email)).isTrue();
-        assertProblem(post("/api/v1/auth/email/verify", tokenBody(token)), 401, ErrorCode.INVALID_EMAIL_TOKEN);
+        assertProblem(post("/api/v1/auth/email/verify", tokenBody(token)), 400, ErrorCode.INVALID_EMAIL_TOKEN);
     }
 
     @Test
     void unknownOrEmptyConfirmationTokenIsRejected() throws Exception {
-        assertProblem(post("/api/v1/auth/email/verify", tokenBody("no-such-token")), 401, ErrorCode.INVALID_EMAIL_TOKEN);
-        assertProblem(post("/api/v1/auth/email/verify", tokenBody("")), 401, ErrorCode.INVALID_EMAIL_TOKEN);
-        assertProblem(post("/api/v1/auth/email/verify", "{}"), 401, ErrorCode.INVALID_EMAIL_TOKEN);
+        assertProblem(
+                post("/api/v1/auth/email/verify", tokenBody("no-such-token")), 400, ErrorCode.INVALID_EMAIL_TOKEN);
+        assertProblem(post("/api/v1/auth/email/verify", tokenBody("")), 400, ErrorCode.INVALID_EMAIL_TOKEN);
+    }
+
+    @Test
+    void missingOrOversizedRecoveryFieldsAreRejected() throws Exception {
+        assertProblem(post("/api/v1/auth/email/verify", "{}"), 400, ErrorCode.VALIDATION_FAILED);
+        assertProblem(post("/api/v1/auth/email/verify", tokenBody("t".repeat(129))), 400, ErrorCode.VALIDATION_FAILED);
+        assertProblem(post("/api/v1/auth/password/forgot", "{}"), 400, ErrorCode.VALIDATION_FAILED);
+        assertProblem(
+                post("/api/v1/auth/password/forgot", emailBody("a".repeat(255))), 400, ErrorCode.VALIDATION_FAILED);
+        assertProblem(
+                post("/api/v1/auth/password/reset", resetBody("t".repeat(129), NEW_PASSWORD)),
+                400,
+                ErrorCode.VALIDATION_FAILED);
     }
 
     @Test
@@ -101,7 +112,7 @@ class AccountRecoveryContractTest {
         String token = lastMail(email, CONFIRM);
         expireTokensOf(email);
 
-        assertProblem(post("/api/v1/auth/email/verify", tokenBody(token)), 401, ErrorCode.INVALID_EMAIL_TOKEN);
+        assertProblem(post("/api/v1/auth/email/verify", tokenBody(token)), 400, ErrorCode.INVALID_EMAIL_TOKEN);
         assertThat(emailVerified(email)).isFalse();
     }
 
@@ -117,10 +128,11 @@ class AccountRecoveryContractTest {
         String known = registered();
         String unknown = newEmail();
 
-        assertThat(post("/api/v1/auth/password/forgot", emailBody(known)).status()).isEqualTo(204);
-        assertThat(post("/api/v1/auth/password/forgot", emailBody(unknown)).status()).isEqualTo(204);
+        assertThat(post("/api/v1/auth/password/forgot", emailBody(known)).status())
+                .isEqualTo(204);
+        assertThat(post("/api/v1/auth/password/forgot", emailBody(unknown)).status())
+                .isEqualTo(204);
         assertThat(post("/api/v1/auth/password/forgot", emailBody("")).status()).isEqualTo(204);
-        assertThat(post("/api/v1/auth/password/forgot", "{}").status()).isEqualTo(204);
 
         assertThat(lastMail(known, RESET)).isNotBlank();
         assertThat(mailsTo(unknown)).isEmpty();
@@ -131,22 +143,28 @@ class AccountRecoveryContractTest {
         String email = registered();
         jdbc.update("UPDATE app_user SET enabled = false WHERE email = ?", email);
 
-        assertThat(post("/api/v1/auth/password/forgot", emailBody(email)).status()).isEqualTo(204);
+        assertThat(post("/api/v1/auth/password/forgot", emailBody(email)).status())
+                .isEqualTo(204);
         assertThat(mailsTo(email)).noneMatch(invocation -> RESET.equals(invocation.getArgument(1)));
     }
 
     @Test
     void resetSetsTheNewPasswordOnce() throws Exception {
         String email = registered();
+        expireTokensOf(email);
+        assertThat(emailVerified(email)).isFalse();
         String token = resetToken(email);
 
-        assertThat(post("/api/v1/auth/password/reset", resetBody(token, NEW_PASSWORD)).status()).isEqualTo(204);
+        assertThat(post("/api/v1/auth/password/reset", resetBody(token, NEW_PASSWORD))
+                        .status())
+                .isEqualTo(204);
 
+        assertThat(emailVerified(email)).isTrue();
         assertThat(login(email, PASSWORD).status()).isEqualTo(401);
         assertThat(login(email, NEW_PASSWORD).status()).isEqualTo(200);
         assertProblem(
                 post("/api/v1/auth/password/reset", resetBody(token, "yet-another-horse-battery")),
-                401,
+                400,
                 ErrorCode.INVALID_EMAIL_TOKEN);
     }
 
@@ -157,8 +175,13 @@ class AccountRecoveryContractTest {
 
         assertProblem(post("/api/v1/auth/password/reset", resetBody(token, "short")), 400, ErrorCode.VALIDATION_FAILED);
         assertProblem(
-                post("/api/v1/auth/password/reset", resetBody(token, "p".repeat(129))), 400, ErrorCode.VALIDATION_FAILED);
+                post("/api/v1/auth/password/reset", resetBody(token, "p".repeat(129))),
+                400,
+                ErrorCode.VALIDATION_FAILED);
         assertThat(login(email, PASSWORD).status()).isEqualTo(200);
+        assertThat(post("/api/v1/auth/password/reset", resetBody(token, NEW_PASSWORD))
+                        .status())
+                .isEqualTo(204);
     }
 
     @Test
@@ -167,7 +190,10 @@ class AccountRecoveryContractTest {
         String token = resetToken(email);
         expireTokensOf(email);
 
-        assertProblem(post("/api/v1/auth/password/reset", resetBody(token, NEW_PASSWORD)), 401, ErrorCode.INVALID_EMAIL_TOKEN);
+        assertProblem(
+                post("/api/v1/auth/password/reset", resetBody(token, NEW_PASSWORD)),
+                400,
+                ErrorCode.INVALID_EMAIL_TOKEN);
         assertThat(login(email, PASSWORD).status()).isEqualTo(200);
     }
 
@@ -178,9 +204,24 @@ class AccountRecoveryContractTest {
 
         assertProblem(
                 post("/api/v1/auth/password/reset", resetBody(confirmation, NEW_PASSWORD)),
-                401,
+                400,
                 ErrorCode.INVALID_EMAIL_TOKEN);
         assertThat(login(email, PASSWORD).status()).isEqualTo(200);
+    }
+
+    @Test
+    void previouslyIssuedTokensCannotChangeADisabledAccount() throws Exception {
+        String email = registered();
+        String reset = resetToken(email);
+        String confirmation = lastMail(email, CONFIRM);
+        jdbc.update("UPDATE app_user SET enabled = false WHERE email = ?", email);
+
+        assertProblem(post("/api/v1/auth/email/verify", tokenBody(confirmation)), 400, ErrorCode.INVALID_EMAIL_TOKEN);
+        assertProblem(
+                post("/api/v1/auth/password/reset", resetBody(reset, NEW_PASSWORD)),
+                400,
+                ErrorCode.INVALID_EMAIL_TOKEN);
+        assertThat(emailVerified(email)).isFalse();
     }
 
     @Test
@@ -200,7 +241,8 @@ class AccountRecoveryContractTest {
 
         post("/api/v1/auth/password/reset", resetBody(resetToken(email), NEW_PASSWORD));
 
-        assertThat(post("/api/v1/auth/refresh", "{\"refreshToken\":\"%s\"}".formatted(refresh)).status())
+        assertThat(post("/api/v1/auth/refresh", "{\"refreshToken\":\"%s\"}".formatted(refresh))
+                        .status())
                 .as("refresh token issued before the reset")
                 .isEqualTo(401);
     }
@@ -211,8 +253,13 @@ class AccountRecoveryContractTest {
         String older = resetToken(email);
         String newer = resetToken(email);
 
-        assertProblem(post("/api/v1/auth/password/reset", resetBody(older, NEW_PASSWORD)), 401, ErrorCode.INVALID_EMAIL_TOKEN);
-        assertThat(post("/api/v1/auth/password/reset", resetBody(newer, NEW_PASSWORD)).status()).isEqualTo(204);
+        assertProblem(
+                post("/api/v1/auth/password/reset", resetBody(older, NEW_PASSWORD)),
+                400,
+                ErrorCode.INVALID_EMAIL_TOKEN);
+        assertThat(post("/api/v1/auth/password/reset", resetBody(newer, NEW_PASSWORD))
+                        .status())
+                .isEqualTo(204);
     }
 
     @Test
@@ -220,10 +267,14 @@ class AccountRecoveryContractTest {
         String email = registered();
 
         for (int i = 1; i <= 4; i++) {
-            assertThat(post("/api/v1/auth/password/forgot", emailBody(email)).status()).as("request %d", i).isEqualTo(204);
+            assertThat(post("/api/v1/auth/password/forgot", emailBody(email)).status())
+                    .as("request %d", i)
+                    .isEqualTo(204);
         }
 
-        assertThat(mailsTo(email)).filteredOn(invocation -> RESET.equals(invocation.getArgument(1))).hasSize(3);
+        assertThat(mailsTo(email))
+                .filteredOn(invocation -> RESET.equals(invocation.getArgument(1)))
+                .hasSize(3);
     }
 
     @Test
@@ -236,7 +287,9 @@ class AccountRecoveryContractTest {
 
         post("/api/v1/auth/password/forgot", emailBody(email));
 
-        assertThat(post("/api/v1/auth/password/reset", resetBody(last, NEW_PASSWORD)).status()).isEqualTo(204);
+        assertThat(post("/api/v1/auth/password/reset", resetBody(last, NEW_PASSWORD))
+                        .status())
+                .isEqualTo(204);
     }
 
     @Test
@@ -249,7 +302,8 @@ class AccountRecoveryContractTest {
     }
 
     private String resetToken(String email) throws IOException, InterruptedException {
-        assertThat(post("/api/v1/auth/password/forgot", emailBody(email)).status()).isEqualTo(204);
+        assertThat(post("/api/v1/auth/password/forgot", emailBody(email)).status())
+                .isEqualTo(204);
         return lastMail(email, RESET);
     }
 
@@ -288,7 +342,8 @@ class AccountRecoveryContractTest {
 
     private String registered() throws IOException, InterruptedException {
         String email = newEmail();
-        assertThat(post("/api/v1/auth/register", credentials(email, PASSWORD)).status()).isEqualTo(201);
+        assertThat(post("/api/v1/auth/register", credentials(email, PASSWORD)).status())
+                .isEqualTo(201);
         return email;
     }
 

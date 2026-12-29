@@ -1,13 +1,12 @@
 package ru.moscow.hotspot_tracker.auth;
 
-import org.springframework.stereotype.Component;
-
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.HexFormat;
+import org.springframework.stereotype.Component;
 
 /**
  * Generation of opaque refresh tokens (FR-AUTH-02).
@@ -34,8 +33,7 @@ public class SecureTokenGenerator implements TokenGenerator {
             throw new IllegalArgumentException("Raw token must not be null");
         }
         try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(rawToken.getBytes(StandardCharsets.UTF_8));
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(rawToken.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 is not available", ex);

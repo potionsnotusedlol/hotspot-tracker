@@ -1,5 +1,9 @@
 package ru.moscow.hotspot_tracker.admin;
 
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,11 +20,6 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 import ru.moscow.hotspot_tracker.user.AppUser;
 import ru.moscow.hotspot_tracker.user.AppUserRepository;
 import ru.moscow.hotspot_tracker.user.Role;
-
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.UUID;
 
 /**
  * User and role administration (FR-AUTH-04).
@@ -44,9 +43,7 @@ public class AdminUserController {
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     public List<AuthResponse> list() {
-        return users.findAll().stream()
-                .map(AdminUserController::toResponse)
-                .toList();
+        return users.findAll().stream().map(AdminUserController::toResponse).toList();
     }
 
     /**
@@ -57,11 +54,10 @@ public class AdminUserController {
     @PatchMapping("/{id}/role")
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
-    public ResponseEntity<AuthResponse> changeRole(@PathVariable UUID id,
-                                                   @RequestBody RoleChangeRequest body) {
+    public ResponseEntity<AuthResponse> changeRole(@PathVariable UUID id, @RequestBody RoleChangeRequest body) {
         Role role = parseRole(body == null ? null : body.role());
-        AppUser user = users.findById(id)
-                .orElseThrow(() -> new ApiException(404, ErrorCode.NOT_FOUND, "User not found."));
+        AppUser user =
+                users.findById(id).orElseThrow(() -> new ApiException(404, ErrorCode.NOT_FOUND, "User not found."));
 
         user.setRole(role);
         user.setTokenVersion(user.getTokenVersion() + 1);
@@ -74,9 +70,12 @@ public class AdminUserController {
         try {
             return Role.valueOf(value);
         } catch (IllegalArgumentException ex) {
-            throw new ApiException(400, ErrorCode.VALIDATION_FAILED,
+            throw new ApiException(
+                    400,
+                    ErrorCode.VALIDATION_FAILED,
                     "Role is invalid.",
-                    Map.of("role", "must be one of GUEST, USER, ANALYST, ADMIN"));
+                    Map.of("role", "must be one of GUEST, USER, ANALYST, ADMIN"),
+                    ex);
         }
     }
 
