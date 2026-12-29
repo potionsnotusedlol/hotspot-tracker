@@ -89,7 +89,8 @@ const RESET_LIMIT: Rule = Rule {
 /// Counts the request before its body is read, so that invalid bodies count too.
 fn limited(state: &AppState, rule: Rule, route: MethodRouter<AppState>) -> MethodRouter<AppState> {
     let check = move |State(state): State<AppState>, request: Request, next: Next| async move {
-        let client = ClientIp::of(request.extensions());
+        let proxies = &state.config.trusted_proxies;
+        let client = ClientIp::of(request.extensions(), request.headers(), proxies);
         match state.limits.check(rule, &client.0).await {
             Ok(()) => next.run(request).await,
             Err(error) => Response::into_response(error.into_response()),

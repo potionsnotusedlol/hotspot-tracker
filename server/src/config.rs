@@ -7,6 +7,8 @@ use std::time::Duration;
 use anyhow::Context;
 use sqlx::postgres::PgConnectOptions;
 
+use crate::limits::TrustedProxies;
+
 const DAY: u64 = 24 * 60 * 60;
 
 /// Access and refresh token settings (FR-AUTH-02).
@@ -155,6 +157,8 @@ pub struct Config {
     /// Put in front of every Redis key, so that several installations can share one Redis.
     pub redis_prefix: String,
     pub mail: MailConfig,
+    /// Proxies that may name the client for the request limits.
+    pub trusted_proxies: TrustedProxies,
     /// Audit entries older than this are deleted.
     pub audit_retention: Duration,
 }
@@ -177,6 +181,7 @@ impl Config {
             redis_url: "redis://127.0.0.1:6379".into(),
             redis_prefix: String::new(),
             mail: MailConfig::default(),
+            trusted_proxies: TrustedProxies::default(),
             audit_retention: Duration::from_secs(90 * DAY),
         }
     }
@@ -202,6 +207,10 @@ impl Config {
             config.audit_retention = Duration::from_secs(days.saturating_mul(DAY));
         }
         config.mail = mail_from_env()?;
+        if let Some(list) = var("TRUSTED_PROXIES") {
+            config.trusted_proxies =
+                TrustedProxies::parse(&list).context("TRUSTED_PROXIES has an invalid value")?;
+        }
         config.jwt.private_key = var("JWT_PRIVATE_KEY");
         config.jwt.public_key = var("JWT_PUBLIC_KEY");
         if let Some(value) = parsed("REQUIRE_EMAIL_VERIFICATION")? {
