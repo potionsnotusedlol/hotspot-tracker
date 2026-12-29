@@ -12,6 +12,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
+pub use crate::domain::{LoadLevel, TransportType};
 use crate::users::Role;
 
 /// Why a port refused a request.
@@ -30,86 +31,10 @@ pub enum PortError {
 
 pub type PortResult<T> = Result<T, PortError>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum TransportType {
-    Bus,
-    Tram,
-    ElectricBus,
-    Mcc,
-    Mcd,
-    Metro,
-}
-
-impl TransportType {
-    pub const ALL: [Self; 6] = [
-        Self::Bus,
-        Self::Tram,
-        Self::ElectricBus,
-        Self::Mcc,
-        Self::Mcd,
-        Self::Metro,
-    ];
-
-    /// The name used in addresses and forms.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Bus => "BUS",
-            Self::Tram => "TRAM",
-            Self::ElectricBus => "ELECTRIC_BUS",
-            Self::Mcc => "MCC",
-            Self::Mcd => "MCD",
-            Self::Metro => "METRO",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Bus => "Автобус",
-            Self::Tram => "Трамвай",
-            Self::ElectricBus => "Электробус",
-            Self::Mcc => "МЦК",
-            Self::Mcd => "МЦД",
-            Self::Metro => "Метро",
-        }
-    }
-
-    pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.name() == name)
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DayType {
     Weekday,
     Weekend,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum LoadLevel {
-    Low,
-    Medium,
-    High,
-}
-
-impl LoadLevel {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Low => "Низкая",
-            Self::Medium => "Средняя",
-            Self::High => "Высокая",
-        }
-    }
-
-    /// The suffix of the CSS class of the badge.
-    pub fn css_class(self) -> &'static str {
-        match self {
-            Self::Low => "low",
-            Self::Medium => "medium",
-            Self::High => "high",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
