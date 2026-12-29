@@ -24,8 +24,7 @@ public interface CsvValueNormalizer {
      * <p>Map the Wi-Fi FunctionFlag value for an operating location to ACTIVE. Map transport aliases through the
      * dataset dictionary to BUS, TRAM, ELECTRIC_BUS, MCC, MCD or METRO. Preserve canonical values.
      * Return a field diagnostic for unrecognized values instead of guessing a transport type.
-     * The caller handles rejection and retains the original row. Multi-mode input and remaining
-     * status aliases require dictionary review before implementation.
+     * The caller handles rejection and retains the original row. Reject ambiguous multi-mode values. The supplied Wi-Fi file contains only the operating flag.
      *
      * @param dataset configured OpenAPI ImportDataset identifier
      * @param row mapped record with dataset-specific target keys
