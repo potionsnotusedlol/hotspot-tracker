@@ -59,6 +59,7 @@ class AccountPagesTest extends WebLayerTestSupport {
                 "@example.com",
                 "two@@example.com",
                 "a b@example.com",
+                "leading-dot@.example.com",
                 "trailing-dot@example.",
                 "two-dots@example..com",
                 "no-tld@example"

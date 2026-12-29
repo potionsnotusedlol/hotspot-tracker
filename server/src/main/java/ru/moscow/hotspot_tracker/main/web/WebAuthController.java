@@ -16,8 +16,9 @@ import ru.moscow.hotspot_tracker.main.web.port.UserAccountService;
 @Controller
 class WebAuthController {
 
-    // Domain labels cannot contain the dot that separates them, so the match never backtracks
-    private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s.]+(?:\\.[^@\\s.]+)+$");
+    // One "@" and no spaces. The dots of the domain are checked in isEmail: a repeated group here
+    // could overflow the stack on long input, and a dot inside a repetition makes the match backtrack
+    private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+$");
     private static final int MIN_PASSWORD = 8;
     private static final int MAX_PASSWORD = 128;
     private static final int MAX_EMAIL = 255;
@@ -63,9 +64,7 @@ class WebAuthController {
 
     /** Error text for the user, or null if everything is valid. The password is never returned in the response. */
     private static String validate(String email, String password, String passwordRepeat) {
-        if (email.isEmpty()
-                || email.length() > MAX_EMAIL
-                || !EMAIL.matcher(email).matches()) {
+        if (email.isEmpty() || email.length() > MAX_EMAIL || !isEmail(email)) {
             return "Введите корректный email";
         }
         if (password == null || password.length() < MIN_PASSWORD || password.length() > MAX_PASSWORD) {
@@ -75,5 +74,14 @@ class WebAuthController {
             return "Пароли не совпадают";
         }
         return null;
+    }
+
+    /** local@domain, where the domain has at least two labels and none of them is empty. */
+    private static boolean isEmail(String email) {
+        if (!EMAIL.matcher(email).matches()) {
+            return false;
+        }
+        String domain = email.substring(email.indexOf('@') + 1);
+        return domain.indexOf('.') > 0 && !domain.endsWith(".") && !domain.contains("..");
     }
 }
