@@ -3,6 +3,7 @@ package ru.moscow.hotspot_tracker.user;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Access to the app_user table (FR-AUTH-01).
@@ -15,6 +16,7 @@ public interface AppUserRepository extends JpaRepository<AppUser, UUID> {
     /**
      * Finds a user by normalized email.
      */
+    @Transactional(readOnly = true)
     Optional<AppUser> findByEmailNormalized(String emailNormalized);
 
     /**
