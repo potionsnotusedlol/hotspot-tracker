@@ -1,6 +1,6 @@
-//! Contracts of the stages a mapped row goes through: normalization (FR-IMP-06), validation
-//! (FR-IMP-05), enrichment with administrative areas (FR-IMP-07) and loading (FR-IMP-04). Only
-//! loading has an implementation so far, [`super::loader`].
+//! Contracts of the stages a mapped row goes through: normalization (FR-IMP-06,
+//! [`super::normalizer`]), validation (FR-IMP-05, [`super::validator`]), enrichment with
+//! administrative areas (FR-IMP-07, [`super::areas`]) and loading (FR-IMP-04, [`super::loader`]).
 //!
 //! Diagnostics must be safe to show: no raw data in messages.
 
@@ -14,7 +14,8 @@ use crate::importing::mapper::MappedRecord;
 /// What a value error refers to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldError {
-    /// Original CSV column, absent for an error of the whole row.
+    /// Target key of the field, absent for an error of the whole row. The journal names the
+    /// column of the source instead.
     pub field: Option<String>,
     pub message: String,
 }
@@ -50,6 +51,7 @@ pub enum Decision {
 }
 
 /// Validation of mapped rows, in source order, by the rules of the data set of the job.
+#[async_trait]
 pub trait CsvRowValidator: Send + Sync {
     /// Checks required fields, a finite WGS 84 longitude within [-180, 180] and latitude within
     /// [-90, 90], that the location is in Moscow and that the external id is not repeated in the
@@ -64,7 +66,12 @@ pub trait CsvRowValidator: Send + Sync {
     ///
     /// An error means that the boundary rules or the storage of the validation are unavailable,
     /// and aborts the job.
-    fn validate(&self, job_id: Uuid, row: &MappedRecord) -> anyhow::Result<Decision>;
+    async fn validate(
+        &self,
+        connection: &mut PgConnection,
+        job_id: Uuid,
+        row: &MappedRecord,
+    ) -> anyhow::Result<Decision>;
 }
 
 /// A validated location with its physical start line in the file (headers included, from 1).
@@ -79,7 +86,7 @@ pub struct Point {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AreaMatch {
     District,
-    OkrugOnly,
+    AdmAreaOnly,
     NoMatch,
     Ambiguous,
 }
@@ -88,14 +95,14 @@ pub enum AreaMatch {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Area {
     pub source_line: u64,
-    /// Present when the okrug is uniquely known.
-    pub okrug_id: Option<i32>,
+    /// Present when the administrative okrug is uniquely known.
+    pub adm_area_id: Option<i32>,
     /// Present for [`AreaMatch::District`] only.
     pub district_id: Option<i32>,
     pub outcome: AreaMatch,
 }
 
-/// Spatial join of locations with the `admin_okrug` and `district` multipolygons. A missing id
+/// Spatial join of locations with the `adm_area` and `district` multipolygons. A missing id
 /// alone does not prove that a point is outside Moscow, [`CsvRowValidator`] decides that.
 #[async_trait]
 pub trait AdministrativeAreaResolver: Send + Sync {
@@ -103,14 +110,18 @@ pub trait AdministrativeAreaResolver: Send + Sync {
     /// coordinates included. Every part of a multipolygon counts and holes are respected.
     ///
     /// A point on a boundary is inside. A district must belong to the only matching okrug.
-    /// Without a district a single okrug gives [`AreaMatch::OkrugOnly`], nothing gives
+    /// Without a district a single okrug gives [`AreaMatch::AdmAreaOnly`], nothing gives
     /// [`AreaMatch::NoMatch`]. Several districts keep a common parent at most; conflicting
     /// parents, a broken hierarchy and several okrugs keep no id. Both are
     /// [`AreaMatch::Ambiguous`]. The order of database rows never picks a polygon.
     ///
     /// Errors: a nonpositive line or a coordinate out of range, missing or unusable reference
     /// data (a failed job, not a batch without matches), a failed query.
-    async fn resolve(&self, points: &[Point]) -> anyhow::Result<Vec<Area>>;
+    async fn resolve(
+        &self,
+        connection: &mut PgConnection,
+        points: &[Point],
+    ) -> anyhow::Result<Vec<Area>>;
 }
 
 /// Counts of one merge. An existing external id counts as updated even if nothing changed.
@@ -134,7 +145,7 @@ pub trait WifiImportLoader: Send + Sync {
     /// Streams the rows into `wifi_access_point_stage` with `COPY ... FROM STDIN` through bounded
     /// buffers. The columns are `job_id, record_number, source_line, external_id, name, address,
     /// longitude, latitude, status, access_point_count, coverage_radius_m, network_name,
-    /// access_type, source_updated_at, ao_id, district_id`; the first three come from the
+    /// access_type, source_updated_at, adm_area_id, district_id`; the first three come from the
     /// arguments and the record, the rest are read by key. The last three may be missing and are
     /// then NULL; an empty string stays an empty string.
     ///

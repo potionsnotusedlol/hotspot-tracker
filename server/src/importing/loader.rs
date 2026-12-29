@@ -22,28 +22,29 @@ const REQUIRED: [&str; 10] = [
     "access_type",
 ];
 /// Keys that may be missing and are then NULL.
-const OPTIONAL: [&str; 3] = ["source_updated_at", "ao_id", "district_id"];
+const OPTIONAL: [&str; 3] = ["source_updated_at", "adm_area_id", "district_id"];
 const COPY: &str = "COPY public.wifi_access_point_stage (job_id, record_number, source_line, \
      external_id, name, address, longitude, latitude, status, access_point_count, \
-     coverage_radius_m, network_name, access_type, source_updated_at, ao_id, district_id) \
+     coverage_radius_m, network_name, access_type, source_updated_at, adm_area_id, district_id) \
      FROM STDIN WITH (FORMAT csv, ENCODING 'UTF8')";
 /// The journal permits one running importer. Both reads see the same snapshot from before the
 /// merge, so even unchanged conflicts count as updates without relying on system columns.
 const MERGE: &str = "WITH merged AS (
         INSERT INTO public.wifi_access_point (
             external_id, name, address, geom, status, access_point_count, coverage_radius_m,
-            network_name, access_type, source_updated_at, ao_id, district_id)
+            network_name, access_type, source_updated_at, adm_area_id, district_id)
         SELECT external_id, name, address,
             ST_SetSRID(ST_MakePoint(longitude::double precision, latitude::double precision), 4326),
             status, access_point_count::integer, coverage_radius_m::integer,
-            network_name, access_type, source_updated_at::date, ao_id::integer, district_id::integer
+            network_name, access_type, source_updated_at::date, adm_area_id::integer,
+            district_id::integer
         FROM public.wifi_access_point_stage WHERE job_id = $1
         ON CONFLICT (external_id) DO UPDATE SET
             name = excluded.name, address = excluded.address, geom = excluded.geom,
             status = excluded.status, access_point_count = excluded.access_point_count,
             coverage_radius_m = excluded.coverage_radius_m, network_name = excluded.network_name,
             access_type = excluded.access_type, source_updated_at = excluded.source_updated_at,
-            ao_id = excluded.ao_id, district_id = excluded.district_id
+            adm_area_id = excluded.adm_area_id, district_id = excluded.district_id
         RETURNING external_id
     )
     SELECT count(*) FILTER (WHERE existing.id IS NULL), count(existing.id)
