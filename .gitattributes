@@ -33,3 +33,6 @@ ops/testdata/**                 -text
 Dockerfile    text eol=lf
 .dockerignore text eol=lf
 *.dockerignore text eol=lf
+
+# Vendored browser libraries are stored byte for byte
+client/static/webjars/** -text
