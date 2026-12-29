@@ -1,5 +1,6 @@
 package ru.moscow.hotspot_tracker.auth;
 
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -12,6 +13,9 @@ public class LoggingEmailSender implements EmailSender {
 
     @Override
     public void send(String email, String subject, String text) {
+        // The address and body are required by the sender contract, but neither is written to the log.
+        Objects.requireNonNull(email, "email");
+        Objects.requireNonNull(text, "text");
         LOG.info("Mail is not configured; a {} message was not delivered", subject);
     }
 }
