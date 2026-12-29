@@ -1,6 +1,7 @@
 package ru.moscow.hotspot_tracker.main;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.jayway.jsonpath.JsonPath;
 import java.io.IOException;
@@ -9,9 +10,14 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mockito;
 import org.mockito.invocation.Invocation;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,9 +25,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import ru.moscow.hotspot_tracker.auth.EmailSender;
+import ru.moscow.hotspot_tracker.auth.TelegramLinkService;
+import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 
 /**
@@ -46,6 +55,7 @@ class AccountRecoveryContractTest extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "correct-horse-battery";
     private static final String NEW_PASSWORD = "brand-new-horse-battery";
+    private static final String WRONG_PASSWORD = "incorrect-horse-battery";
     private static final String CONFIRM = "confirm-email";
     private static final String RESET = "reset-password";
     private static final AtomicInteger COUNTER = new AtomicInteger();
@@ -58,8 +68,23 @@ class AccountRecoveryContractTest extends AbstractIntegrationTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    @Autowired
+    StringRedisTemplate redis;
+
+    @Autowired
+    TelegramLinkService telegram;
+
     @MockitoBean
     EmailSender mail;
+
+    @BeforeEach
+    @AfterEach
+    void clearRecoveryLimitsInTheTestContainer() {
+        var keys = redis.keys("auth:recovery:ip:*");
+        if (keys != null && !keys.isEmpty()) {
+            redis.delete(keys);
+        }
+    }
 
     @Test
     void registrationStoresTheAddressAsNotConfirmedAndMailsAToken() throws Exception {
@@ -248,6 +273,78 @@ class AccountRecoveryContractTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void resetClearsLockoutAndTelegramAndWritesASafeAuditEntry() throws Exception {
+        String email = registered();
+        Response login = login(email, PASSWORD);
+        assertThat(login.status()).isEqualTo(200);
+        UUID userId = UUID.fromString(login.read("$.id"));
+        telegram.confirm(telegram.issue(userId, PASSWORD).code(), 42_070_077L);
+        String pending = telegram.issue(userId, PASSWORD).code();
+        String reset = resetToken(email);
+        for (int attempt = 1; attempt < 5; attempt++) {
+            assertThat(login(email, WRONG_PASSWORD).status()).isEqualTo(401);
+        }
+        assertProblem(login(email, WRONG_PASSWORD), 429, ErrorCode.LOGIN_LOCKED);
+
+        assertThat(post("/api/v1/auth/password/reset", resetBody(reset, NEW_PASSWORD))
+                        .status())
+                .isEqualTo(204);
+
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM login_throttle WHERE email_normalized = ?", Integer.class, email))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM telegram_account WHERE user_id = ?", Integer.class, userId))
+                .isZero();
+        assertThatThrownBy(() -> telegram.confirm(pending, 42_070_078L))
+                .isInstanceOfSatisfying(
+                        ApiException.class,
+                        error -> assertThat(error.getCode()).isEqualTo(ErrorCode.INVALID_LINK_CODE));
+        assertThat(jdbc.queryForList(
+                        "SELECT actor_id, target_type, detail FROM audit_log WHERE action = 'PASSWORD_RESET'"
+                                + " AND target_id = ?",
+                        userId.toString()))
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.get("actor_id")).isEqualTo(userId);
+                    assertThat(event.get("target_type")).isEqualTo("user");
+                    assertThat(event.get("detail")).isNull();
+                });
+        assertThat(login(email, NEW_PASSWORD).status()).isEqualTo(200);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "/api/v1/auth/email/verify, 30, 900",
+        "/api/v1/auth/password/forgot, 10, 3600",
+        "/api/v1/auth/password/reset, 30, 900"
+    })
+    void recoveryLimitCountsInvalidBodiesAndReturnsRetryAfter(String path, int limit, long seconds) throws Exception {
+        for (int attempt = 0; attempt < limit; attempt++) {
+            assertThat(post(path, "{}").status()).isEqualTo(400);
+        }
+
+        Response limited = post(path, "{}");
+        assertProblem(limited, 429, ErrorCode.RATE_LIMIT);
+        assertThat(Long.parseLong(limited.retryAfter())).isBetween(1L, seconds);
+    }
+
+    @Test
+    void expiredRequestsLeaveTheSlidingWindowBeforeTheKeyExpires() throws Exception {
+        String path = "/api/v1/auth/password/forgot";
+        assertThat(post(path, "{}").status()).isEqualTo(400);
+        var keys = redis.keys("auth:recovery:ip:forgot:*");
+        assertThat(keys).hasSize(1);
+        String key = keys.iterator().next();
+        for (int index = 0; index < 10; index++) {
+            redis.opsForZSet().add(key, "old-" + index, index);
+        }
+
+        assertThat(post(path, "{}").status()).isEqualTo(400);
+        assertThat(redis.opsForZSet().zCard(key)).isEqualTo(2);
+    }
+
+    @Test
     void newResetTokenCancelsTheOlderOne() throws Exception {
         String email = registered();
         String older = resetToken(email);
@@ -390,10 +487,11 @@ class AccountRecoveryContractTest extends AbstractIntegrationTest {
         return new Response(
                 response.statusCode(),
                 response.headers().firstValue("Content-Type").orElse(""),
-                response.body());
+                response.body(),
+                response.headers().firstValue("Retry-After").orElse(""));
     }
 
-    private record Response(int status, String contentType, String body) {
+    private record Response(int status, String contentType, String body, String retryAfter) {
 
         <T> T read(String path) {
             return JsonPath.read(body, path);

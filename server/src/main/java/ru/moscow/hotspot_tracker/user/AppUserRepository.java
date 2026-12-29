@@ -19,7 +19,11 @@ public interface AppUserRepository extends JpaRepository<AppUser, UUID> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from AppUser u where u.id = :userId")
-    Optional<AppUser> findForTelegramUpdate(@Param("userId") UUID userId);
+    Optional<AppUser> findForUpdate(@Param("userId") UUID userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from AppUser u where u.emailNormalized = :email")
+    Optional<AppUser> findByEmailForUpdate(@Param("email") String emailNormalized);
 
     /**
      * Finds a user by normalized email.

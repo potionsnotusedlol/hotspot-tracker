@@ -28,7 +28,7 @@ public class AccountRecoveryService {
     private final TokenGenerator generator;
     private final PasswordHasher passwordHasher;
     private final EmailSender mail;
-    private final RefreshTokenService refreshTokens;
+    private final AccountRecoveryEffects effects;
 
     public AccountRecoveryService(
             EmailTokenRepository tokens,
@@ -36,13 +36,13 @@ public class AccountRecoveryService {
             TokenGenerator generator,
             PasswordHasher passwordHasher,
             EmailSender mail,
-            RefreshTokenService refreshTokens) {
+            AccountRecoveryEffects effects) {
         this.tokens = tokens;
         this.users = users;
         this.generator = generator;
         this.passwordHasher = passwordHasher;
         this.mail = mail;
-        this.refreshTokens = refreshTokens;
+        this.effects = effects;
     }
 
     @Transactional
@@ -53,8 +53,7 @@ public class AccountRecoveryService {
 
     @Transactional
     public void confirmEmail(String rawToken) {
-        EmailToken token = consume(rawToken, EmailToken.Purpose.VERIFY);
-        AppUser user = enabledUser(token);
+        AppUser user = consume(rawToken, EmailToken.Purpose.VERIFY);
         user.setEmailVerified(true);
         users.save(user);
     }
@@ -68,7 +67,7 @@ public class AccountRecoveryService {
             throw new ApiException(
                     400, ErrorCode.VALIDATION_FAILED, "Email is required and must be at most 254 characters.");
         }
-        users.findByEmailNormalized(rawEmail.trim().toLowerCase(Locale.ROOT)).ifPresent(user -> {
+        users.findByEmailForUpdate(rawEmail.trim().toLowerCase(Locale.ROOT)).ifPresent(user -> {
             if (!user.isEnabled()) {
                 return;
             }
@@ -85,19 +84,12 @@ public class AccountRecoveryService {
     @Transactional
     public void resetPassword(String rawToken, String password) {
         PasswordRules.require(password);
-        EmailToken token = consume(rawToken, EmailToken.Purpose.RESET);
-        AppUser user = enabledUser(token);
+        AppUser user = consume(rawToken, EmailToken.Purpose.RESET);
         user.setPasswordHash(passwordHasher.hash(password));
         user.setEmailVerified(true);
         user.setTokenVersion(user.getTokenVersion() + 1);
         users.save(user);
-        refreshTokens.revokeAllForUser(user.getId());
-    }
-
-    private AppUser enabledUser(EmailToken token) {
-        return users.findById(token.getUserId())
-                .filter(AppUser::isEnabled)
-                .orElseThrow(AccountRecoveryService::invalid);
+        effects.passwordReset(user.getId(), user.getEmailNormalized());
     }
 
     private String issue(UUID userId, EmailToken.Purpose purpose, Duration ttl) {
@@ -114,7 +106,7 @@ public class AccountRecoveryService {
         return raw;
     }
 
-    private EmailToken consume(String rawToken, EmailToken.Purpose purpose) {
+    private AppUser consume(String rawToken, EmailToken.Purpose purpose) {
         if (rawToken == null || rawToken.length() > TOKEN_MAX_LENGTH) {
             throw new ApiException(
                     400, ErrorCode.VALIDATION_FAILED, "Token is required and must be at most 128 characters.");
@@ -122,7 +114,12 @@ public class AccountRecoveryService {
         if (rawToken.isBlank()) {
             throw invalid();
         }
-        EmailToken token = tokens.findByTokenHashForUpdate(generator.hash(rawToken))
+        String hash = generator.hash(rawToken);
+        AppUser user = tokens.findOwnerByHashAndPurpose(hash, purpose)
+                .flatMap(users::findForUpdate)
+                .filter(AppUser::isEnabled)
+                .orElseThrow(AccountRecoveryService::invalid);
+        EmailToken token = tokens.findByTokenHashForUpdate(hash)
                 .filter(row -> row.getPurpose() == purpose)
                 .orElseThrow(AccountRecoveryService::invalid);
         Instant now = Instant.now();
@@ -130,7 +127,7 @@ public class AccountRecoveryService {
             throw invalid();
         }
         token.setUsedAt(now);
-        return tokens.save(token);
+        return user;
     }
 
     private static ApiException invalid() {
