@@ -115,10 +115,9 @@ class DatabaseEnvironmentContractTest {
         }
         try (Connection application = app();
                 Statement statement = application.createStatement()) {
-            try (ResultSet row = statement.executeQuery(
-                    "INSERT INTO public." + table + " (geom) "
-                            + "VALUES (ST_SetSRID(ST_Point(37.59, 55.75), 4326)) "
-                            + "RETURNING id, ST_X(geom), ST_Y(geom), ST_SRID(geom)")) {
+            try (ResultSet row = statement.executeQuery("INSERT INTO public." + table + " (geom) "
+                    + "VALUES (ST_SetSRID(ST_Point(37.59, 55.75), 4326)) "
+                    + "RETURNING id, ST_X(geom), ST_Y(geom), ST_SRID(geom)")) {
                 assertThat(row.next()).isTrue();
                 assertThat(row.getLong(1)).isPositive();
                 assertThat(row.getDouble(2)).isEqualTo(37.59);
@@ -129,8 +128,7 @@ class DatabaseEnvironmentContractTest {
     }
 
     private static Connection app() throws SQLException {
-        return DriverManager.getConnection(
-                TestcontainersConfiguration.jdbcUrl(), "hotspot_app", "app-test-secret");
+        return DriverManager.getConnection(TestcontainersConfiguration.jdbcUrl(), "hotspot_app", "app-test-secret");
     }
 
     private static Connection migrator() throws SQLException {
@@ -141,7 +139,8 @@ class DatabaseEnvironmentContractTest {
     }
 
     private static int scalarInt(Connection connection, String sql) throws SQLException {
-        try (connection; Statement statement = connection.createStatement();
+        try (connection;
+                Statement statement = connection.createStatement();
                 ResultSet rows = statement.executeQuery(sql)) {
             rows.next();
             return rows.getInt(1);
@@ -149,7 +148,8 @@ class DatabaseEnvironmentContractTest {
     }
 
     private static boolean scalarBoolean(Connection connection, String sql) throws SQLException {
-        try (connection; Statement statement = connection.createStatement();
+        try (connection;
+                Statement statement = connection.createStatement();
                 ResultSet rows = statement.executeQuery(sql)) {
             rows.next();
             return rows.getBoolean(1);
