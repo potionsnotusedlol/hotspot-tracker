@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -14,6 +15,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import ru.moscow.hotspot_tracker.admin.dto.RoleChangeRequest;
+import ru.moscow.hotspot_tracker.audit.AuditAction;
+import ru.moscow.hotspot_tracker.audit.AuditService;
+import ru.moscow.hotspot_tracker.auth.AuthenticatedUser;
 import ru.moscow.hotspot_tracker.auth.dto.AuthResponse;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
@@ -32,9 +36,11 @@ import ru.moscow.hotspot_tracker.user.Role;
 public class AdminUserController {
 
     private final AppUserRepository users;
+    private final AuditService audit;
 
-    public AdminUserController(AppUserRepository users) {
+    public AdminUserController(AppUserRepository users, AuditService audit) {
         this.users = users;
+        this.audit = audit;
     }
 
     /**
@@ -54,14 +60,25 @@ public class AdminUserController {
     @PatchMapping("/{id}/role")
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
-    public ResponseEntity<AuthResponse> changeRole(@PathVariable UUID id, @RequestBody RoleChangeRequest body) {
+    public ResponseEntity<AuthResponse> changeRole(
+            @PathVariable UUID id,
+            @RequestBody RoleChangeRequest body,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
         Role role = parseRole(body == null ? null : body.role());
         AppUser user =
                 users.findById(id).orElseThrow(() -> new ApiException(404, ErrorCode.NOT_FOUND, "User not found."));
+        Role previous = user.getRole();
 
         user.setRole(role);
         user.setTokenVersion(user.getTokenVersion() + 1);
-        return ResponseEntity.ok(toResponse(users.save(user)));
+        AppUser saved = users.save(user);
+        audit.record(
+                actor == null ? null : actor.id(),
+                AuditAction.ROLE_CHANGED,
+                "USER",
+                id.toString(),
+                Map.of("from", previous.name(), "to", role.name()));
+        return ResponseEntity.ok(toResponse(saved));
     }
 
     /** Accepts a role regardless of case and rejects unknown values. */
