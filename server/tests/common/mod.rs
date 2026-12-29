@@ -11,6 +11,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use hotspot_server::auth::mail::Mailer;
 use hotspot_server::config::Config;
+use hotspot_server::ports::Ports;
 use hotspot_server::state::AppState;
 use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -47,6 +48,7 @@ impl Mailer for Outbox {
 
 pub struct TestApp {
     pub router: Router,
+    pub state: AppState,
     pub pool: PgPool,
     pub outbox: Arc<Outbox>,
 }
@@ -63,6 +65,15 @@ impl TestApp {
     }
 
     pub async fn start_with(configure: impl FnOnce(&mut Config)) -> Self {
+        Self::start_app(configure, Ports::demo()).await
+    }
+
+    /// Runs the application with the given data in place of the demo one.
+    pub async fn start_with_ports(ports: Ports) -> Self {
+        Self::start_app(|_| {}, ports).await
+    }
+
+    async fn start_app(configure: impl FnOnce(&mut Config), ports: Ports) -> Self {
         let server = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL is not set");
         let options = PgConnectOptions::from_str(&server).unwrap();
         let name = format!("t_{}", uuid::Uuid::new_v4().simple());
@@ -84,9 +95,10 @@ impl TestApp {
         config.reports_dir = std::env::temp_dir().join(&name);
         configure(&mut config);
         let outbox = Arc::new(Outbox::default());
-        let state = AppState::new(pool.clone(), config, outbox.clone()).unwrap();
+        let state = AppState::with_ports(pool.clone(), config, outbox.clone(), ports).unwrap();
         Self {
-            router: hotspot_server::app(state),
+            router: hotspot_server::app(state.clone()),
+            state,
             pool,
             outbox,
         }
