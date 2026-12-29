@@ -1,0 +1,15 @@
+ANALYZE wifi_access_point;
+ANALYZE adm_area;
+ANALYZE district;
+BEGIN;
+SET LOCAL pg_trgm.word_similarity_threshold = 0.6;
+EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM wifi_access_point WHERE adm_area_id=1 AND district_id=1 ORDER BY id LIMIT 20;
+EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM wifi_access_point WHERE district_id=1 AND status='ACTIVE' ORDER BY id LIMIT 20;
+EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM wifi_access_point WHERE status='ACTIVE' ORDER BY id LIMIT 20;
+EXPLAIN (ANALYZE, BUFFERS) SELECT w.id FROM wifi_access_point w LEFT JOIN district d ON w.district_id=d.id ORDER BY d.name,w.id LIMIT 20;
+EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM wifi_access_point WHERE lower(address) %> lower('Арбт');
+EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM wifi_access_point WHERE ST_DWithin(geom::geography, ST_SetSRID(ST_Point(37.6,55.75),4326)::geography,100);
+EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM district WHERE ST_Covers(geom, ST_SetSRID(ST_Point(37.6,55.75),4326));
+EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM wifi_area_stats ORDER BY adm_area_id;
+EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM wifi_district_stats ORDER BY district_id;
+ROLLBACK;

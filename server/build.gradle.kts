@@ -84,7 +84,7 @@ dependencies {
 	implementation("org.webjars:leaflet:1.9.4")
 	implementation("org.webjars.npm:leaflet.markercluster:1.5.3")
 	developmentOnly("org.springframework.boot:spring-boot-docker-compose")
-	runtimeOnly("org.postgresql:postgresql")
+	implementation("org.postgresql:postgresql")
 	runtimeOnly("org.springframework.modulith:spring-modulith-actuator")
 	runtimeOnly("org.springframework.modulith:spring-modulith-observability-core")
 	runtimeOnly("org.springframework.modulith:spring-modulith-runtime")

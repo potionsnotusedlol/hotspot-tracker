@@ -29,6 +29,11 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
     private static final Logger LOG = LoggerFactory.getLogger(GlobalExceptionHandlerImpl.class);
     private static final MediaType PROBLEM_JSON = MediaType.parseMediaType("application/problem+json");
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ProblemDetails> uploadTooLarge(HttpServletRequest request) {
+        return handleApi(new ApiException(413, ErrorCode.FILE_TOO_LARGE, "Upload exceeds the size limit"), request);
+    }
+
     @Override
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ProblemDetails> handleApi(ApiException ex, HttpServletRequest request) {
@@ -141,6 +146,11 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             case LOGIN_LOCKED -> "Too many login attempts";
             case WRONG_PASSWORD -> "Wrong password";
             case RATE_LIMIT -> "Too many requests";
+            case IMPORT_IN_PROGRESS -> "Import in progress";
+            case FILE_TOO_LARGE -> "File too large";
+            case IMPORT_NOT_FINISHED -> "Import not finished";
+            case REJECTED_FILE_EXPIRED -> "Rejected file expired";
+            case IMPORT_UNAVAILABLE -> "Import unavailable";
             case INTERNAL_ERROR -> "Internal server error";
         };
     }
