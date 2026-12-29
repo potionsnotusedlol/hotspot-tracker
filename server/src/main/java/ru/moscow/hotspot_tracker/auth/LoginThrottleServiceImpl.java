@@ -1,11 +1,10 @@
 package ru.moscow.hotspot_tracker.auth;
 
+import java.time.Instant;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import ru.moscow.hotspot_tracker.common.error.ApiException;
-import ru.moscow.hotspot_tracker.common.error.ErrorCode;
-
-import java.time.Instant;
+import ru.moscow.hotspot_tracker.common.error.LoginLockedException;
 
 /**
  * Stores only the normalized email and a counter (FR-AUTH-06).
@@ -27,16 +26,17 @@ public class LoginThrottleServiceImpl implements LoginThrottleService {
     @Override
     @Transactional(readOnly = true)
     public void checkAllowed(String emailNormalized) {
-        if (throttles.existsByEmailNormalizedAndLockedUntilAfter(emailNormalized, Instant.now())) {
-            throw locked();
-        }
+        throttles.findActiveLockUntil(emailNormalized, Instant.now()).ifPresent(lockedUntil -> {
+            throw new LoginLockedException(lockedUntil, Instant.now());
+        });
     }
 
     @Override
     @Transactional
-    public boolean onFailure(String emailNormalized) {
+    public Optional<Instant> onFailure(String emailNormalized) {
         throttles.ensureLockedRow(emailNormalized);
-        LoginThrottle row = throttles.findForUpdate(emailNormalized)
+        LoginThrottle row = throttles
+                .findForUpdate(emailNormalized)
                 .orElseThrow(() -> new IllegalStateException("login throttle row was not created"));
         Instant now = Instant.now();
         if (row.getLockedUntil() != null && !row.getLockedUntil().isAfter(now)) {
@@ -44,25 +44,27 @@ public class LoginThrottleServiceImpl implements LoginThrottleService {
             row.setLockedUntil(null);
         }
         if (isLocked(row, now)) {
-            return true;
+            return Optional.of(row.getLockedUntil());
         }
         row.setUpdatedAt(now);
         int failed = row.getFailedCount() + 1;
         if (failed >= properties.getMaxAttempts()) {
             row.setFailedCount(0);
-            row.setLockedUntil(now.plus(properties.getLockDuration()));
-            return true;
+            Instant lockedUntil = now.plus(properties.getLockDuration());
+            row.setLockedUntil(lockedUntil);
+            return Optional.of(lockedUntil);
         }
         row.setFailedCount(failed);
-        return false;
+        return Optional.empty();
     }
 
     @Override
     @Transactional
     public void onSuccess(String emailNormalized) {
         throttles.findForUpdate(emailNormalized).ifPresent(row -> {
-            if (isLocked(row, Instant.now())) {
-                throw locked();
+            Instant now = Instant.now();
+            if (isLocked(row, now)) {
+                throw new LoginLockedException(row.getLockedUntil(), now);
             }
             throttles.delete(row);
         });
@@ -70,9 +72,5 @@ public class LoginThrottleServiceImpl implements LoginThrottleService {
 
     private static boolean isLocked(LoginThrottle row, Instant now) {
         return row.getLockedUntil() != null && row.getLockedUntil().isAfter(now);
-    }
-
-    private static ApiException locked() {
-        return new ApiException(429, ErrorCode.LOGIN_LOCKED, "Too many login attempts. Try again later.");
     }
 }

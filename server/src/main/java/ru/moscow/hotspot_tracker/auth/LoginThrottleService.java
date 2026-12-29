@@ -1,5 +1,8 @@
 package ru.moscow.hotspot_tracker.auth;
 
+import java.time.Instant;
+import java.util.Optional;
+
 /**
  * Temporary login lock after repeated failures (FR-AUTH-06).
  */
@@ -13,9 +16,9 @@ public interface LoginThrottleService {
     /**
      * Counts a failed attempt and commits it even if the login request then fails.
      *
-     * @return true when this attempt locked the address
+     * @return the expiration of the active lock, if any
      */
-    boolean onFailure(String emailNormalized);
+    Optional<Instant> onFailure(String emailNormalized);
 
     /**
      * Clears the counter after a successful login.

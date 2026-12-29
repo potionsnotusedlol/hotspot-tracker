@@ -4,7 +4,6 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-
 import java.time.Instant;
 
 /**
@@ -28,8 +27,7 @@ public class LoginThrottle {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    public LoginThrottle() {
-    }
+    public LoginThrottle() {}
 
     public LoginThrottle(String emailNormalized) {
         this.emailNormalized = emailNormalized;

@@ -1,5 +1,6 @@
 package ru.moscow.hotspot_tracker.auth;
 
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -16,6 +17,7 @@ import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
 import ru.moscow.hotspot_tracker.auth.dto.TokenResponse;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
+import ru.moscow.hotspot_tracker.common.error.LoginLockedException;
 import ru.moscow.hotspot_tracker.user.AppUser;
 import ru.moscow.hotspot_tracker.user.AppUserRepository;
 import ru.moscow.hotspot_tracker.user.Role;
@@ -112,9 +114,9 @@ public class AuthServiceImpl implements AuthService {
 
         AppUser user = users.findByEmailNormalized(normalized).orElse(null);
         if (user == null || !passwordHasher.matches(password, user.getPasswordHash())) {
-            if (loginThrottle.onFailure(normalized)) {
-                throw new ApiException(429, ErrorCode.LOGIN_LOCKED, "Too many login attempts. Try again later.");
-            }
+            loginThrottle.onFailure(normalized).ifPresent(lockedUntil -> {
+                throw new LoginLockedException(lockedUntil, Instant.now());
+            });
             throw new ApiException(401, ErrorCode.INVALID_CREDENTIALS, "Invalid email or password.");
         }
         if (!user.isEnabled()) {

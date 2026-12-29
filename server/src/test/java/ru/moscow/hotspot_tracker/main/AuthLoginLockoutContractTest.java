@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import ru.moscow.hotspot_tracker.auth.LoginThrottleCleanup;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
@@ -39,9 +39,8 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  *
  * <p>The expiry is simulated by moving {@code login_throttle.locked_until} into the past instead of waiting.
  */
-@Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class AuthLoginLockoutContractTest {
+class AuthLoginLockoutContractTest extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "correct-horse-battery";
     private static final String WRONG = "wrong-horse-battery";
@@ -90,10 +89,14 @@ class AuthLoginLockoutContractTest {
         String email = registered();
 
         for (int i = 1; i < MAX_ATTEMPTS; i++) {
-            assertThat(login(email, WRONG).status()).as("failure %d", i).isEqualTo(401);
+            Response response = login(email, WRONG);
+            assertThat(response.status()).as("failure %d", i).isEqualTo(401);
+            assertThat(response.retryAfter()).isEmpty();
         }
 
-        assertLocked(login(email, WRONG));
+        Response response = login(email, WRONG);
+        assertLocked(response);
+        assertThat(Long.parseLong(response.retryAfter())).isBetween(890L, 900L);
     }
 
     @Test
@@ -102,6 +105,20 @@ class AuthLoginLockoutContractTest {
         lock(email);
 
         assertLocked(login(email, PASSWORD));
+    }
+
+    @Test
+    void retryAfterReflectsRemainingLockTime() throws Exception {
+        String email = registered();
+        lock(email);
+        jdbc.update(
+                "UPDATE login_throttle SET locked_until = now() + interval '30 seconds' WHERE email_normalized = ?",
+                email);
+
+        Response response = login(email, PASSWORD);
+
+        assertLocked(response);
+        assertThat(Long.parseLong(response.retryAfter())).isBetween(20L, 30L);
     }
 
     @Test
@@ -135,7 +152,9 @@ class AuthLoginLockoutContractTest {
         assertThat(login(email, PASSWORD).status()).isEqualTo(200);
 
         for (int i = 1; i < MAX_ATTEMPTS; i++) {
-            assertThat(login(email, WRONG).status()).as("failure %d after reset", i).isEqualTo(401);
+            assertThat(login(email, WRONG).status())
+                    .as("failure %d after reset", i)
+                    .isEqualTo(401);
         }
     }
 
@@ -245,6 +264,7 @@ class AuthLoginLockoutContractTest {
     private static void assertLocked(Response response) {
         assertThat(response.status()).isEqualTo(429);
         assertThat(response.contentType()).startsWith("application/problem+json");
+        assertThat(response.retryAfter()).matches("[1-9][0-9]*");
         assertThat(response.<Integer>read("$.status")).isEqualTo(429);
         assertThat(response.<String>read("$.code")).isEqualToIgnoringCase(ErrorCode.LOGIN_LOCKED.name());
         assertThat(response.body()).doesNotContain(PASSWORD).doesNotContain(WRONG);
@@ -271,6 +291,7 @@ class AuthLoginLockoutContractTest {
         return new Response(
                 response.statusCode(),
                 response.headers().firstValue("Content-Type").orElse(""),
+                response.headers().firstValue(HttpHeaders.RETRY_AFTER).orElse(""),
                 response.body());
     }
 
@@ -282,7 +303,7 @@ class AuthLoginLockoutContractTest {
         return "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password);
     }
 
-    private record Response(int status, String contentType, String body) {
+    private record Response(int status, String contentType, String retryAfter, String body) {
 
         <T> T read(String path) {
             return JsonPath.read(body, path);
