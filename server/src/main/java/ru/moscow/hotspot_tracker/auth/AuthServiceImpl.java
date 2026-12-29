@@ -3,10 +3,14 @@ package ru.moscow.hotspot_tracker.auth;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import ru.moscow.hotspot_tracker.audit.AuditAction;
+import ru.moscow.hotspot_tracker.audit.AuditService;
 import ru.moscow.hotspot_tracker.auth.dto.AuthResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LoginRequest;
 import ru.moscow.hotspot_tracker.auth.dto.LoginResponse;
@@ -53,6 +57,8 @@ public class AuthServiceImpl implements AuthService {
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
     private final LoginThrottleService loginThrottle;
+    private final AuditService audit;
+    private final TransactionTemplate transactions;
 
     public AuthServiceImpl(
             AppUserRepository users,
@@ -60,13 +66,17 @@ public class AuthServiceImpl implements AuthService {
             RefreshTokenService refreshTokens,
             JwtService jwtService,
             JwtProperties jwtProperties,
-            LoginThrottleService loginThrottle) {
+            LoginThrottleService loginThrottle,
+            AuditService audit,
+            TransactionTemplate transactions) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.refreshTokens = refreshTokens;
         this.jwtService = jwtService;
         this.jwtProperties = jwtProperties;
         this.loginThrottle = loginThrottle;
+        this.audit = audit;
+        this.transactions = transactions;
     }
 
     /**
@@ -126,10 +136,15 @@ public class AuthServiceImpl implements AuthService {
         if (!user.isEnabled()) {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
         }
+        return Objects.requireNonNull(transactions.execute(status -> completeLogin(user, normalized)));
+    }
+
+    private LoginResponse completeLogin(AppUser user, String normalized) {
         loginThrottle.onSuccess(normalized);
 
         String refreshToken = refreshTokens.issue(user.getId());
         String accessToken = jwtService.issueAccessToken(principalOf(user));
+        audit.record(user.getId(), AuditAction.LOGIN, null, null, java.util.Map.of());
 
         return new LoginResponse(
                 user.getId(),

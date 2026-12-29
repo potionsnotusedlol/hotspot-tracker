@@ -14,6 +14,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * Exception mapping to problem+json (FR-AUTH-01).
@@ -44,6 +45,18 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             HttpMessageNotReadableException ex, HttpServletRequest request) {
         ProblemDetails body = problem(
                 400, ErrorCode.MALFORMED_BODY, "Request body is missing or is not valid JSON.", Map.of(), request);
+        return ResponseEntity.badRequest().contentType(PROBLEM_JSON).body(body);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ProblemDetails> handleArgumentTypeMismatch(
+            MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+        ProblemDetails body = problem(
+                400,
+                ErrorCode.VALIDATION_FAILED,
+                "A request parameter has an invalid value.",
+                Map.of(ex.getName(), "must have the expected format"),
+                request);
         return ResponseEntity.badRequest().contentType(PROBLEM_JSON).body(body);
     }
 
