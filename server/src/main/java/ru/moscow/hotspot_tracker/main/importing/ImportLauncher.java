@@ -28,8 +28,7 @@ import ru.moscow.hotspot_tracker.common.error.ApiException;
  * <p>Before returning, durably store the immutable input, resolved format, original headers,
  * mapping snapshot and source identity (FR-DB-02, PR #97). Atomically register one PENDING job
  * with the journal (PR #105), rechecking the conflict under concurrency. Only one submission
- * for a dataset may win. Other datasets queue for a single running worker. Use PARTIAL by default.
- * A request must never infer a complete snapshot from the file name, size or date.
+ * for a dataset may win. Other datasets queue for a single running worker.
  *
  * <p>On rejection do not enqueue. Release unreferenced temporary input after a confirmed failure.
  * Resolve uncertain commits before deleting any durable input or retrying. An interrupted accepted
