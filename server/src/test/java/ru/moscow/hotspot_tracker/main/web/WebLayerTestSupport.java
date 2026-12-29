@@ -13,6 +13,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import ru.moscow.hotspot_tracker.auth.LoginThrottleRepository;
 import ru.moscow.hotspot_tracker.main.report.ReportService;
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService;
 import ru.moscow.hotspot_tracker.main.web.port.AccessPointService.AccessPointView;
@@ -62,6 +63,9 @@ abstract class WebLayerTestSupport {
 
     @MockitoBean
     protected ru.moscow.hotspot_tracker.auth.RefreshTokenRepository refreshTokenRepository;
+
+    @MockitoBean
+    protected LoginThrottleRepository loginThrottleRepository;
 
     @MockitoBean
     protected ru.moscow.hotspot_tracker.main.report.ReportJobRepository reportJobRepository;
