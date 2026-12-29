@@ -1,8 +1,12 @@
 package ru.moscow.hotspot_tracker.common.error;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.net.URI;
+import java.util.Locale;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -10,10 +14,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-
-import java.net.URI;
-import java.util.Locale;
-import java.util.Map;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Exception mapping to problem+json (FR-AUTH-01).
@@ -24,22 +25,26 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
 
-    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandlerImpl.class);
+    private static final Logger LOG = LoggerFactory.getLogger(GlobalExceptionHandlerImpl.class);
     private static final MediaType PROBLEM_JSON = MediaType.parseMediaType("application/problem+json");
 
     @Override
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ProblemDetails> handleApi(ApiException ex, HttpServletRequest request) {
         ProblemDetails body = problem(ex.getStatus(), ex.getCode(), ex.getDetail(), ex.getErrors(), request);
-        return ResponseEntity.status(ex.getStatus()).contentType(PROBLEM_JSON).body(body);
+        var response = ResponseEntity.status(ex.getStatus()).contentType(PROBLEM_JSON);
+        if (ex instanceof RetryAfterException delayed) {
+            response.header(HttpHeaders.RETRY_AFTER, Long.toString(delayed.getRetryAfterSeconds()));
+        }
+        return response.body(body);
     }
 
     @Override
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ProblemDetails> handleMalformed(HttpMessageNotReadableException ex,
-                                                          HttpServletRequest request) {
-        ProblemDetails body = problem(400, ErrorCode.MALFORMED_BODY,
-                "Request body is missing or is not valid JSON.", Map.of(), request);
+    public ResponseEntity<ProblemDetails> handleMalformed(
+            HttpMessageNotReadableException ex, HttpServletRequest request) {
+        ProblemDetails body = problem(
+                400, ErrorCode.MALFORMED_BODY, "Request body is missing or is not valid JSON.", Map.of(), request);
         return ResponseEntity.badRequest().contentType(PROBLEM_JSON).body(body);
     }
 
@@ -49,34 +54,41 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
      * being returned by the generic handler as 500.
      */
     @ExceptionHandler(AccessDeniedException.class)
-    public ResponseEntity<ProblemDetails> handleAccessDenied(AccessDeniedException ex,
-                                                             HttpServletRequest request) {
-        ProblemDetails body = problem(403, ErrorCode.FORBIDDEN,
-                "Access is denied.", Map.of(), request);
+    public ResponseEntity<ProblemDetails> handleAccessDenied(HttpServletRequest request) {
+        ProblemDetails body = problem(403, ErrorCode.FORBIDDEN, "Access is denied.", Map.of(), request);
         return ResponseEntity.status(403).contentType(PROBLEM_JSON).body(body);
     }
 
     /** The same applies to an unauthenticated request. */
     @ExceptionHandler(AuthenticationException.class)
-    public ResponseEntity<ProblemDetails> handleAuthentication(AuthenticationException ex,
-                                                               HttpServletRequest request) {
-        ProblemDetails body = problem(401, ErrorCode.UNAUTHORIZED,
-                "Authentication is required.", Map.of(), request);
+    public ResponseEntity<ProblemDetails> handleAuthentication(HttpServletRequest request) {
+        ProblemDetails body = problem(401, ErrorCode.UNAUTHORIZED, "Authentication is required.", Map.of(), request);
         return ResponseEntity.status(401).contentType(PROBLEM_JSON).body(body);
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ProblemDetails> handleNotFound(HttpServletRequest request) {
+        return handleApi(new ApiException(404, ErrorCode.NOT_FOUND, "Resource not found."), request);
     }
 
     @Override
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ProblemDetails> handleUnexpected(Exception ex, HttpServletRequest request) {
-        log.error("Unexpected error while handling {}", request.getRequestURI(), ex);
-        ProblemDetails body = problem(500, ErrorCode.INTERNAL_ERROR,
-                "Internal server error.", Map.of(), request);
+        if (LOG.isErrorEnabled()) {
+            LOG.error("Unexpected error while handling {}", loggable(request.getRequestURI()), ex);
+        }
+        ProblemDetails body = problem(500, ErrorCode.INTERNAL_ERROR, "Internal server error.", Map.of(), request);
         return ResponseEntity.internalServerError().contentType(PROBLEM_JSON).body(body);
     }
 
+    /** The request path for the log, without line breaks that could forge extra log lines. */
+    private static String loggable(String path) {
+        return path == null ? null : path.replace('\r', '_').replace('\n', '_');
+    }
+
     /** Builds an RFC 9457 body with relative type and instance. */
-    private static ProblemDetails problem(int status, ErrorCode code, String detail,
-                                          Map<String, String> errors, HttpServletRequest request) {
+    private static ProblemDetails problem(
+            int status, ErrorCode code, String detail, Map<String, String> errors, HttpServletRequest request) {
         String slug = code.name().toLowerCase(Locale.ROOT).replace('_', '-');
         return new ProblemDetails(
                 URI.create("/problems/" + slug),
@@ -85,8 +97,7 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
                 detail,
                 URI.create(request.getRequestURI()),
                 code,
-                errors
-        );
+                errors);
     }
 
     /** Human-readable title for known error codes. */
@@ -106,9 +117,10 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             case REFRESH_TOKEN_REUSED -> "Refresh token was already used";
             case INVALID_LINK_CODE -> "Telegram link code is invalid";
             case TELEGRAM_ALREADY_LINKED -> "Telegram account is already linked";
-            case TELEGRAM_BOT_UNAUTHORIZED -> "Telegram bot token is invalid";
+            case LOGIN_LOCKED -> "Too many login attempts";
+            case WRONG_PASSWORD -> "Wrong password";
+            case RATE_LIMIT -> "Too many requests";
             case INTERNAL_ERROR -> "Internal server error";
-            default -> "Request failed";
         };
     }
 }
