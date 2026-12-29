@@ -28,17 +28,18 @@ app:
       max-attempts: 5
       lock-duration: 15m
   load:
-    # Starting values of the load model (FR-LOAD-04), the ones of the example of model-params in the REST
-    # contract. An ADMIN changes them without a rebuild. Shares are by hour, from 0 to 23, Moscow time.
+    # Starting values of the load model (FR-LOAD-04). An ADMIN changes them without a rebuild. Shares are
+    # by hour, from 0 to 23, Moscow time. The resident share is a fifth of the one in the example of
+    # model-params in the REST contract: that one gave hundreds of people per access point on Moscow data.
     defaults:
       house-radius: 300
       stop-radius: 300
       min-distance: 10
       resident-share:
-        weekday: [0.02, 0.01, 0.01, 0.01, 0.01, 0.02, 0.03, 0.05, 0.04, 0.03, 0.03, 0.03,
-                  0.04, 0.04, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.1, 0.09, 0.06, 0.03]
-        weekend: [0.03, 0.02, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.03, 0.05, 0.06, 0.07,
-                  0.07, 0.07, 0.07, 0.07, 0.07, 0.08, 0.09, 0.1, 0.1, 0.09, 0.07, 0.05]
+        weekday: [0.004, 0.002, 0.002, 0.002, 0.002, 0.004, 0.006, 0.01, 0.008, 0.006, 0.006, 0.006,
+                  0.008, 0.008, 0.006, 0.008, 0.01, 0.012, 0.016, 0.02, 0.02, 0.018, 0.012, 0.006]
+        weekend: [0.006, 0.004, 0.002, 0.002, 0.002, 0.002, 0.004, 0.004, 0.006, 0.01, 0.012, 0.014,
+                  0.014, 0.014, 0.014, 0.014, 0.014, 0.016, 0.018, 0.02, 0.02, 0.018, 0.014, 0.01]
       transit-share:
         weekday: [0.001, 0.001, 0, 0, 0, 0.001, 0.003, 0.008, 0.012, 0.008, 0.005, 0.004,
                   0.005, 0.005, 0.005, 0.006, 0.007, 0.01, 0.01, 0.006, 0.004, 0.003, 0.002, 0.001]

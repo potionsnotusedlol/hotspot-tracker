@@ -27,7 +27,7 @@ class LoadModelPropertiesTest {
         assertThat(values.houseRadius()).isEqualTo(300);
         assertThat(values.stopRadius()).isEqualTo(300);
         assertThat(values.minDistance()).isEqualTo(10);
-        assertThat(values.residentShare().weekday()).hasSize(24).element(19).isEqualTo(0.1);
+        assertThat(values.residentShare().weekday()).hasSize(24).element(19).isEqualTo(0.02);
         assertThat(values.transitShare().weekend()).hasSize(24).element(9).isEqualTo(0.005);
         assertThat(values.dailyFlow())
                 .containsOnlyKeys(TransportType.values())
