@@ -1,6 +1,7 @@
 package ru.moscow.hotspot_tracker.main;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
 
 import com.jayway.jsonpath.JsonPath;
 import java.io.IOException;
@@ -9,17 +10,25 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import ru.moscow.hotspot_tracker.audit.AuditAction;
+import ru.moscow.hotspot_tracker.audit.AuditEventRepository;
+import ru.moscow.hotspot_tracker.audit.AuditLogCleanup;
+import ru.moscow.hotspot_tracker.audit.AuditService;
+import ru.moscow.hotspot_tracker.auth.Argon2PasswordHasher;
 
 /**
  * Audit journal over HTTP against a real database (FR-AUTH-08).
@@ -44,6 +53,18 @@ class AuditLogContractTest extends AbstractIntegrationTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    @Autowired
+    AuditLogCleanup cleanup;
+
+    @Autowired
+    AuditService journal;
+
+    @Autowired
+    AuditEventRepository events;
+
+    @MockitoSpyBean
+    Argon2PasswordHasher passwordHasher;
+
     @Test
     void passwordLoginIsRecorded() throws Exception {
         User user = registered("USER");
@@ -51,20 +72,44 @@ class AuditLogContractTest extends AbstractIntegrationTest {
         Response login = login(user.email());
 
         assertThat(login.status()).isEqualTo(200);
-        assertThat(eventsFor(user.id(), "LOGIN"))
-                .isNotEmpty()
-                .allSatisfy(event ->
-                        assertThat(event.get("actorId")).isEqualTo(user.id().toString()));
+        assertThat(eventsByActor(user.id(), "LOGIN")).singleElement().satisfies(event -> {
+            assertThat(event.get("targetType")).isNull();
+            assertThat(event.get("targetId")).isNull();
+            assertThat(event.get("details")).isEqualTo(Map.of());
+        });
     }
 
     @Test
     void failedLoginIsNotRecordedAsALogin() throws Exception {
         User user = registered("USER");
-        int before = eventsFor(user.id(), "LOGIN").size();
+        int before = eventsByActor(user.id(), "LOGIN").size();
 
         post("/api/v1/auth/login", credentials(user.email(), "wrong-horse-battery"), null);
 
-        assertThat(eventsFor(user.id(), "LOGIN")).hasSize(before);
+        assertThat(eventsByActor(user.id(), "LOGIN")).hasSize(before);
+    }
+
+    @Test
+    void lockAcquiredDuringPasswordCheckDoesNotRecordASuccessfulLogin() throws Exception {
+        User user = registered("USER");
+        String hash = jdbc.queryForObject("SELECT password_hash FROM app_user WHERE id = ?", String.class, user.id());
+        doAnswer(invocation -> {
+                    Object verified = invocation.callRealMethod();
+                    // The initial lock check has already passed; simulate a concurrent failure taking the lock.
+                    jdbc.update("""
+                            INSERT INTO login_throttle (email_normalized, locked_until)
+                            VALUES (?, now() + interval '15 minutes')
+                            """, user.email());
+                    return verified;
+                })
+                .when(passwordHasher)
+                .matches(PASSWORD, hash);
+
+        Response response = login(user.email());
+
+        assertThat(response.status()).isEqualTo(429);
+        assertThat(response.<String>read("$.type")).isEqualTo("/problems/login-locked");
+        assertThat(eventsByActor(user.id(), "LOGIN")).isEmpty();
     }
 
     @Test
@@ -78,7 +123,8 @@ class AuditLogContractTest extends AbstractIntegrationTest {
         assertThat(change.status()).isEqualTo(200);
         assertThat(eventsFor(target.id(), "ROLE_CHANGED")).singleElement().satisfies(event -> {
             assertThat(event.get("actorId")).isEqualTo(admin.id().toString());
-            assertThat(String.valueOf(event.get("detail"))).contains("USER").contains("ANALYST");
+            assertThat(event.get("targetType")).isEqualTo("USER");
+            assertThat(event.get("details")).isEqualTo(Map.of("from", "USER", "to", "ANALYST"));
         });
     }
 
@@ -99,7 +145,7 @@ class AuditLogContractTest extends AbstractIntegrationTest {
         String access = login.read("$.accessToken");
         String refresh = login.read("$.refreshToken");
 
-        List<String> details = jdbc.queryForList("SELECT coalesce(detail, '') FROM audit_log", String.class);
+        List<String> details = jdbc.queryForList("SELECT details::text FROM audit_log", String.class);
 
         assertThat(details)
                 .noneMatch(detail -> detail.contains(PASSWORD) || detail.contains(access) || detail.contains(refresh));
@@ -126,9 +172,7 @@ class AuditLogContractTest extends AbstractIntegrationTest {
 
         Response response = send("GET", "/api/v1/admin/audit?" + parameter + "=abc", null, admin);
 
-        assertThat(response.status()).isEqualTo(400);
-        assertThat(response.<String>read("$.type")).isEqualTo("/problems/validation-failed");
-        assertThat(response.<Map<String, String>>read("$.errors")).containsKey(parameter);
+        assertValidation(response, parameter);
     }
 
     @Test
@@ -136,6 +180,7 @@ class AuditLogContractTest extends AbstractIntegrationTest {
         Response journal = send("GET", "/api/v1/admin/audit", null, token(registered("ADMIN")));
 
         assertThat(journal.status()).isEqualTo(200);
+        assertThat(journal.cacheControl()).contains("no-store");
         assertThat(journal.<Integer>read("$.page")).isZero();
         assertThat(journal.<Integer>read("$.size")).isEqualTo(20);
         assertThat(journal.<List<Object>>read("$.content")).hasSizeLessThanOrEqualTo(20);
@@ -195,13 +240,86 @@ class AuditLogContractTest extends AbstractIntegrationTest {
         }
     }
 
-    @Test
-    void pageSizeIsLimitedToOneHundred() throws Exception {
-        Response journal = send("GET", "/api/v1/admin/audit?size=1000", null, token(registered("ADMIN")));
+    @ParameterizedTest
+    @CsvSource({"page, -1", "size, 0", "size, 101"})
+    void outOfRangePagingParameterReturnsAValidationProblem(String parameter, int value) throws Exception {
+        String admin = token(registered("ADMIN"));
+        Response response = send("GET", "/api/v1/admin/audit?" + parameter + "=" + value, null, admin);
 
-        assertThat(journal.status()).isEqualTo(200);
-        assertThat(journal.<Integer>read("$.size")).isEqualTo(100);
-        assertThat(journal.<List<Object>>read("$.content")).hasSizeLessThanOrEqualTo(100);
+        assertValidation(response, parameter);
+    }
+
+    @Test
+    void filtersSelectTheRequestedActorAndPeriod() throws Exception {
+        User selected = registered("USER");
+        User other = registered("USER");
+        login(selected.email());
+        login(other.email());
+        String admin = token(registered("ADMIN"));
+
+        Response matched = send(
+                "GET",
+                "/api/v1/admin/audit?action=LOGIN&actorId=" + selected.id()
+                        + "&from=2020-01-01T00:00:00Z&to=2100-01-01T00:00:00Z",
+                null,
+                admin);
+        Response outside = send(
+                "GET",
+                "/api/v1/admin/audit?action=LOGIN&actorId=" + selected.id() + "&from=2100-01-01T00:00:00Z",
+                null,
+                admin);
+
+        assertThat(matched.status()).isEqualTo(200);
+        assertThat(matched.<List<String>>read("$.content[*].actorId"))
+                .containsOnly(selected.id().toString());
+        assertThat(outside.<List<Object>>read("$.content")).isEmpty();
+    }
+
+    @Test
+    void fromLaterThanToIsRejected() throws Exception {
+        Response response = send(
+                "GET",
+                "/api/v1/admin/audit?from=2026-12-30T00:00:00Z&to=2026-12-29T00:00:00Z",
+                null,
+                token(registered("ADMIN")));
+
+        assertValidation(response, "from");
+    }
+
+    @Test
+    void detailsKeepNestedValuesAndControlCharacters() {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("note", "first\nsecond\t\"quoted\"");
+        details.put("old", Map.of("houseRadius", 100));
+        details.put("new", Map.of("houseRadius", 250, "enabled", true));
+        UUID actor = UUID.randomUUID();
+
+        journal.record(actor, AuditAction.MODEL_PARAMETERS_CHANGED, null, null, details);
+
+        Map<String, Object> stored = events.findAll().stream()
+                .filter(event -> actor.equals(event.getActorId()))
+                .findFirst()
+                .orElseThrow()
+                .getDetails();
+        assertThat(stored.get("note")).isEqualTo("first\nsecond\t\"quoted\"");
+        assertThat(stored.get("old")).isEqualTo(Map.of("houseRadius", 100));
+        assertThat(stored.get("new")).isEqualTo(Map.of("houseRadius", 250, "enabled", true));
+    }
+
+    @Test
+    void expiredRowsAreDeletedWithTheirActor() {
+        UUID expired = UUID.randomUUID();
+        UUID retained = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO audit_log (id, actor_id, action, details, created_at) VALUES
+                (?, ?, 'LOGIN', '{}', now() - interval '91 days'),
+                (?, NULL, 'LOGIN', '{}', now())
+                """, expired, UUID.randomUUID(), retained);
+
+        cleanup.deleteExpired();
+
+        assertThat(jdbc.queryForList("SELECT id FROM audit_log WHERE id IN (?, ?)", UUID.class, expired, retained))
+                .containsExactly(retained);
     }
 
     /** Events of one target user among the latest 100, read through the journal endpoint as an administrator. */
@@ -210,6 +328,23 @@ class AuditLogContractTest extends AbstractIntegrationTest {
         assertThat(journal.status()).isEqualTo(200);
         String filter = "$.content[?(@.targetId == '%s' && @.action == '%s')]".formatted(target, action);
         return JsonPath.read(journal.body(), filter);
+    }
+
+    private List<Map<String, Object>> eventsByActor(UUID actor, String action)
+            throws IOException, InterruptedException {
+        Response journal =
+                send("GET", "/api/v1/admin/audit?size=100&actorId=" + actor, null, token(registered("ADMIN")));
+        assertThat(journal.status()).isEqualTo(200);
+        String filter = "$.content[?(@.actorId == '%s' && @.action == '%s')]".formatted(actor, action);
+        return JsonPath.read(journal.body(), filter);
+    }
+
+    private static void assertValidation(Response response, String field) {
+        assertThat(response.status()).isEqualTo(400);
+        assertThat(response.contentType()).startsWith("application/problem+json");
+        assertThat(response.<String>read("$.type")).isEqualTo("/problems/validation-error");
+        assertThat(response.<List<Map<String, String>>>read("$.errors"))
+                .anySatisfy(error -> assertThat(error).containsEntry("field", field));
     }
 
     private User registered(String role) throws IOException, InterruptedException {
@@ -249,12 +384,16 @@ class AuditLogContractTest extends AbstractIntegrationTest {
             builder.header("Authorization", "Bearer " + accessToken);
         }
         HttpResponse<String> response = HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-        return new Response(response.statusCode(), response.body());
+        return new Response(
+                response.statusCode(),
+                response.headers().firstValue("Content-Type").orElse(""),
+                response.headers().firstValue("Cache-Control").orElse(""),
+                response.body());
     }
 
     private record User(UUID id, String email) {}
 
-    private record Response(int status, String body) {
+    private record Response(int status, String contentType, String cacheControl, String body) {
 
         <T> T read(String path) {
             return JsonPath.read(body, path);
