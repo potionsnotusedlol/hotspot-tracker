@@ -19,8 +19,14 @@ postgis=postgis/postgis:18-3.6@sha256:60f6ad1d21ea86a67d47780b9a0d1e1d200500f62b
 docker image inspect "$toolchain" >/dev/null 2>&1 ||
     printf 'FROM rust:1.101.0\nRUN rustup component add rustfmt clippy\n' | docker build -q -t "$toolchain" - >/dev/null
 docker network inspect "$network" >/dev/null 2>&1 || docker network create "$network" >/dev/null
+# The same init script as in ops/compose creates the two roles in the hotspot database.
 docker start "$database" >/dev/null 2>&1 ||
-    docker run -d --name "$database" --network "$network" -e POSTGRES_PASSWORD=postgres "$postgis" >/dev/null
+    docker run -d --name "$database" --network "$network" \
+        -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=hotspot \
+        -e DB_MIGRATION_USER=hotspot_migrator -e DB_MIGRATION_PASSWORD=migrator-test-secret \
+        -e DB_APP_USER=hotspot_app -e DB_APP_PASSWORD=app-test-secret \
+        -v "$repo/ops/compose/initdb/20-roles.sh:/docker-entrypoint-initdb.d/20-roles.sh:ro" \
+        "$postgis" >/dev/null
 docker start "$redis" >/dev/null 2>&1 ||
     docker run -d --name "$redis" --network "$network" "$redis_image" >/dev/null
 for _ in $(seq 1 30); do
@@ -36,6 +42,8 @@ exec docker run --rm --network "$network" \
     -e CARGO_NET_RETRY=10 \
     -e CARGO_HTTP_MULTIPLEXING=false \
     -e TEST_DATABASE_URL="postgres://postgres:postgres@$database:5432/postgres" \
+    -e TEST_APP_DATABASE_URL="postgres://hotspot_app:app-test-secret@$database:5432/hotspot" \
+    -e TEST_MIGRATION_DATABASE_URL="postgres://hotspot_migrator:migrator-test-secret@$database:5432/hotspot" \
     -e TEST_REDIS_URL="redis://$redis:6379" \
     -w "/work/$crate" \
     "$toolchain" cargo "$@"

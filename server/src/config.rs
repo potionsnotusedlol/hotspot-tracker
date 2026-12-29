@@ -5,6 +5,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use anyhow::Context;
+use sqlx::postgres::PgConnectOptions;
 
 const DAY: u64 = 24 * 60 * 60;
 
@@ -136,6 +137,12 @@ impl Default for MailConfig {
 #[derive(Clone, Debug)]
 pub struct Config {
     pub database_url: String,
+    /// Replaces the user of `database_url`, so that a password needs no URL escaping.
+    pub database_user: Option<String>,
+    pub database_password: Option<String>,
+    /// Role that runs the migrations (NFR-SEC-05); the role of the application when absent.
+    pub migration_user: Option<String>,
+    pub migration_password: Option<String>,
     pub port: u16,
     pub jwt: JwtConfig,
     pub lockout: LockoutConfig,
@@ -157,6 +164,10 @@ impl Config {
     pub fn with_database(database_url: impl Into<String>) -> Self {
         Self {
             database_url: database_url.into(),
+            database_user: None,
+            database_password: None,
+            migration_user: None,
+            migration_password: None,
             port: 8080,
             jwt: JwtConfig::default(),
             lockout: LockoutConfig::default(),
@@ -174,6 +185,10 @@ impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         let database_url = var("DATABASE_URL").context("DATABASE_URL is not set")?;
         let mut config = Self::with_database(database_url);
+        config.database_user = var("DATABASE_USER");
+        config.database_password = var("DATABASE_PASSWORD");
+        config.migration_user = var("DATABASE_MIGRATION_USER");
+        config.migration_password = var("DATABASE_MIGRATION_PASSWORD");
         if let Some(port) = parsed("SERVER_PORT")? {
             config.port = port;
         }
@@ -203,6 +218,31 @@ impl Config {
             }
         }
         Ok(config)
+    }
+
+    /// Connection settings of the application itself.
+    pub fn connect_options(&self) -> anyhow::Result<PgConnectOptions> {
+        let mut options: PgConnectOptions = self
+            .database_url
+            .parse()
+            .context("DATABASE_URL has an invalid value")?;
+        if let Some(user) = &self.database_user {
+            options = options.username(user);
+        }
+        if let Some(password) = &self.database_password {
+            options = options.password(password);
+        }
+        Ok(options)
+    }
+
+    /// Connection settings for the migrations.
+    pub fn migration_options(&self) -> anyhow::Result<PgConnectOptions> {
+        let mut options = self.connect_options()?;
+        if let Some(user) = &self.migration_user {
+            let password = self.migration_password.as_deref().unwrap_or_default();
+            options = options.username(user).password(password);
+        }
+        Ok(options)
     }
 }
 

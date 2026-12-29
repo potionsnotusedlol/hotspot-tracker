@@ -9,6 +9,7 @@ use hotspot_server::maintenance;
 use hotspot_server::reports::service::run_retention_forever;
 use hotspot_server::state::AppState;
 use sqlx::postgres::PgPoolOptions;
+use sqlx::{Connection as _, PgConnection};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -18,11 +19,13 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let config = Config::from_env()?;
+    let mut migration = PgConnection::connect_with(&config.migration_options()?).await?;
+    hotspot_server::MIGRATOR.run(&mut migration).await?;
+    migration.close().await?;
     let pool = PgPoolOptions::new()
         .max_connections(10)
-        .connect(&config.database_url)
+        .connect_with(config.connect_options()?)
         .await?;
-    hotspot_server::MIGRATOR.run(&pool).await?;
 
     let port = config.port;
     let mailer: Arc<dyn Mailer> = if config.mail.host.is_empty() {
