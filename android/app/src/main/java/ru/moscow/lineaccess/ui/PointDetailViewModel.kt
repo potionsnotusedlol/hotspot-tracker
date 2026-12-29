@@ -13,20 +13,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ru.moscow.lineaccess.api.model.AccessPoint
 import ru.moscow.lineaccess.data.CatalogError
-import ru.moscow.lineaccess.data.DayType
 import ru.moscow.lineaccess.data.DetailResult
-import ru.moscow.lineaccess.data.LoadProfile
+import ru.moscow.lineaccess.api.model.LoadProfile
 import ru.moscow.lineaccess.data.MapTile
-import ru.moscow.lineaccess.data.NearbyStop
+import ru.moscow.lineaccess.api.model.NearestStop
 import ru.moscow.lineaccess.data.PointMapTiles
 import ru.moscow.lineaccess.data.PointRepository
 
 data class PointDetailState(
     val id: Long? = null,
     val point: DetailResult<AccessPoint>? = null,
-    val stops: DetailResult<List<NearbyStop>>? = null,
-    val weekday: DetailResult<LoadProfile>? = null,
-    val weekend: DetailResult<LoadProfile>? = null,
+    val stops: DetailResult<List<NearestStop>>? = null,
+    val load: DetailResult<LoadProfile>? = null,
     val canRetry: Boolean = false
 )
 
@@ -67,16 +65,12 @@ class PointDetailViewModel @Inject constructor(
                     mutableState.update { it.copy(stops = stops) }
                 }
                 launch {
-                    val weekday = repository.getLoad(id, DayType.WEEKDAY)
-                    mutableState.update { it.copy(weekday = weekday) }
-                }
-                launch {
-                    val weekend = repository.getLoad(id, DayType.WEEKEND)
-                    mutableState.update { it.copy(weekend = weekend) }
+                    val load = repository.getLoad(id)
+                    mutableState.update { it.copy(load = load) }
                 }
             }
             val current = state.value
-            val failures = listOf(current.point, current.stops, current.weekday, current.weekend)
+            val failures = listOf(current.point, current.stops, current.load)
                 .filterIsInstance<DetailResult.Error>().map { it.failure }
             if (failures.any { it.reason in retryableErrors }) {
                 delay(failures.maxOf { it.retryAfterSeconds } * 1_000L)

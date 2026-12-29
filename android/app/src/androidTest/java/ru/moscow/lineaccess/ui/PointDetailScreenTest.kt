@@ -9,19 +9,15 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import kotlinx.serialization.json.Json
 import org.junit.Rule
 import org.junit.Test
 import ru.moscow.lineaccess.api.model.AccessPoint
-import ru.moscow.lineaccess.api.model.AccessPointStatus
-import ru.moscow.lineaccess.api.model.GeoPoint
-import ru.moscow.lineaccess.api.model.TransportType
+import ru.moscow.lineaccess.api.model.LoadProfile
+import ru.moscow.lineaccess.api.model.NearestStop
 import ru.moscow.lineaccess.data.CatalogError
 import ru.moscow.lineaccess.data.CatalogResult
-import ru.moscow.lineaccess.data.DayType
 import ru.moscow.lineaccess.data.DetailResult
-import ru.moscow.lineaccess.data.HourEstimate
-import ru.moscow.lineaccess.data.LoadProfile
-import ru.moscow.lineaccess.data.NearbyStop
 import ru.moscow.lineaccess.data.PointSummary
 
 class PointDetailScreenTest {
@@ -37,9 +33,8 @@ class PointDetailScreenTest {
                         state = PointDetailState(
                             id = point.id,
                             point = DetailResult.Data(point),
-                            stops = DetailResult.Data(listOf(NearbyStop("Парк", listOf(TransportType.BUS), 130))),
-                            weekday = profile(DayType.WEEKDAY),
-                            weekend = profile(DayType.WEEKEND)
+                            stops = DetailResult.Data(listOf(stop)),
+                            load = DetailResult.Data(profile)
                         ),
                         onBack = { selected = null },
                         onRetry = {},
@@ -54,6 +49,8 @@ class PointDetailScreenTest {
         }
         compose.onNodeWithText(point.name).performScrollTo().performClick()
         compose.onNodeWithText("Основные данные").assertIsDisplayed()
+        compose.onNodeWithText("ЦАО").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Якиманка").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Открыть на карте").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Парк · 130 м").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Будни").performScrollTo().assertIsDisplayed()
@@ -77,13 +74,27 @@ class PointDetailScreenTest {
         compose.onNodeWithText("Раздел доступен после входа.").performScrollTo().assertIsDisplayed()
     }
 
-    private fun profile(day: DayType) = DetailResult.Data(
-        LoadProfile(day, (0..23).map { HourEstimate(it, if (it == 2) null else it.toDouble()) })
-    )
+    private fun hours(load: Double) = (0..23).joinToString(",", "[", "]") {
+        """{"hour":$it,"load":$load,"level":"LOW"}"""
+    }
 
-    private val point = AccessPoint(
-        id = 1001, name = "Точка у парка", address = "Крымский Вал, 9с9",
-        borough = "ЦАО", district = "Якиманка", location = GeoPoint(55.731513, 37.603104),
-        status = AccessPointStatus.ACTIVE
-    )
+    private val profile = Json.decodeFromString<LoadProfile>("""
+        {"weekday":${hours(3.0)},"weekend":${hours(5.0)},
+         "thresholds":{"lowMax":18.0,"mediumMax":55.0},"modelVersion":"1",
+         "calculatedAt":"2026-12-01T03:00:00Z"}
+    """)
+
+    private val stop = Json.decodeFromString<NearestStop>("""
+        {"id":17,"name":"Парк","types":["BUS"],"distanceM":130,"location":{"lat":55.73,"lon":37.60},
+         "routes":["А913"],"line":null,"exitName":null}
+    """)
+
+    private val point = Json.decodeFromString<AccessPoint>("""
+        {"id":1001,"name":"Точка у парка","address":"Крымский Вал, 9с9",
+         "admArea":{"id":1,"name":"Центральный административный округ","shortName":"ЦАО"},
+         "district":{"id":11,"name":"Якиманка"},"location":{"lat":55.731513,"lon":37.603104},
+         "status":"ACTIVE","accessPointCount":1,"coverageRadiusM":50,
+         "externalId":"276298117","networkName":"Moscow_WiFi_Free","accessType":"открытая сеть",
+         "sourceUpdatedAt":"2025-06-09"}
+    """)
 }

@@ -24,6 +24,7 @@
     <string name="point_address">Адрес</string>
     <string name="point_borough">Округ</string>
     <string name="point_district">Район</string>
+    <string name="point_area_unknown">Не указан</string>
     <string name="point_status">Состояние</string>
     <string name="point_active">Активна</string>
     <string name="point_inactive">Неактивна</string>
@@ -53,12 +54,11 @@
     <string name="point_mcd">МЦД</string>
     <string name="point_metro">Метро</string>
     <string name="point_hourly">Нагрузка по часам</string>
-    <string name="point_estimate_note">Расчётная оценка, чел. на точку. Время московское.</string>
+    <string name="point_estimate_note">Расчётная оценка, чел. на физическую точку доступа. Время московское.</string>
     <string name="point_weekday">Будни</string>
     <string name="point_weekend">Выходные</string>
     <string name="point_profile_loading">Загружаем профиль нагрузки…</string>
     <string name="point_profile_empty">Оценка нагрузки пока отсутствует.</string>
-    <string name="point_hour_missing">нет данных</string>
     <string name="point_peak">Пик в %1$s · %2$s чел.</string>
     <string name="point_chart_description">График расчётной нагрузки по часам. %1$s</string>
     <string name="point_show_hours">Показать значения по часам</string>

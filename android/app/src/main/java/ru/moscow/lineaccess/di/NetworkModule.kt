@@ -19,8 +19,6 @@ import ru.moscow.lineaccess.data.CatalogError
 import ru.moscow.lineaccess.data.CatalogRepository
 import ru.moscow.lineaccess.data.CatalogResult
 import ru.moscow.lineaccess.data.NetworkCatalogRepository
-import ru.moscow.lineaccess.data.PointContractCompatibility
-import ru.moscow.lineaccess.data.PointDetailsApi
 import ru.moscow.lineaccess.data.PointRepository
 
 @Module
@@ -44,20 +42,30 @@ object NetworkModule {
     @Provides
     @Singleton
     fun pointRepository(@Named("baseUrl") baseUrl: String): PointRepository {
-        val backend = baseUrl.takeIf { it.isNotEmpty() }?.let(::retrofit)
         val localMock = BuildConfig.CARD_MOCK_AUTH && URI(baseUrl).host in setOf("10.0.2.2", "127.0.0.1")
-        return PointRepository(
-            backend?.create(AccessPointsApi::class.java),
-            backend?.create(PointDetailsApi::class.java),
-            json,
-            mockAuthorization = if (localMock) "Bearer prism-example" else null
-        )
+        val backend = baseUrl.takeIf { it.isNotEmpty() }
+            ?.let { retrofit(it, localMock).create(AccessPointsApi::class.java) }
+        return PointRepository(backend, json)
     }
 
-    private fun retrofit(baseUrl: String): Retrofit = Retrofit.Builder()
+    private fun retrofit(baseUrl: String, mockAuthorization: Boolean = false): Retrofit {
+        val client = OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS)
+        if (mockAuthorization) {
+            client.addInterceptor { chain ->
+                val request = chain.request()
+                val path = request.url.encodedPath
+                val protectedDetail = path.startsWith("/api/v1/access-points/") &&
+                    (path.endsWith("/nearest-stops") || path.endsWith("/load"))
+                val authorizedRequest = if (protectedDetail) {
+                    request.newBuilder().header("Authorization", "Bearer prism-example").build()
+                } else request
+                chain.proceed(authorizedRequest)
+            }
+        }
+        return Retrofit.Builder()
             .baseUrl(baseUrl.trimEnd('/') + "/")
-            .client(OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build())
-            .addConverterFactory(PointContractCompatibility(json))
+            .client(client.build())
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
+    }
 }

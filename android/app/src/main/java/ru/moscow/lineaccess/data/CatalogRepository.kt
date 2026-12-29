@@ -31,8 +31,9 @@ internal class NetworkCatalogRepository(
         json = json,
         onFailure = { it },
         onSuccess = { page ->
-            if (page.totalElements < 0) CatalogResult.Failure(CatalogError.INVALID_RESPONSE)
-            else CatalogResult.Count(page.totalElements, page.content.map {
+            val total = page.totalElements
+            if (total == null || total < 0) CatalogResult.Failure(CatalogError.INVALID_RESPONSE)
+            else CatalogResult.Count(total, page.content.map {
                 PointSummary(it.id, it.name, it.address)
             })
         },
