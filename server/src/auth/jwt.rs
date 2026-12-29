@@ -240,7 +240,11 @@ mod tests {
         let other = self::service();
         let foreign = other.issue(&principal()).unwrap();
         for token in [foreign.as_str(), "", "   ", "not-a-jwt", "a.b.c"] {
-            assert_eq!(refusal(&service, token), ErrorCode::InvalidToken, "{token:?}");
+            assert_eq!(
+                refusal(&service, token),
+                ErrorCode::InvalidToken,
+                "{token:?}"
+            );
         }
     }
 

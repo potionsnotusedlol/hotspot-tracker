@@ -60,10 +60,8 @@ async fn app_with(token: (StatusCode, &'static str), info: Value) -> (TestApp, A
         .route(
             "/info",
             get(|State(fake): State<Fake>, headers: HeaderMap| async move {
-                fake.seen.lock().unwrap().authorization = headers[header::AUTHORIZATION]
-                    .to_str()
-                    .unwrap()
-                    .to_owned();
+                fake.seen.lock().unwrap().authorization =
+                    headers[header::AUTHORIZATION].to_str().unwrap().to_owned();
                 Json(fake.info)
             }),
         )
@@ -237,7 +235,10 @@ async fn a_state_belongs_to_its_provider_and_browser() {
     );
 
     // None of the attempts above has spent the state.
-    assert_eq!(callback(&app, "google", &state).await.status, StatusCode::OK);
+    assert_eq!(
+        callback(&app, "google", &state).await.status,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
