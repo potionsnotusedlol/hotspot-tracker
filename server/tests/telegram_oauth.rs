@@ -169,10 +169,83 @@ async fn forged_state_and_unconfirmed_email_are_refused() {
         oauth_app(json!({ "sub": "1", "email": "a@example.com", "email_verified": false })).await;
     assert_problem(
         &sign_in(&app, Some("forged")).await,
-        401,
+        400,
         "INVALID_OAUTH_STATE",
     );
-    assert_problem(&sign_in(&app, None).await, 403, "FORBIDDEN");
+    assert_problem(&sign_in(&app, None).await, 403, "EMAIL_NOT_VERIFIED");
+}
+
+/// Starts the flow and calls back with the given query, where `{state}` stands for the state.
+async fn callback(app: &TestApp, query: &str) -> (common::Reply, String) {
+    let start = app.get("/api/v1/auth/oauth/google/start", None).await;
+    let state = start.body["state"].as_str().unwrap().to_owned();
+    let query = query.replace("{state}", &state);
+    let reply = app
+        .send_with_cookie(
+            &format!("/api/v1/auth/oauth/google/callback?{query}"),
+            &format!("oauth_state={state}"),
+        )
+        .await;
+    (reply, state)
+}
+
+async fn replay(app: &TestApp, state: &str) -> common::Reply {
+    app.send_with_cookie(
+        &format!("/api/v1/auth/oauth/google/callback?code=abc&state={state}"),
+        &format!("oauth_state={state}"),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_refusal_or_a_missing_code_spends_the_state() {
+    let app =
+        oauth_app(json!({ "sub": "1", "email": "a@example.com", "email_verified": true })).await;
+
+    let (refused, state) = callback(&app, "error=access_denied&state={state}").await;
+    assert_problem(&refused, 400, "OAUTH_DENIED");
+    assert_problem(&replay(&app, &state).await, 400, "INVALID_OAUTH_STATE");
+
+    let (missing, state) = callback(&app, "state={state}").await;
+    assert_problem(&missing, 400, "VALIDATION_ERROR");
+    assert_eq!(missing.body["type"], "/problems/validation-error");
+    assert!(missing.body["errors"]["code"].is_string());
+    assert_problem(&replay(&app, &state).await, 400, "INVALID_OAUTH_STATE");
+}
+
+#[tokio::test]
+async fn overlong_callback_parameters_are_rejected_before_the_state_is_spent() {
+    let app =
+        oauth_app(json!({ "sub": "1", "email": "a@example.com", "email_verified": true })).await;
+    for (name, length) in [("state", 513), ("code", 2049), ("error", 129)] {
+        let query = match name {
+            "state" => format!("state={}", "x".repeat(length)),
+            _ => format!("state={{state}}&{name}={}", "x".repeat(length)),
+        };
+        let (reply, state) = callback(&app, &query).await;
+        assert_problem(&reply, 400, "VALIDATION_ERROR");
+        assert!(reply.body["errors"][name].is_string(), "{}", reply.body);
+        assert_eq!(replay(&app, &state).await.status, StatusCode::OK, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn each_oauth_operation_is_limited_to_thirty_requests_per_client() {
+    let app = oauth_app(json!({ "sub": "1" })).await;
+    for path in [
+        "/api/v1/auth/oauth/google/start",
+        "/api/v1/auth/oauth/google/callback",
+    ] {
+        for _ in 0..30 {
+            assert_ne!(
+                app.get(path, None).await.status,
+                StatusCode::TOO_MANY_REQUESTS
+            );
+        }
+        let limited = app.get(path, None).await;
+        assert_problem(&limited, 429, "RATE_LIMIT");
+        assert!(limited.headers.contains_key(header::RETRY_AFTER));
+    }
 }
 
 #[tokio::test]

@@ -4,12 +4,13 @@
 #![allow(dead_code)]
 
 use std::str::FromStr as _;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
-use hotspot_server::auth::mail::Mailer;
+use hotspot_server::auth::mail::{Kind, Mailer};
 use hotspot_server::config::Config;
 use hotspot_server::ports::Ports;
 use hotspot_server::state::AppState;
@@ -22,27 +23,33 @@ pub const PASSWORD: &str = "correct-horse-battery";
 
 /// Remembers the mail instead of sending it.
 #[derive(Default)]
-pub struct Outbox(Mutex<Vec<(String, String, String)>>);
+pub struct Outbox {
+    sent: Mutex<Vec<(String, Kind, String)>>,
+    /// Makes every delivery fail.
+    pub broken: AtomicBool,
+}
 
 impl Outbox {
-    /// Tokens sent to the address with this subject, oldest first.
-    pub fn tokens(&self, email: &str, subject: &str) -> Vec<String> {
-        self.0
+    /// Tokens sent to the address in this kind of message, oldest first.
+    pub fn tokens(&self, email: &str, kind: &str) -> Vec<String> {
+        self.sent
             .lock()
             .unwrap()
             .iter()
-            .filter(|mail| mail.0 == email && mail.1 == subject)
+            .filter(|mail| mail.0 == email && mail.1.as_str() == kind)
             .map(|mail| mail.2.clone())
             .collect()
     }
 }
 
 impl Mailer for Outbox {
-    fn send(&self, email: &str, subject: &str, text: &str) {
-        self.0
+    fn send(&self, email: &str, kind: Kind, token: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.broken.load(Ordering::SeqCst), "relay is down");
+        self.sent
             .lock()
             .unwrap()
-            .push((email.into(), subject.into(), text.into()));
+            .push((email.into(), kind, token.into()));
+        Ok(())
     }
 }
 
@@ -93,6 +100,9 @@ impl TestApp {
 
         let mut config = Config::with_database(server);
         config.reports_dir = std::env::temp_dir().join(&name);
+        config.redis_url = std::env::var("TEST_REDIS_URL").expect("TEST_REDIS_URL is not set");
+        // Tests share one Redis, so each one counts its requests under its own keys.
+        config.redis_prefix = format!("{name}:");
         configure(&mut config);
         let outbox = Arc::new(Outbox::default());
         let state = AppState::with_ports(pool.clone(), config, outbox.clone(), ports).unwrap();
@@ -136,6 +146,8 @@ impl TestApp {
 
     async fn reply(&self, request: Request<Body>) -> Reply {
         let response = self.router.clone().oneshot(request).await.unwrap();
+        // Mail is delivered after the response, so tests look at the outbox once it has been sent.
+        self.state.mail.flush().await;
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();

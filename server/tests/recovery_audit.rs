@@ -2,8 +2,12 @@
 
 mod common;
 
-use axum::http::{Method, StatusCode};
+use std::sync::atomic::Ordering;
+
+use axum::http::{Method, StatusCode, header};
 use common::{PASSWORD, Reply, TestApp, assert_problem};
+use hotspot_server::auth::telegram;
+use hotspot_server::maintenance;
 use serde_json::{Value, json};
 
 const NEW_PASSWORD: &str = "another-long-password";
@@ -187,7 +191,11 @@ async fn role_change_is_recorded_and_revokes_old_tokens() {
 
     let journal = app.get("/api/v1/admin/audit", Some(&admin)).await.body;
     assert_eq!(journal["content"][0]["action"], "ROLE_CHANGED");
-    assert_eq!(journal["content"][0]["detail"], "USER -> ANALYST");
+    assert_eq!(
+        journal["content"][0]["details"],
+        json!({ "from": "USER", "to": "ANALYST" })
+    );
+    assert_eq!(journal["content"][0]["targetType"], "USER");
     assert_eq!(journal["content"][0]["targetId"], user["id"]);
     assert_eq!(journal["size"], 20);
     assert_eq!(journal["totalElements"], 3);
@@ -222,9 +230,243 @@ async fn only_an_administrator_reads_the_journal() {
         403,
         "FORBIDDEN",
     );
-    let clamped = app.get("/api/v1/admin/audit?size=500", Some(&admin)).await;
-    assert_eq!(clamped.body["size"], 100);
-    let bad = app.get("/api/v1/admin/audit?page=x", Some(&admin)).await;
-    assert_problem(&bad, 400, "VALIDATION_FAILED");
-    assert!(bad.body["errors"]["page"].is_string());
+    let allowed = app.get("/api/v1/admin/audit", Some(&admin)).await;
+    assert_eq!(allowed.status, StatusCode::OK, "{}", allowed.body);
+}
+
+#[tokio::test]
+async fn journal_parameters_are_validated_instead_of_being_clamped() {
+    let app = TestApp::start().await;
+    let admin = app.admin_token().await;
+    for (query, field) in [
+        ("page=-1", "page"),
+        ("page=10001", "page"),
+        ("page=x", "page"),
+        ("size=0", "size"),
+        ("size=101", "size"),
+        ("action=login", "action"),
+        ("action=", "action"),
+        ("actorId=nobody", "actorId"),
+        ("from=yesterday", "from"),
+        ("to=2026-12-30", "to"),
+        ("from=2026-12-30T00:00:00Z&to=2026-12-29T00:00:00Z", "from"),
+    ] {
+        let reply = app
+            .get(&format!("/api/v1/admin/audit?{query}"), Some(&admin))
+            .await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{query}");
+        assert_eq!(reply.headers[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            reply.headers[header::CONTENT_TYPE],
+            "application/problem+json"
+        );
+        assert_eq!(reply.body["type"], "/problems/validation-error", "{query}");
+        assert_eq!(reply.body["instance"], "/api/v1/admin/audit");
+        assert_eq!(reply.body["errors"][0]["field"], field, "{query}");
+    }
+    let empty = app
+        .get("/api/v1/admin/audit?page=&size=", Some(&admin))
+        .await;
+    assert_eq!(empty.status, StatusCode::OK, "{}", empty.body);
+    assert_eq!(empty.headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(empty.body["size"], 20);
+}
+
+#[tokio::test]
+async fn journal_is_filtered_by_action_actor_and_period() {
+    let app = TestApp::start().await;
+    let admin = app.admin_token().await;
+    let user = app.register("user@example.com").await.body["id"].clone();
+    app.login("user@example.com", PASSWORD).await;
+    let journal = |query: String| {
+        let path = format!("/api/v1/admin/audit?{query}");
+        let (app, admin) = (&app, &admin);
+        async move { app.get(&path, Some(admin)).await.body }
+    };
+    let id = user.as_str().unwrap();
+
+    let matched = journal(format!(
+        "action=LOGIN&actorId={id}&from=2020-01-01T00:00:00Z&to=2100-01-01T03:00:00%2B03:00"
+    ))
+    .await;
+    assert_eq!(matched["totalElements"], 1, "{matched}");
+    assert_eq!(matched["content"][0]["actorId"], user);
+    assert_eq!(matched["content"][0]["targetType"], Value::Null);
+    assert_eq!(matched["content"][0]["targetId"], Value::Null);
+    assert_eq!(matched["content"][0]["details"], json!({}));
+    assert!(matched["content"][0]["createdAt"].is_string());
+
+    for query in [
+        format!("actorId={id}&from=2100-01-01T00:00:00Z"),
+        format!("actorId={id}&to=2020-01-01T00:00:00Z"),
+        format!("actorId={id}&action=ROLE_CHANGED"),
+    ] {
+        assert_eq!(journal(query).await["totalElements"], 0);
+    }
+    let second_page = journal("size=1&page=1".into()).await;
+    assert_eq!(second_page["totalElements"], 2);
+    assert_eq!(second_page["totalPages"], 2);
+    assert_eq!(second_page["content"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn expired_journal_entries_are_deleted_with_their_actor() {
+    let app = TestApp::start().await;
+    sqlx::query(
+        "INSERT INTO audit_log (actor_id, action, created_at) VALUES \
+         (gen_random_uuid(), 'LOGIN', now() - interval '91 days'), (NULL, 'LOGIN', now() - interval '89 days')",
+    )
+    .execute(&app.pool)
+    .await
+    .unwrap();
+
+    maintenance::run_once(&app.pool, app.state.config.audit_retention)
+        .await
+        .unwrap();
+
+    assert_eq!(app.count("SELECT count(*) FROM audit_log").await, 1);
+    assert_eq!(
+        app.count("SELECT count(*) FROM audit_log WHERE actor_id IS NULL")
+            .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_reset_lifts_the_lock_drops_telegram_and_is_recorded() {
+    let app = TestApp::start().await;
+    app.register("user@example.com").await;
+    let session = app.login("user@example.com", PASSWORD).await.body;
+    let user = uuid::Uuid::parse_str(session["id"].as_str().unwrap()).unwrap();
+    let linked = telegram::issue(&app.state, user, Some(PASSWORD.into()))
+        .await
+        .unwrap();
+    telegram::confirm(&app.state, &linked.code, 42)
+        .await
+        .unwrap();
+    let pending = telegram::issue(&app.state, user, Some(PASSWORD.into()))
+        .await
+        .unwrap();
+    forgot(&app, "user@example.com").await;
+    for _ in 0..5 {
+        app.login("user@example.com", "incorrect-horse-battery")
+            .await;
+    }
+    assert_problem(
+        &app.login("user@example.com", PASSWORD).await,
+        429,
+        "LOGIN_LOCKED",
+    );
+    let token = app
+        .outbox
+        .tokens("user@example.com", "reset-password")
+        .remove(0);
+
+    assert_eq!(
+        reset(&app, &token, NEW_PASSWORD).await.status,
+        StatusCode::NO_CONTENT
+    );
+
+    assert_eq!(app.count("SELECT count(*) FROM login_throttle").await, 0);
+    assert_eq!(app.count("SELECT count(*) FROM telegram_account").await, 0);
+    let refused = telegram::confirm(&app.state, &pending.code, 43)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.status, 401);
+    assert_eq!(
+        app.count(
+            "SELECT count(*) FROM audit_log WHERE action = 'PASSWORD_RESET' \
+             AND target_type = 'user' AND target_id = actor_id::text AND details = '{}'"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        app.outbox
+            .tokens("user@example.com", "password-changed")
+            .len(),
+        1
+    );
+    assert_eq!(
+        app.login("user@example.com", NEW_PASSWORD).await.status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn a_disabled_user_cannot_refresh_and_keeps_the_token() {
+    let app = TestApp::start().await;
+    app.register("user@example.com").await;
+    let session = app.login("user@example.com", PASSWORD).await.body;
+    let body = json!({ "refreshToken": session["refreshToken"] });
+    let set_enabled = |enabled: bool| {
+        sqlx::query("UPDATE app_user SET enabled = $1")
+            .bind(enabled)
+            .execute(&app.pool)
+    };
+
+    set_enabled(false).await.unwrap();
+    let refused = app.post("/api/v1/auth/refresh", body.clone()).await;
+    assert_problem(&refused, 403, "USER_DISABLED");
+    set_enabled(true).await.unwrap();
+    let refreshed = app.post("/api/v1/auth/refresh", body).await;
+    assert_eq!(refreshed.status, StatusCode::OK, "{}", refreshed.body);
+}
+
+#[tokio::test]
+async fn recovery_requests_are_limited_per_client_and_invalid_bodies_count() {
+    let app = TestApp::start().await;
+    for (path, limit, window) in [
+        ("/api/v1/auth/email/verify", 30, 900),
+        ("/api/v1/auth/password/forgot", 10, 3600),
+        ("/api/v1/auth/password/reset", 30, 900),
+    ] {
+        for _ in 0..limit {
+            assert_problem(&app.post(path, json!({})).await, 400, "VALIDATION_FAILED");
+        }
+        let limited = app.post(path, json!({})).await;
+        assert_problem(&limited, 429, "RATE_LIMIT");
+        let seconds: u64 = limited.headers[header::RETRY_AFTER]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((1..=window).contains(&seconds), "{path}: {seconds}");
+    }
+    // Other operations of the same client are not affected.
+    assert_eq!(
+        app.register("user@example.com").await.status,
+        StatusCode::CREATED
+    );
+}
+
+#[tokio::test]
+async fn recovery_fails_closed_without_redis() {
+    let app = TestApp::start_with(|config| config.redis_url = "redis://127.0.0.1:1".into()).await;
+    assert_problem(
+        &forgot(&app, "user@example.com").await,
+        500,
+        "INTERNAL_ERROR",
+    );
+    assert_eq!(
+        app.get("/actuator/health", None).await.body["status"],
+        "DOWN"
+    );
+}
+
+#[tokio::test]
+async fn a_failing_mail_relay_does_not_change_the_answers() {
+    let app = TestApp::start().await;
+    app.outbox.broken.store(true, Ordering::SeqCst);
+    assert_eq!(
+        app.register("user@example.com").await.status,
+        StatusCode::CREATED
+    );
+    for email in ["user@example.com", "nobody@example.com"] {
+        assert_eq!(forgot(&app, email).await.status, StatusCode::NO_CONTENT);
+    }
+    assert_eq!(
+        app.login("user@example.com", PASSWORD).await.status,
+        StatusCode::OK
+    );
 }
