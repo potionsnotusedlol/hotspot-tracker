@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * FR-IMP-07 (#106). Enriches validated locations by a spatial join against a consistent
- * snapshot of admin_okrug and district MultiPolygon geometries (FR-DB-02, PR #97).
+ * snapshot of adm_area and district MultiPolygon geometries (FR-DB-02, PR #97).
  * FR-IMP-05 owns the decision to skip a location outside Moscow. An unresolved ID alone
  * is not evidence that the point is outside the city.
  */
@@ -17,7 +17,7 @@ public interface AdministrativeAreaResolver {
     /** Reason for the most specific level resolved, or for leaving a level unresolved. */
     enum Match {
         DISTRICT,
-        OKRUG_ONLY,
+        ADM_AREA_ONLY,
         NO_MATCH,
         AMBIGUOUS
     }
@@ -26,22 +26,22 @@ public interface AdministrativeAreaResolver {
      * Administrative IDs resolved for one input point.
      *
      * @param sourceLine unchanged physical start line, including headers
-     * @param okrugId positive admin_okrug.id when uniquely known, otherwise null
+     * @param admAreaId positive adm_area.id when uniquely known, otherwise null
      * @param districtId positive district.id only for DISTRICT, otherwise null
      * @param match resolution outcome, independent of validation and rejection counters
      */
-    record Area(long sourceLine, Integer okrugId, Integer districtId, Match match) {}
+    record Area(long sourceLine, Integer admAreaId, Integer districtId, Match match) {}
 
     /**
      * Include every component of each MultiPolygon and respect interior holes.
      * Resolve one bounded batch by spatial join in SRID 4326. Preserve input order and repeated
      * coordinates. The caller supplies batches rather than accumulating the file.
      *
-     * <p>Proposed boundary policy for review with FR-IMP-05: use polygon containment including
-     * the boundary. A unique district must belong to the unique matching okrug. Without a district
-     * use OKRUG_ONLY for a unique okrug. Without any match use NO_MATCH with both IDs null.
+     * <p>Use polygon containment including
+     * the boundary. A unique district must belong to the unique matching administrative area. Without a district
+     * use ADM_AREA_ONLY for a unique administrative area. Without any match use NO_MATCH with both IDs null.
      * For multiple districts keep only a unique consistent parent. For conflicting parents,
-     * an inconsistent hierarchy or multiple okrugs keep neither ID. Report both cases as AMBIGUOUS.
+     * an inconsistent hierarchy or multiple administrative areas keep neither ID. Report both cases as AMBIGUOUS.
      * Never choose a polygon by database row order. Source labels and fallback rules are outside
      * this lookup. Missing or unusable reference data is a job error, not a batch of NO_MATCH rows.
      *
