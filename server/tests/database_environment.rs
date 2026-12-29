@@ -148,17 +148,27 @@ async fn a_point_is_stored_with_srid_4326_and_longitude_first() {
     probe.drop().await;
 }
 
+/// User, password and the rest of a `postgres://user:password@host:port/database` address.
+fn credentials(variable: &str) -> (String, String, String) {
+    let address = url(variable);
+    let (scheme, rest) = address.split_once("://").unwrap();
+    let (login, host_and_database) = rest.rsplit_once('@').unwrap();
+    let (user, password) = login.split_once(':').unwrap();
+    let bare = format!("{scheme}://{host_and_database}");
+    (user.into(), password.into(), bare)
+}
+
 /// The server connects the way `ops/compose` configures it: the credentials are apart from the
 /// address, and the migrations run under their own role.
 #[tokio::test]
 async fn the_server_migrates_with_one_role_and_works_with_the_other() {
-    let address = url("TEST_APP_DATABASE_URL");
-    let (_, host_and_database) = address.split_once('@').unwrap();
-    let mut config = Config::with_database(format!("postgres://{host_and_database}"));
-    config.database_user = Some("hotspot_app".into());
-    config.database_password = Some("app-test-secret".into());
-    config.migration_user = Some("hotspot_migrator".into());
-    config.migration_password = Some("migrator-test-secret".into());
+    let (user, password, address) = credentials("TEST_APP_DATABASE_URL");
+    let (migration_user, migration_password, _) = credentials("TEST_MIGRATION_DATABASE_URL");
+    let mut config = Config::with_database(address);
+    config.database_user = Some(user);
+    config.database_password = Some(password);
+    config.migration_user = Some(migration_user.clone());
+    config.migration_password = Some(migration_password);
 
     let mut migration = PgConnection::connect_with(&config.migration_options().unwrap())
         .await
@@ -178,5 +188,5 @@ async fn the_server_migrates_with_one_role_and_works_with_the_other() {
             .fetch_one(&mut application)
             .await
             .unwrap();
-    assert_eq!(owner, "hotspot_migrator");
+    assert_eq!(owner, migration_user);
 }
