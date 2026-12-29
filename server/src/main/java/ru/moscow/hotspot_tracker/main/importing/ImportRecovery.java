@@ -15,6 +15,7 @@ import java.util.UUID;
  * updates even when unchanged. Never reuse duplicate state across new jobs. Concurrent submission
  * of the same unfinished dataset is refused by the journal. Recovery uses the existing job ID.
  */
+@FunctionalInterface
 public interface ImportRecovery {
     /** First stage actually resumed, or the reason this call did no work. */
     enum Outcome {
@@ -31,11 +32,12 @@ public interface ImportRecovery {
      * slot. Prevent a stale worker from committing after ownership changes. PENDING stays queued,
      * DONE and FAILED stay terminal (NOT_INTERRUPTED). An unknown ID returns UNKNOWN_JOB.
      *
-     * <p>Proposed recovery unit: a committed stage. If READING or MERGING was interrupted before
+     * <p>Recover from the last committed stage. If READING or MERGING was interrupted before
      * the merge commit, reopen the immutable original input with the same dataset, format and
      * mapping. Replay from the start with bounded memory. Replace this attempt's staging,
      * duplicate tracking, rejection entries and progress without double counting. Preserve
-     * source lines, job identity and other jobs. Only publish a consistent progress snapshot.
+     * source lines, job identity and other jobs. Keep published progress unchanged until replay
+     * reaches the saved input position and reproduces its counters. Never add replayed counts twice.
      *
      * <p>The target upsert, inserted and updated counts and transition to RECALCULATING commit
      * together. Resolve an uncertain commit from durable state before retrying. After that commit
@@ -43,8 +45,9 @@ public interface ImportRecovery {
      * counts. Mark DONE only after successful recalculation and reconciled counters. Repeated
      * interruptions follow the same rules. Never infer a successful merge from a file name.
      *
-     * <p>Durable source identity, attempt isolation and ownership coordination require agreement
-     * before implementation. Missing or changed input before merge must fail safely without
+     * <p>Use the immutable source reference and settings persisted for this job. Fence all writes
+     * with the current worker generation, including publication after recalculation.
+     * Missing or changed input before merge must fail safely without
      * modifying target rows. On a permanent failure record FAILED at the affected stage with a
      * safe reason. A failure during recalculation preserves the committed rows and previous
      * published calculations. Release ownership on exit or allow safe reclaim after a crash.
