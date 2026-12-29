@@ -70,7 +70,8 @@ public interface ImportJobJournal {
     /** Atomically starts the oldest pending job in READING. Empty if busy or no job is pending. */
     Optional<Summary> claimNext() throws SQLException;
 
-    /** Sets monotonic READING counters. Replaying the same snapshot has no additional effect. */
+    /** Sets monotonic READING counters. During replay retain the last published counts until
+     * the worker reproduces them. Replaying the same snapshot has no additional effect. */
     void recordProgress(UUID id, Progress progress) throws SQLException;
 
     /** Moves RUNNING from READING to MERGING after the last input record. */
@@ -88,7 +89,8 @@ public interface ImportJobJournal {
     /** Mark a running job FAILED after rollback. Keep the failed stage and any committed counts. */
     void fail(UUID id, String safeReason) throws SQLException;
 
-    /** Returns details or empty if the job is unknown. */
+    /** Returns details or empty if the job is unknown. Safe diagnostics and counts survive
+     * the 30-day expiry of downloadable source rows. */
     Optional<Details> find(UUID id) throws SQLException;
 
     /** Lists permanent journal entries matching both optional filters, newest first. An absent filter
