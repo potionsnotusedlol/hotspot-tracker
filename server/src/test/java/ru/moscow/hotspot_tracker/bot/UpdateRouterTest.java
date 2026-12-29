@@ -57,7 +57,7 @@ class UpdateRouterTest {
 
     @ParameterizedTest
     @NullAndEmptySource
-    @ValueSource(strings = {"   ", "привет", "/unknown", "/", "/ help", "/helpme", "help"})
+    @ValueSource(strings = {"   ", "привет", "/unknown", "/", "/ help", "/helpme", "help", "/@", "/@lineaccess_bot"})
     void anythingElseGetsAHint(String text) {
         assertThat(router.reply(1, text)).isEqualTo(UpdateRouter.HINT);
     }

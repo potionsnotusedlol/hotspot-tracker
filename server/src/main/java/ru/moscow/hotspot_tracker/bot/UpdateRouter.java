@@ -66,6 +66,12 @@ public class UpdateRouter {
                 .build();
     }
 
+    // "help@name_of_the_bot" is "help"
+    private static String commandName(String word) {
+        int at = word.indexOf('@');
+        return (at < 0 ? word : word.substring(0, at)).toLowerCase(Locale.ROOT);
+    }
+
     // Whatever a command throws, the chat gets an answer without details
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
     String reply(long chatId, String text) {
@@ -74,8 +80,7 @@ public class UpdateRouter {
             return HINT;
         }
         String[] parts = message.substring(1).split("\\s+", 2);
-        // "/help@name_of_the_bot" is "/help"
-        String name = parts[0].split("@", 2)[0].toLowerCase(Locale.ROOT);
+        String name = commandName(parts[0]);
         CommandHandler handler = handlers.get(name);
         if (handler == null) {
             return HINT;
