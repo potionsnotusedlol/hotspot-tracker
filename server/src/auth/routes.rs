@@ -169,7 +169,11 @@ async fn login(
         }
     };
     if !user.enabled {
-        return Err(ApiError::new(403, ErrorCode::UserDisabled, "User is disabled."));
+        return Err(ApiError::new(
+            403,
+            ErrorCode::UserDisabled,
+            "User is disabled.",
+        ));
     }
     if state.config.require_email_verification && !user.email_verified {
         return Err(ApiError::new(
@@ -215,10 +219,18 @@ async fn refresh_tokens(
     let user = users::find_by_id(&state.pool, rotated.user_id)
         .await?
         .ok_or_else(|| {
-            ApiError::new(401, ErrorCode::InvalidRefreshToken, "Refresh token is invalid.")
+            ApiError::new(
+                401,
+                ErrorCode::InvalidRefreshToken,
+                "Refresh token is invalid.",
+            )
         })?;
     if !user.enabled {
-        return Err(ApiError::new(403, ErrorCode::UserDisabled, "User is disabled."));
+        return Err(ApiError::new(
+            403,
+            ErrorCode::UserDisabled,
+            "User is disabled.",
+        ));
     }
     Ok(Json(tokens_for(&state, &user, rotated.raw_token)?))
 }

@@ -45,7 +45,9 @@ async fn a_code_links_one_telegram_account_once() {
     assert_eq!(code.len(), 8);
 
     let state = state_of(&app);
-    telegram::confirm(&state, &format!(" {code} "), 42).await.unwrap();
+    telegram::confirm(&state, &format!(" {code} "), 42)
+        .await
+        .unwrap();
     let reused = telegram::confirm(&state, code, 42).await.unwrap_err();
     assert_eq!(reused.status, 401);
 
@@ -58,7 +60,12 @@ async fn a_code_links_one_telegram_account_once() {
 
     let unlink = json!({ "password": PASSWORD }).to_string();
     let reply = app
-        .send(Method::POST, "/api/v1/auth/telegram/unlink", Some(&token), Some(unlink))
+        .send(
+            Method::POST,
+            "/api/v1/auth/telegram/unlink",
+            Some(&token),
+            Some(unlink),
+        )
         .await;
     assert_eq!(reply.status, StatusCode::NO_CONTENT);
     assert_eq!(app.count("SELECT count(*) FROM telegram_account").await, 0);
@@ -68,10 +75,17 @@ async fn a_code_links_one_telegram_account_once() {
 async fn codes_need_the_password_and_are_limited_to_five_per_hour() {
     let app = TestApp::start().await;
     let token = user_token(&app, "user@example.com").await;
-    assert_problem(&link_code(&app, &token, "wrong-password").await, 403, "WRONG_PASSWORD");
+    assert_problem(
+        &link_code(&app, &token, "wrong-password").await,
+        403,
+        "WRONG_PASSWORD",
+    );
     assert_problem(&link_code(&app, &token, "").await, 400, "VALIDATION_FAILED");
     for _ in 0..5 {
-        assert_eq!(link_code(&app, &token, PASSWORD).await.status, StatusCode::OK);
+        assert_eq!(
+            link_code(&app, &token, PASSWORD).await.status,
+            StatusCode::OK
+        );
     }
     let limited = link_code(&app, &token, PASSWORD).await;
     assert_problem(&limited, 429, "RATE_LIMIT");
@@ -84,7 +98,10 @@ async fn codes_need_the_password_and_are_limited_to_five_per_hour() {
 async fn fake_provider(info: Value) -> String {
     let info = Arc::new(info);
     let router = Router::new()
-        .route("/token", post(|| async { Json(json!({ "access_token": "provider-token" })) }))
+        .route(
+            "/token",
+            post(|| async { Json(json!({ "access_token": "provider-token" })) }),
+        )
         .route("/info", get(move || async move { Json((*info).clone()) }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -112,7 +129,9 @@ async fn sign_in(app: &TestApp, forged_cookie: Option<&str>) -> common::Reply {
     let url = start.body["authorizationUrl"].as_str().unwrap();
     assert!(url.contains("code_challenge_method=S256") && url.contains("scope=openid+email"));
     let cookie = start.headers[header::SET_COOKIE].to_str().unwrap();
-    assert!(cookie.contains("HttpOnly") && cookie.contains("Secure") && cookie.contains("SameSite=Lax"));
+    assert!(
+        cookie.contains("HttpOnly") && cookie.contains("Secure") && cookie.contains("SameSite=Lax")
+    );
 
     let path = format!("/api/v1/auth/oauth/google/callback?code=abc&state={state}");
     let cookie = format!("oauth_state={}", forged_cookie.unwrap_or(state));
@@ -121,7 +140,8 @@ async fn sign_in(app: &TestApp, forged_cookie: Option<&str>) -> common::Reply {
 
 #[tokio::test]
 async fn a_confirmed_provider_account_signs_in_and_stays_linked() {
-    let app = oauth_app(json!({ "sub": "1", "email": "New@Example.com", "email_verified": true })).await;
+    let app =
+        oauth_app(json!({ "sub": "1", "email": "New@Example.com", "email_verified": true })).await;
     let first = sign_in(&app, None).await;
     assert_eq!(first.status, StatusCode::OK, "{}", first.body);
     assert_eq!(first.body["email"], "New@Example.com");
@@ -133,15 +153,25 @@ async fn a_confirmed_provider_account_signs_in_and_stays_linked() {
 
 #[tokio::test]
 async fn an_existing_address_is_not_linked_automatically() {
-    let app = oauth_app(json!({ "sub": "1", "email": "user@example.com", "email_verified": true })).await;
+    let app =
+        oauth_app(json!({ "sub": "1", "email": "user@example.com", "email_verified": true })).await;
     app.register("user@example.com").await;
-    assert_problem(&sign_in(&app, None).await, 409, "OAUTH_ACCOUNT_LINK_REQUIRED");
+    assert_problem(
+        &sign_in(&app, None).await,
+        409,
+        "OAUTH_ACCOUNT_LINK_REQUIRED",
+    );
 }
 
 #[tokio::test]
 async fn forged_state_and_unconfirmed_email_are_refused() {
-    let app = oauth_app(json!({ "sub": "1", "email": "a@example.com", "email_verified": false })).await;
-    assert_problem(&sign_in(&app, Some("forged")).await, 401, "INVALID_OAUTH_STATE");
+    let app =
+        oauth_app(json!({ "sub": "1", "email": "a@example.com", "email_verified": false })).await;
+    assert_problem(
+        &sign_in(&app, Some("forged")).await,
+        401,
+        "INVALID_OAUTH_STATE",
+    );
     assert_problem(&sign_in(&app, None).await, 403, "FORBIDDEN");
 }
 

@@ -61,9 +61,7 @@ fn is_domain_label(label: &str) -> bool {
         && label.len() <= LABEL_MAX_LENGTH
         && !label.starts_with('-')
         && !label.ends_with('-')
-        && label
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 #[cfg(test)]
@@ -72,14 +70,27 @@ mod tests {
 
     #[test]
     fn accepts_ordinary_addresses_and_trims_them() {
-        assert_eq!(email(Some("  User.Name+tag@Example.co ")).unwrap(), "User.Name+tag@Example.co");
+        assert_eq!(
+            email(Some("  User.Name+tag@Example.co ")).unwrap(),
+            "User.Name+tag@Example.co"
+        );
     }
 
     #[test]
     fn rejects_malformed_addresses() {
         for raw in [
-            "", "plain", "no-domain@", "@example.com", "two@@example.com", "a b@example.com",
-            "x@.example.com", "x@example.", "x@example..com", "x@example", "x@-a.com", "x@a-.com",
+            "",
+            "plain",
+            "no-domain@",
+            "@example.com",
+            "two@@example.com",
+            "a b@example.com",
+            "x@.example.com",
+            "x@example.",
+            "x@example..com",
+            "x@example",
+            "x@-a.com",
+            "x@a-.com",
             "юзер@example.com",
         ] {
             assert!(email(Some(raw)).is_err(), "{raw}");

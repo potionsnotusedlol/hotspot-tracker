@@ -110,7 +110,9 @@ fn provider_error() -> ApiError {
 }
 
 fn state_cookie(value: &str, max_age: u64) -> String {
-    format!("{STATE_COOKIE}={value}; Path={COOKIE_PATH}; Max-Age={max_age}; Secure; HttpOnly; SameSite=Lax")
+    format!(
+        "{STATE_COOKIE}={value}; Path={COOKIE_PATH}; Max-Age={max_age}; Secure; HttpOnly; SameSite=Lax"
+    )
 }
 
 async fn start(State(state): State<AppState>, Path(provider): Path<String>) -> ApiResult<Response> {
@@ -139,11 +141,15 @@ async fn start(State(state): State<AppState>, Path(provider): Path<String>) -> A
     if !client.scope.is_empty() {
         parameters.push(("scope", client.scope.as_str()));
     }
-    let url = Url::parse_with_params(&client.authorize_url, parameters).map_err(ApiError::internal)?;
+    let url =
+        Url::parse_with_params(&client.authorize_url, parameters).map_err(ApiError::internal)?;
 
     let headers = AppendHeaders([
         (header::CACHE_CONTROL, "no-store".to_owned()),
-        (header::SET_COOKIE, state_cookie(&value, STATE_TTL.as_secs())),
+        (
+            header::SET_COOKIE,
+            state_cookie(&value, STATE_TTL.as_secs()),
+        ),
     ]);
     let body = Start {
         authorization_url: url.to_string(),
@@ -229,7 +235,11 @@ async fn sign_in(
     }
     let user = linked_or_new_user(state, provider, &identity).await?;
     if !user.enabled {
-        return Err(ApiError::new(403, ErrorCode::UserDisabled, "User is disabled."));
+        return Err(ApiError::new(
+            403,
+            ErrorCode::UserDisabled,
+            "User is disabled.",
+        ));
     }
     routes::start_session(state, user).await
 }
@@ -342,10 +352,10 @@ async fn linked_or_new_user(
     .bind(&identity.subject)
     .fetch_optional(&state.pool)
     .await?;
-    if let Some(user_id) = linked {
-        if let Some(user) = users::find_by_id(&state.pool, user_id).await? {
-            return Ok(user);
-        }
+    if let Some(user_id) = linked
+        && let Some(user) = users::find_by_id(&state.pool, user_id).await?
+    {
+        return Ok(user);
     }
 
     let email = identity.email.trim();

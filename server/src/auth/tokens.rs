@@ -26,7 +26,11 @@ mod tests {
         let (first, second) = (generate(), generate());
         assert_ne!(first, second);
         assert_eq!(first.len(), 43);
-        assert!(first.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+        assert!(
+            first
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        );
     }
 
     #[test]

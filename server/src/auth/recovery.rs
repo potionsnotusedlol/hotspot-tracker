@@ -32,6 +32,15 @@ impl Purpose {
     }
 }
 
+#[derive(sqlx::FromRow)]
+struct TokenRow {
+    id: Uuid,
+    user_id: Uuid,
+    purpose: String,
+    expires_at: DateTime<Utc>,
+    used_at: Option<DateTime<Utc>>,
+}
+
 fn invalid() -> ApiError {
     ApiError::new(400, ErrorCode::InvalidEmailToken, "Email token is invalid.")
 }
@@ -68,11 +77,7 @@ async fn issue(
 }
 
 /// Marks the token used and returns its owner, who must still be enabled.
-async fn consume(
-    conn: &mut PgConnection,
-    raw: Option<&str>,
-    purpose: Purpose,
-) -> ApiResult<User> {
+async fn consume(conn: &mut PgConnection, raw: Option<&str>, purpose: Purpose) -> ApiResult<User> {
     let raw = raw
         .filter(|raw| raw.len() <= TOKEN_MAX_LENGTH)
         .ok_or_else(|| {
@@ -85,14 +90,20 @@ async fn consume(
     if raw.trim().is_empty() {
         return Err(invalid());
     }
-    let row: Option<(Uuid, Uuid, String, DateTime<Utc>, Option<DateTime<Utc>>)> = sqlx::query_as(
+    let row: Option<TokenRow> = sqlx::query_as(
         "SELECT id, user_id, purpose, expires_at, used_at FROM email_token WHERE token_hash = $1 FOR UPDATE",
     )
     .bind(tokens::hash(raw))
     .fetch_optional(&mut *conn)
     .await?;
-    let (id, user_id, _, expires_at, used_at) = row
-        .filter(|row| row.2 == purpose.as_str())
+    let TokenRow {
+        id,
+        user_id,
+        expires_at,
+        used_at,
+        ..
+    } = row
+        .filter(|row| row.purpose == purpose.as_str())
         .ok_or_else(invalid)?;
     let now = Utc::now();
     if used_at.is_some() || expires_at <= now {

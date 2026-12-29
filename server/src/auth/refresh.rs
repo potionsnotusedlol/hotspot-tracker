@@ -15,7 +15,11 @@ pub struct Rotated {
 }
 
 fn invalid() -> ApiError {
-    ApiError::new(401, ErrorCode::InvalidRefreshToken, "Refresh token is invalid.")
+    ApiError::new(
+        401,
+        ErrorCode::InvalidRefreshToken,
+        "Refresh token is invalid.",
+    )
 }
 
 async fn insert(
@@ -55,7 +59,9 @@ pub async fn issue(
 /// Presenting a used token revokes the whole family; that revocation is committed although the
 /// call fails.
 pub async fn rotate(pool: &PgPool, raw: Option<&str>, ttl: Duration) -> ApiResult<Rotated> {
-    let raw = raw.filter(|raw| !raw.trim().is_empty()).ok_or_else(invalid)?;
+    let raw = raw
+        .filter(|raw| !raw.trim().is_empty())
+        .ok_or_else(invalid)?;
     let mut tx = pool.begin().await?;
     #[derive(sqlx::FromRow)]
     struct Current {
@@ -106,10 +112,12 @@ async fn revoke_family_by_id(
     executor: impl PgExecutor<'_>,
     family_id: Uuid,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE refresh_token SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL")
-        .bind(family_id)
-        .execute(executor)
-        .await?;
+    sqlx::query(
+        "UPDATE refresh_token SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(family_id)
+    .execute(executor)
+    .await?;
     Ok(())
 }
 
@@ -133,9 +141,11 @@ pub async fn revoke_all_for_user(
     executor: impl PgExecutor<'_>,
     user_id: Uuid,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE refresh_token SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
-        .bind(user_id)
-        .execute(executor)
-        .await?;
+    sqlx::query(
+        "UPDATE refresh_token SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user_id)
+    .execute(executor)
+    .await?;
     Ok(())
 }

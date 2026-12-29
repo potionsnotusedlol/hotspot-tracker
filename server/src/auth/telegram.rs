@@ -69,7 +69,11 @@ fn unauthorized() -> ApiError {
 }
 
 fn invalid_code() -> ApiError {
-    ApiError::new(401, ErrorCode::InvalidLinkCode, "Telegram link code is invalid.")
+    ApiError::new(
+        401,
+        ErrorCode::InvalidLinkCode,
+        "Telegram link code is invalid.",
+    )
 }
 
 fn already_linked() -> ApiError {
@@ -101,7 +105,11 @@ async fn confirm_password(
         .ok_or_else(unauthorized)?;
     let email = user.email.to_ascii_lowercase();
     throttle::check_allowed(&state.pool, &email).await?;
-    if !state.passwords.matches(password, user.password_hash).await? {
+    if !state
+        .passwords
+        .matches(password, user.password_hash)
+        .await?
+    {
         throttle::on_failure(&state.pool, &email, state.config.lockout).await?;
         return Err(ApiError::new(
             403,
@@ -160,7 +168,9 @@ pub async fn issue(
     .fetch_all(&mut *tx)
     .await?;
     if issued.len() >= ISSUE_LIMIT {
-        let remaining = (issued[0] + ISSUE_WINDOW - now).to_std().unwrap_or_default();
+        let remaining = (issued[0] + ISSUE_WINDOW - now)
+            .to_std()
+            .unwrap_or_default();
         let mut error = ApiError::new(429, ErrorCode::RateLimit, "Retry the request later.");
         error.retry_after_seconds =
             Some((remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0)).max(1));

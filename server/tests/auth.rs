@@ -21,7 +21,10 @@ async fn registration_returns_the_profile_and_stores_only_an_argon2id_hash() {
         .fetch_one(&app.pool)
         .await
         .unwrap();
-    assert!(hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"), "{hash}");
+    assert!(
+        hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"),
+        "{hash}"
+    );
     assert!(!hash.contains(PASSWORD));
 }
 
@@ -38,7 +41,10 @@ async fn a_taken_email_is_rejected_regardless_of_case() {
 #[tokio::test]
 async fn concurrent_registrations_create_one_user() {
     let app = TestApp::start().await;
-    let (first, second) = tokio::join!(app.register("race@example.com"), app.register("race@example.com"));
+    let (first, second) = tokio::join!(
+        app.register("race@example.com"),
+        app.register("race@example.com")
+    );
     let mut statuses = [first.status.as_u16(), second.status.as_u16()];
     statuses.sort_unstable();
     assert_eq!(statuses, [201, 409]);
@@ -55,13 +61,21 @@ async fn invalid_input_names_the_field() {
     assert!(email.body["errors"]["email"].is_string());
 
     let password = app
-        .post("/api/v1/auth/register", json!({ "email": "a@example.com", "password": "short" }))
+        .post(
+            "/api/v1/auth/register",
+            json!({ "email": "a@example.com", "password": "short" }),
+        )
         .await;
     assert_problem(&password, 400, "VALIDATION_FAILED");
     assert!(password.body["errors"]["password"].is_string());
 
     let unreadable = app
-        .send(Method::POST, "/api/v1/auth/register", None, Some("{".into()))
+        .send(
+            Method::POST,
+            "/api/v1/auth/register",
+            None,
+            Some("{".into()),
+        )
         .await;
     assert_problem(&unreadable, 400, "MALFORMED_BODY");
 }
@@ -183,7 +197,10 @@ async fn a_successful_login_resets_the_counter_and_an_expired_lock_is_forgotten(
     let app = TestApp::start_with(|config| config.lockout.max_attempts = 2).await;
     app.register("user@example.com").await;
     app.login("user@example.com", "wrong-password-here").await;
-    assert_eq!(app.login("user@example.com", PASSWORD).await.status, StatusCode::OK);
+    assert_eq!(
+        app.login("user@example.com", PASSWORD).await.status,
+        StatusCode::OK
+    );
     let reply = app.login("user@example.com", "wrong-password-here").await;
     assert_problem(&reply, 401, "INVALID_CREDENTIALS");
 
@@ -192,13 +209,21 @@ async fn a_successful_login_resets_the_counter_and_an_expired_lock_is_forgotten(
         .execute(&app.pool)
         .await
         .unwrap();
-    assert_eq!(app.login("user@example.com", PASSWORD).await.status, StatusCode::OK);
+    assert_eq!(
+        app.login("user@example.com", PASSWORD).await.status,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
 async fn concurrent_failures_are_all_counted() {
     let app = TestApp::start().await;
-    let attempt = || app.post(LOGIN, json!({ "email": "a@example.com", "password": PASSWORD }));
+    let attempt = || {
+        app.post(
+            LOGIN,
+            json!({ "email": "a@example.com", "password": PASSWORD }),
+        )
+    };
     let (a, b, c, d, e) = tokio::join!(attempt(), attempt(), attempt(), attempt(), attempt());
     let locked = [a, b, c, d, e]
         .iter()
@@ -224,7 +249,8 @@ async fn cleanup_keeps_locks_and_recent_failures() {
         .unwrap();
     assert_eq!(app.count("SELECT count(*) FROM login_throttle").await, 2);
     assert_eq!(
-        app.count("SELECT count(*) FROM login_throttle WHERE email_normalized = 'old'").await,
+        app.count("SELECT count(*) FROM login_throttle WHERE email_normalized = 'old'")
+            .await,
         0
     );
 }

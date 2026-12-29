@@ -163,7 +163,9 @@ fn decode_pem(pem: &str) -> anyhow::Result<Vec<u8>> {
         .flat_map(|part| part.chars())
         .filter(|c| !c.is_whitespace())
         .collect();
-    STANDARD.decode(base64).context("the key is not valid base64")
+    STANDARD
+        .decode(base64)
+        .context("the key is not valid base64")
 }
 
 #[cfg(test)]
@@ -192,8 +194,14 @@ mod tests {
         let service = JwtService::new(&JwtConfig::default()).unwrap();
         let other = JwtService::new(&JwtConfig::default()).unwrap();
         let token = other.issue(&principal()).unwrap();
-        assert_eq!(service.decode(&token).unwrap_err().code, ErrorCode::InvalidToken);
-        assert_eq!(service.decode("not a token").unwrap_err().code, ErrorCode::InvalidToken);
+        assert_eq!(
+            service.decode(&token).unwrap_err().code,
+            ErrorCode::InvalidToken
+        );
+        assert_eq!(
+            service.decode("not a token").unwrap_err().code,
+            ErrorCode::InvalidToken
+        );
     }
 
     #[test]

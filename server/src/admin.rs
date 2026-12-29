@@ -93,9 +93,9 @@ async fn list_audit(
     Query(query): Query<HashMap<String, String>>,
 ) -> ApiResult<Json<audit::Page>> {
     let number = |name: &'static str, default: i32| match query.get(name) {
-        Some(value) if !value.is_empty() => value
-            .parse::<i32>()
-            .map_err(|_| invalid_parameter(name)),
+        Some(value) if !value.is_empty() => {
+            value.parse::<i32>().map_err(|_| invalid_parameter(name))
+        }
         _ => Ok(default),
     };
     let page = number("page", 0)?;

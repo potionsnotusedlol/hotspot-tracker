@@ -77,9 +77,8 @@ pub struct OauthConfig {
 
 impl Default for OauthConfig {
     fn default() -> Self {
-        let redirect = |provider: &str| {
-            format!("http://localhost:8080/api/v1/auth/oauth/{provider}/callback")
-        };
+        let redirect =
+            |provider: &str| format!("http://localhost:8080/api/v1/auth/oauth/{provider}/callback");
         Self {
             google: OauthClient {
                 redirect_uri: redirect("google"),

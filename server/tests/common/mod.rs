@@ -161,23 +161,31 @@ impl TestApp {
     /// Registers an administrator and returns an access token.
     pub async fn admin_token(&self) -> String {
         self.register("admin@example.com").await;
-        sqlx::query("UPDATE app_user SET role = 'ADMIN' WHERE email_normalized = 'admin@example.com'")
-            .execute(&self.pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "UPDATE app_user SET role = 'ADMIN' WHERE email_normalized = 'admin@example.com'",
+        )
+        .execute(&self.pool)
+        .await
+        .unwrap();
         let reply = self.login("admin@example.com", PASSWORD).await;
         reply.body["accessToken"].as_str().unwrap().to_owned()
     }
 
     pub async fn count(&self, query: &'static str) -> i64 {
-        sqlx::query_scalar(query).fetch_one(&self.pool).await.unwrap()
+        sqlx::query_scalar(query)
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
     }
 }
 
 /// Checks the problem details of a failed request.
 pub fn assert_problem(reply: &Reply, status: u16, code: &str) {
     assert_eq!(reply.status.as_u16(), status, "{}", reply.body);
-    assert_eq!(reply.headers[header::CONTENT_TYPE], "application/problem+json");
+    assert_eq!(
+        reply.headers[header::CONTENT_TYPE],
+        "application/problem+json"
+    );
     assert_eq!(reply.body["code"], code, "{}", reply.body);
     assert_eq!(reply.body["status"], status);
 }
