@@ -32,6 +32,8 @@ public interface ImportReportService {
             List<ErrorEntry> errors) {}
 
     /**
+     * Read counters and the first page of errors from one journal snapshot.
+     *
      * @param jobId journal identifier
      * @return immutable snapshot even after export expiry, empty for an unknown job
      * @throws NullPointerException if jobId is null
@@ -48,6 +50,8 @@ public interface ImportReportService {
     }
 
     /**
+     * Eligibility and content for one rejected-row export.
+     *
      * @param availability READY for an eligible terminal job, otherwise the reason for refusal
      * @param fileName only for READY, e.g. rejected-access-points-2026-12-26.csv using the
      *        import date in Europe/Moscow and the lowercase hyphenated dataset identifier
@@ -79,8 +83,8 @@ public interface ImportReportService {
     /**
      * Check unknown job (404), PENDING or RUNNING (409), then expiry (410) in that order.
      * DONE and FAILED are eligible up to and including 30 days after completion. Export requires
-     * durable source headers, delimiter and rejected input captured during reading. Storage and
-     * retention need coordination with FR-IMP-12 before implementation.
+     * durable source headers, delimiter and rejected input captured during reading. After expiry,
+     * discard the raw payload while keeping journal counts and safe diagnostics available.
      *
      * @param jobId journal identifier
      * @return eligibility and, for READY, a streaming download
