@@ -73,7 +73,6 @@ class OAuthLoginFlowContractTest extends AbstractIntegrationTest {
     @Autowired
     StringRedisTemplate redis;
 
-    @BeforeEach
     @AfterEach
     void clearOAuthLimits() {
         var keys = redis.keys("auth:oauth:ip:*");
@@ -92,7 +91,8 @@ class OAuthLoginFlowContractTest extends AbstractIntegrationTest {
     private final FakeProvider yandex = new FakeProvider("yandex");
 
     @BeforeEach
-    void providers() {
+    void setUp() {
+        clearOAuthLimits();
         when(registry.require(anyString())).thenAnswer(invocation -> switch ((String) invocation.getArgument(0)) {
             case "google" -> google;
             case "yandex" -> yandex;
