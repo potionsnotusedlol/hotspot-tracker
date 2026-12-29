@@ -8,6 +8,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -112,7 +114,8 @@ class AuthLoginLockoutContractTest extends AbstractIntegrationTest {
         String email = registered();
         lock(email);
         jdbc.update(
-                "UPDATE login_throttle SET locked_until = now() + interval '30 seconds' WHERE email_normalized = ?",
+                "UPDATE login_throttle SET locked_until = ? WHERE email_normalized = ?",
+                OffsetDateTime.now(ZoneOffset.UTC).plusSeconds(30),
                 email);
 
         Response response = login(email, PASSWORD);
