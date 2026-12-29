@@ -3,8 +3,11 @@ package ru.moscow.hotspot_tracker.bot;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +31,9 @@ public class UpdateRouter {
     static final String FAILURE = "Что-то пошло не так. Попробуйте ещё раз позже.";
 
     private static final Logger LOG = LoggerFactory.getLogger(UpdateRouter.class);
+
+    // "/name", then optionally "@name_of_the_bot", then optionally the arguments
+    private static final Pattern COMMAND = Pattern.compile("/([^\\s@]*+)(?:@\\S*+)?(?:\\s++(.*))?", Pattern.DOTALL);
 
     private final Map<String, CommandHandler> handlers;
 
@@ -66,27 +72,21 @@ public class UpdateRouter {
                 .build();
     }
 
-    // "help@name_of_the_bot" is "help"
-    private static String commandName(String word) {
-        int at = word.indexOf('@');
-        return (at < 0 ? word : word.substring(0, at)).toLowerCase(Locale.ROOT);
-    }
-
     // Whatever a command throws, the chat gets an answer without details
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
     String reply(long chatId, String text) {
-        String message = text == null ? "" : text.strip();
-        if (!message.startsWith("/")) {
+        Matcher command = COMMAND.matcher(text == null ? "" : text.strip());
+        if (!command.matches()) {
             return HINT;
         }
-        String[] parts = message.substring(1).split("\\s+", 2);
-        String name = commandName(parts[0]);
+        String name = command.group(1).toLowerCase(Locale.ROOT);
         CommandHandler handler = handlers.get(name);
         if (handler == null) {
             return HINT;
         }
+        String arguments = Objects.requireNonNullElse(command.group(2), "").strip();
         try {
-            return handler.reply(chatId, parts.length > 1 ? parts[1].strip() : "");
+            return handler.reply(chatId, arguments);
         } catch (RuntimeException e) {
             RuntimeException safe = SafeLog.withoutMessage(e);
             LOG.error("Command /{} failed", name, safe);

@@ -68,6 +68,7 @@ class UpdateRouterTest {
 
         assertThat(echo.reply(7, "/echo@bot   два слова ")).isEqualTo("7:два слова");
         assertThat(echo.reply(7, "/echo")).isEqualTo("7:");
+        assertThat(echo.reply(7, "/echo\nпервая\nвторая")).isEqualTo("7:первая\nвторая");
     }
 
     @Test
