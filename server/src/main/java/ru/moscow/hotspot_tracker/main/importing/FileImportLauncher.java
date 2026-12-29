@@ -29,10 +29,12 @@ public class FileImportLauncher implements ImportLauncher {
 
     public FileImportLauncher(
             ImportJobJournal journal,
-            JdbcTemplate db,org.springframework.beans.factory.ObjectProvider<ImportPublication.Calculations> calculations,
+            JdbcTemplate db,
+            org.springframework.beans.factory.ObjectProvider<ImportPublication.Calculations> calculations,
             @Value("${hotspot.imports.directory:../var/imports}") String directory) {
         this.journal = journal;
-        this.db = db;this.calculations=calculations;
+        this.db = db;
+        this.calculations = calculations;
         this.directory = Path.of(directory).toAbsolutePath().normalize();
     }
 
@@ -95,9 +97,11 @@ public class FileImportLauncher implements ImportLauncher {
                     dataset))) throw conflict();
             var format = new CsvFormatResolver().resolve(file, options);
             var headers = ImportFiles.headers(file, format.charset(), format.delimiter(), dataset);
-            if(!"ACCESS_POINTS".equals(dataset)||calculations.getIfAvailable()==null
-                || !Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT FROM adm_area) AND EXISTS(SELECT FROM district)",Boolean.class)))
-                throw new ApiException(503,ErrorCode.IMPORT_UNAVAILABLE,"Dataset processing is unavailable");
+            if (!"ACCESS_POINTS".equals(dataset)
+                    || calculations.getIfAvailable() == null
+                    || !Boolean.TRUE.equals(db.queryForObject(
+                            "SELECT EXISTS(SELECT FROM adm_area) AND EXISTS(SELECT FROM district)", Boolean.class)))
+                throw new ApiException(503, ErrorCode.IMPORT_UNAVAILABLE, "Dataset processing is unavailable");
             var input = new ImportJobJournal.Input(
                     file.toString(),
                     version,
