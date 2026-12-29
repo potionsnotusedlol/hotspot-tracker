@@ -27,3 +27,31 @@ app:
     lockout:
       max-attempts: 5
       lock-duration: 15m
+  load:
+    # Starting values of the load model (FR-LOAD-04). An ADMIN changes them without a rebuild. Shares are
+    # by hour, from 0 to 23, Moscow time. The resident share is a fifth of the one in the example of
+    # model-params in the REST contract: that one gave hundreds of people per access point on Moscow data.
+    defaults:
+      house-radius: 300
+      stop-radius: 300
+      min-distance: 10
+      resident-share:
+        weekday: [0.004, 0.002, 0.002, 0.002, 0.002, 0.004, 0.006, 0.01, 0.008, 0.006, 0.006, 0.006,
+                  0.008, 0.008, 0.006, 0.008, 0.01, 0.012, 0.016, 0.02, 0.02, 0.018, 0.012, 0.006]
+        weekend: [0.006, 0.004, 0.002, 0.002, 0.002, 0.002, 0.004, 0.004, 0.006, 0.01, 0.012, 0.014,
+                  0.014, 0.014, 0.014, 0.014, 0.014, 0.016, 0.018, 0.02, 0.02, 0.018, 0.014, 0.01]
+      transit-share:
+        weekday: [0.001, 0.001, 0, 0, 0, 0.001, 0.003, 0.008, 0.012, 0.008, 0.005, 0.004,
+                  0.005, 0.005, 0.005, 0.006, 0.007, 0.01, 0.01, 0.006, 0.004, 0.003, 0.002, 0.001]
+        weekend: [0.001, 0.001, 0, 0, 0, 0, 0.001, 0.002, 0.003, 0.005, 0.006, 0.007,
+                  0.007, 0.007, 0.007, 0.007, 0.007, 0.007, 0.006, 0.005, 0.004, 0.003, 0.002, 0.001]
+      # Passengers a day: per route of a stop for buses and trams, per exit for metro, MCD and MCC
+      daily-flow:
+        BUS: 300
+        TRAM: 400
+        ELECTRIC_BUS: 300
+        METRO: 5000
+        MCD: 2000
+        MCC: 2000
+      low-quantile: 0.33
+      medium-quantile: 0.66
