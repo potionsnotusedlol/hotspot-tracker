@@ -32,7 +32,8 @@ openApiGenerate {
         "dateLibrary" to "java8"
     ))
     globalProperties.set(mapOf(
-        "apis" to "", "models" to "", "supportingFiles" to "CollectionFormats.kt",
+        "apis" to "", "models" to "",
+        "supportingFiles" to "CollectionFormats.kt,LocalDateAdapter.kt,OffsetDateTimeAdapter.kt",
         "apiDocs" to "false", "modelDocs" to "false",
         "apiTests" to "false", "modelTests" to "false"
     ))
