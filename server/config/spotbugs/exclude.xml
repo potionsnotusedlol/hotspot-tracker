@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter>
+    <!-- Spring injects shared beans, so storing or returning them is expected. -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+    </Match>
+    <!-- FR-IMP-03 contract stubs throw before they can construct these records. Remove after implementation. -->
+    <Match>
+        <Class name="~ru\.moscow\.hotspot_tracker\.main\.importing\.CsvColumnMapper\$(ColumnMapping|Options|ResolvedMapping|MappedRecord)"/>
+        <Bug pattern="UWF_UNWRITTEN_FIELD"/>
+    </Match>
+</FindBugsFilter>
