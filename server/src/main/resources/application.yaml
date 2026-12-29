@@ -16,6 +16,11 @@ hotspot:
     storage-dir: ${REPORTS_DIR:../var/reports}
 
 app:
+  bot:
+    # The Telegram bot runs only under the profile "bot" (FR-TG-01). The token comes from the environment.
+    token: ${TELEGRAM_BOT_TOKEN:}
+    # Messages a minute per chat (FR-TG-09)
+    rate-limit: 20
   jwt:
     issuer: hotspot-tracker
     audience: hotspot-tracker-api
