@@ -144,6 +144,28 @@ class OAuthLoginFlowContractTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void passwordLockoutDoesNotBlockOAuthAndStaysInEffect() throws Exception {
+        String email = newEmail();
+        OAuthIdentity identity = new OAuthIdentity(subject(), email, true);
+        Response first = callback("google", google.willReturn(identity), start("google"));
+        assertThat(first.status()).isEqualTo(200);
+        jdbc.update("""
+                INSERT INTO login_throttle (email_normalized, locked_until)
+                VALUES (?, now() + interval '15 minutes')
+                """, email);
+
+        Response response = callback("google", google.willReturn(identity), start("google"));
+
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.<String>read("$.id")).isEqualTo(first.<String>read("$.id"));
+        assertThat(jdbc.queryForObject(
+                        "SELECT locked_until > now() FROM login_throttle WHERE email_normalized = ?",
+                        Boolean.class,
+                        email))
+                .isTrue();
+    }
+
+    @Test
     void aMatchingLocalEmailDoesNotLinkOrCreateAnAccount() throws Exception {
         String email = newEmail();
         Response registered = post("/api/v1/auth/register", credentials(email));
