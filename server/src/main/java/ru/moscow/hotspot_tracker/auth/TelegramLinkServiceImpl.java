@@ -140,11 +140,7 @@ public class TelegramLinkServiceImpl implements TelegramLinkService {
 
     private void confirmPassword(UUID userId, String password) {
         if (password == null || password.isEmpty() || password.length() > 128) {
-            throw new ApiException(
-                    400,
-                    ErrorCode.VALIDATION_FAILED,
-                    "Password is invalid.",
-                    Map.of("password", "must be 1 to 128 characters"));
+            throw new ApiException(400, ErrorCode.VALIDATION_FAILED, "Password must be 1 to 128 characters.");
         }
         AppUser user =
                 users.findById(userId).filter(AppUser::isEnabled).orElseThrow(TelegramLinkServiceImpl::unauthorized);
