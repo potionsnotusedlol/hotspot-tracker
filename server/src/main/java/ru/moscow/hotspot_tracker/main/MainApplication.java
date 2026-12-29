@@ -17,6 +17,9 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 @EnableJpaRepositories(basePackages = "ru.moscow.hotspot_tracker")
 public class MainApplication {
     public static void main(String[] args) {
-        SpringApplication.run(MainApplication.class, args);
+        var context = SpringApplication.run(MainApplication.class, args);
+        if (context.getBean(org.springframework.boot.ApplicationArguments.class).containsOption("import-csv")) {
+            context.close();
+        }
     }
 }
