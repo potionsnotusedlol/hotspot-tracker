@@ -10,12 +10,19 @@ public class RetryAfterException extends ApiException {
     private final long retryAfterSeconds;
 
     public RetryAfterException(ErrorCode code, String message, Instant retryAt, Instant now) {
+        this(code, message, roundedUpSeconds(Duration.between(now, retryAt)));
+    }
+
+    public RetryAfterException(ErrorCode code, String message, long retryAfterSeconds) {
         super(429, code, message);
-        Duration remaining = Duration.between(now, retryAt);
-        retryAfterSeconds = Math.max(1, remaining.getSeconds() + (remaining.getNano() == 0 ? 0 : 1));
+        this.retryAfterSeconds = Math.max(1, retryAfterSeconds);
     }
 
     public long getRetryAfterSeconds() {
         return retryAfterSeconds;
+    }
+
+    private static long roundedUpSeconds(Duration remaining) {
+        return remaining.getSeconds() + (remaining.getNano() == 0 ? 0 : 1);
     }
 }

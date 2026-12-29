@@ -41,11 +41,27 @@ public class AccountSessionService {
 
     @Transactional
     public LoginResponse login(UUID id, long checkedTokenVersion) {
+        AppUser user = requireCurrentAccount(id, checkedTokenVersion);
+        throttle.onSuccess(user.getEmailNormalized());
+        return issueSession(user);
+    }
+
+    /** A provider login uses the same account lock without applying or clearing the password lockout. */
+    @Transactional
+    public LoginResponse loginWithProvider(UUID id, long checkedTokenVersion) {
+        return issueSession(requireCurrentAccount(id, checkedTokenVersion));
+    }
+
+    private AppUser requireCurrentAccount(UUID id, long checkedTokenVersion) {
         AppUser user = users.findForUpdate(id)
                 .filter(account -> account.getTokenVersion() == checkedTokenVersion)
                 .orElseThrow(() -> new ApiException(401, ErrorCode.INVALID_CREDENTIALS, "Invalid email or password."));
         requireEnabled(user);
-        throttle.onSuccess(user.getEmailNormalized());
+        return user;
+    }
+
+    private LoginResponse issueSession(AppUser user) {
+        UUID id = user.getId();
         String refreshToken = refreshTokens.issue(id);
         String accessToken = accessToken(user);
         audit.record(id, AuditAction.LOGIN, null, null, Map.of());
