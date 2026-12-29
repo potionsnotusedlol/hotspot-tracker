@@ -9,7 +9,7 @@
 | Объект | Выражение GiST | Потребитель |
 | --- | --- | --- |
 | wifi_access_point | `geom` и отдельно `(geom::geography)` | Пространственные соединения и nearby по радиусу |
-| admin_okrug, district | `geom` каждой таблицы, MultiPolygon | Определение территории точки |
+| adm_area, district | `geom` каждой таблицы, MultiPolygon | Определение территории точки |
 | transport_stop | `geom` и `(geom::geography)` | Остановки в радиусе, ближайшие по типам |
 | building | `geom` и `(geom::geography)` | Связки домов с точками |
 
