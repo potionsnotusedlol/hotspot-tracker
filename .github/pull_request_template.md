@@ -10,11 +10,11 @@
 
 ## Tests
 
-<!-- Which tests were added or changed: unit, integration (Testcontainers), API. -->
+<!-- Which tests were added or changed: unit, integration (PostGIS and Redis), API. -->
 
 ## Definition of Done
 
-- [ ] The code works and is covered by tests (unit and, where needed, integration tests on Testcontainers)
+- [ ] The code works and is covered by tests (unit and, where needed, integration tests on PostGIS and Redis)
 - [ ] No secrets in the code, no `TODO` without a task number
 - [ ] Access rights checked: no way to get someone else's data or report
 - [ ] Errors use the Problem Details format, no personal data in logs

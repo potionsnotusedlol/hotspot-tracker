@@ -1,0 +1,79 @@
+# Reusable workflow: checks and tests one Rust crate (a directory with its own Cargo.toml).
+# Called from ci.yml; not triggered on its own.
+name: Rust crate
+
+on:
+  workflow_call:
+    inputs:
+      crate:
+        description: Directory of the crate, e.g. server
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: 1.101.0
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.crate }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy,llvm-tools-preview
+          rustup default "$RUST_VERSION"
+
+      - name: Cache dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ${{ inputs.crate }}/target
+          key: ${{ runner.os }}-rust-${{ inputs.crate }}-${{ hashFiles(format('{0}/Cargo.lock', inputs.crate)) }}
+          restore-keys: ${{ runner.os }}-rust-${{ inputs.crate }}-
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      # Warnings of the compiler and of clippy fail the build
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      # The server tests use a real PostGIS and Redis, started from the compose file so that the
+      # database has the same roles as on the stand
+      - name: Start the database and Redis
+        if: ${{ inputs.crate == 'server' }}
+        working-directory: .
+        run: |
+          cp ops/compose/.env.example ops/compose/.env
+          docker compose -f ops/compose/docker-compose.yml up -d --wait --wait-timeout 180 postgres redis
+          {
+            echo "TEST_DATABASE_URL=postgres://postgres:change-me@localhost:5433/postgres"
+            echo "TEST_APP_DATABASE_URL=postgres://hotspot_app:change-me@localhost:5433/hotspot"
+            echo "TEST_MIGRATION_DATABASE_URL=postgres://hotspot_migrator:change-me@localhost:5433/hotspot"
+            echo "TEST_REDIS_URL=redis://localhost:6379"
+          } >> "$GITHUB_ENV"
+
+      - name: Test
+        if: ${{ inputs.crate != 'server' }}
+        run: cargo test --locked
+
+      - name: Install the coverage tool
+        if: ${{ inputs.crate == 'server' }}
+        run: cargo install cargo-llvm-cov --version 0.9.4 --locked
+
+      - name: Test with coverage
+        if: ${{ inputs.crate == 'server' }}
+        run: |
+          cargo llvm-cov --locked --json --summary-only --output-path target/coverage.json
+          bash ../ops/ci/check-coverage.sh target/coverage.json

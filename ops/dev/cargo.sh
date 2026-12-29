@@ -3,6 +3,7 @@
 #
 # Usage: bash ops/dev/cargo.sh <crate directory> <cargo arguments...>
 # Example: bash ops/dev/cargo.sh server test
+# Coverage: bash ops/dev/cargo.sh server llvm-cov --json --summary-only --output-path /target/coverage.json
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -18,6 +19,14 @@ postgis=postgis/postgis:18-3.6@sha256:60f6ad1d21ea86a67d47780b9a0d1e1d200500f62b
 
 docker image inspect "$toolchain" >/dev/null 2>&1 ||
     printf 'FROM rust:1.101.0\nRUN rustup component add rustfmt clippy\n' | docker build -q -t "$toolchain" - >/dev/null
+# The coverage tool is compiled only when it is asked for.
+if [ "${1:-}" = "llvm-cov" ]; then
+    covered=hotspot-rust-cov:1.101.0
+    docker image inspect "$covered" >/dev/null 2>&1 ||
+        printf 'FROM %s\nRUN rustup component add llvm-tools-preview && cargo install cargo-llvm-cov --version 0.9.4 --locked\n' "$toolchain" |
+        docker build -q -t "$covered" - >/dev/null
+    toolchain=$covered
+fi
 docker network inspect "$network" >/dev/null 2>&1 || docker network create "$network" >/dev/null
 # The same init script as in ops/compose creates the two roles in the hotspot database.
 docker start "$database" >/dev/null 2>&1 ||

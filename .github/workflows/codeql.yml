@@ -1,4 +1,4 @@
-# Finds security bugs such as SQL injection in Java code and unsafe patterns in workflows.
+# Finds security bugs such as SQL injection in Rust code and unsafe patterns in workflows.
 name: CodeQL
 
 on:
@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [java-kotlin, actions]
+        language: [rust, actions]
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

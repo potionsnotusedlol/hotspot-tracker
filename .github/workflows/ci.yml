@@ -1,4 +1,4 @@
-# CI entry point. Builds only the Gradle modules changed by the PR or push.
+# CI entry point. Builds only the modules changed by the PR or push.
 # Make only the "CI result" check required in branch protection: it always reports,
 # even when no module was changed and the build jobs are skipped.
 name: CI
@@ -22,7 +22,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      modules: ${{ steps.detect.outputs.modules }}
+      crates: ${{ steps.detect.outputs.crates }}
+      gradle: ${{ steps.detect.outputs.gradle }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,8 +36,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # Gradle modules; each one is a separate build with its own wrapper
-          all_modules="server client tgbot android ops/testdata-generator"
+          # Each one is a separate build: a Rust crate or the Gradle build of the Android app
+          all_modules="server tgbot ops/testdata-generator android"
 
           # Manual runs and pushes without a usable base build every module
           if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ -z "$BASE_SHA" ] \
@@ -48,35 +49,46 @@ jobs:
             for m in $all_modules; do
               # A change to the workflows rebuilds every module
               pattern="^($m/|\.github/workflows/)"
-              # The Android client generates its API code from the OpenAPI contract
-              if [ "$m" = android ]; then
-                pattern="^($m/|\.github/workflows/|docs/openapi\.yaml$)"
-              fi
+              case "$m" in
+                # The server embeds the web templates and static files, and its tests use the
+                # database of the compose file
+                server) pattern="^(server/|client/|ops/compose/|ops/ci/check-coverage\.sh$|\.github/workflows/)" ;;
+                # The Android client generates its API code from the OpenAPI contract
+                android) pattern="^($m/|\.github/workflows/|docs/openapi\.yaml$)" ;;
+              esac
               if grep -qE "$pattern" <<< "$files"; then
                 changed="$changed $m"
               fi
             done
           fi
 
-          # Modules without a Gradle wrapper yet are skipped
-          modules=()
+          crates=()
+          gradle=()
           for m in $changed; do
-            if [ -f "$m/gradlew" ]; then
-              modules+=("$m")
-            else
-              echo "::notice::$m has no Gradle wrapper yet, skipping"
+            if [ -f "$m/Cargo.toml" ]; then
+              crates+=("$m")
+            elif [ -f "$m/gradlew" ]; then
+              gradle+=("$m")
             fi
           done
 
           # Module names are plain directory names, so no JSON escaping is needed
-          if [ ${#modules[@]} -eq 0 ]; then
-            json='[]'
-          else
-            json=$(printf '"%s",' "${modules[@]}")
-            json="[${json%,}]"
-          fi
-          echo "Modules to build: $json"
-          echo "modules=$json" >> "$GITHUB_OUTPUT"
+          to_json() {
+            if [ $# -eq 0 ]; then
+              echo '[]'
+            else
+              local json
+              json=$(printf '"%s",' "$@")
+              echo "[${json%,}]"
+            fi
+          }
+          crates_json=$(to_json ${crates[@]+"${crates[@]}"})
+          gradle_json=$(to_json ${gradle[@]+"${gradle[@]}"})
+          echo "Rust crates: $crates_json, Gradle modules: $gradle_json"
+          {
+            echo "crates=$crates_json"
+            echo "gradle=$gradle_json"
+          } >> "$GITHUB_OUTPUT"
 
   repo-rules:
     name: Repository rules
@@ -94,28 +106,40 @@ jobs:
         run: bash ops/ci/check-repo-rules.sh "$BASE_SHA"
 
       - name: Check shell scripts
-        run: shellcheck ops/ci/*.sh ops/compose/initdb/*.sh .githooks/*
+        run: shellcheck ops/ci/*.sh ops/dev/*.sh ops/compose/initdb/*.sh .githooks/*
 
       - name: Check workflows
         uses: docker://rhysd/actionlint:1.7.12
         with:
           args: -color
 
-  build:
-    name: ${{ matrix.module }}
+  rust:
+    name: ${{ matrix.crate }}
     needs: changes
-    if: ${{ needs.changes.outputs.modules != '[]' }}
+    if: ${{ needs.changes.outputs.crates != '[]' }}
     strategy:
       fail-fast: false
       matrix:
-        module: ${{ fromJSON(needs.changes.outputs.modules) }}
+        crate: ${{ fromJSON(needs.changes.outputs.crates) }}
+    uses: ./.github/workflows/rust-crate.yml
+    with:
+      crate: ${{ matrix.crate }}
+
+  gradle:
+    name: ${{ matrix.module }}
+    needs: changes
+    if: ${{ needs.changes.outputs.gradle != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.changes.outputs.gradle) }}
     uses: ./.github/workflows/gradle-module.yml
     with:
       module: ${{ matrix.module }}
 
   result:
     name: CI result
-    needs: [changes, repo-rules, build]
+    needs: [changes, repo-rules, rust, gradle]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
