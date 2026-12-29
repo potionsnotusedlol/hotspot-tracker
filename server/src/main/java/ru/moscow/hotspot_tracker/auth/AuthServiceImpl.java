@@ -7,6 +7,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import ru.moscow.hotspot_tracker.audit.AuditAction;
+import ru.moscow.hotspot_tracker.audit.AuditService;
 import ru.moscow.hotspot_tracker.auth.dto.AuthResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LoginRequest;
 import ru.moscow.hotspot_tracker.auth.dto.LoginResponse;
@@ -53,6 +55,7 @@ public class AuthServiceImpl implements AuthService {
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
     private final LoginThrottleService loginThrottle;
+    private final AuditService audit;
 
     public AuthServiceImpl(
             AppUserRepository users,
@@ -60,13 +63,15 @@ public class AuthServiceImpl implements AuthService {
             RefreshTokenService refreshTokens,
             JwtService jwtService,
             JwtProperties jwtProperties,
-            LoginThrottleService loginThrottle) {
+            LoginThrottleService loginThrottle,
+            AuditService audit) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.refreshTokens = refreshTokens;
         this.jwtService = jwtService;
         this.jwtProperties = jwtProperties;
         this.loginThrottle = loginThrottle;
+        this.audit = audit;
     }
 
     /**
@@ -127,6 +132,7 @@ public class AuthServiceImpl implements AuthService {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
         }
         loginThrottle.onSuccess(normalized);
+        audit.record(user.getId(), AuditAction.LOGIN, "user", user.getId().toString(), "password");
 
         String refreshToken = refreshTokens.issue(user.getId());
         String accessToken = jwtService.issueAccessToken(principalOf(user));
