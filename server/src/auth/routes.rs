@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::audit::{self, Action};
 use crate::auth::jwt::Principal;
-use crate::auth::{recovery, refresh, throttle, validation};
+use crate::auth::{oauth, recovery, refresh, telegram, throttle, validation};
 use crate::error::{ApiError, ApiResult, ErrorCode};
 use crate::extract::Body;
 use crate::security::CurrentUser;
@@ -55,8 +55,9 @@ struct Tokens {
     refresh_expires_in: u64,
 }
 
+/// The profile together with a new token pair.
 #[derive(Serialize)]
-struct Login {
+pub(crate) struct Login {
     #[serde(flatten)]
     profile: Profile,
     #[serde(flatten)]
@@ -73,6 +74,8 @@ pub fn router() -> Router<AppState> {
         .route("/email/verify", post(verify_email))
         .route("/password/forgot", post(forgot_password))
         .route("/password/reset", post(reset_password))
+        .nest("/telegram", telegram::router())
+        .nest("/oauth", oauth::router())
 }
 
 fn email_taken() -> ApiError {
@@ -186,12 +189,17 @@ async fn login(
     )
     .await?;
 
+    Ok(Json(start_session(&state, user).await?))
+}
+
+/// Issues a new token pair for an authenticated user.
+pub(crate) async fn start_session(state: &AppState, user: User) -> ApiResult<Login> {
     let refresh_token = refresh::issue(&state.pool, user.id, state.config.jwt.refresh_ttl).await?;
-    let tokens = tokens_for(&state, &user, refresh_token)?;
-    Ok(Json(Login {
+    let tokens = tokens_for(state, &user, refresh_token)?;
+    Ok(Login {
         profile: user.into(),
         tokens,
-    }))
+    })
 }
 
 async fn refresh_tokens(

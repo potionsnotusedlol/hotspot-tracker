@@ -47,6 +47,59 @@ impl Default for LockoutConfig {
     }
 }
 
+/// One OAuth client registration and the endpoints of its provider.
+#[derive(Clone, Debug, Default)]
+pub struct OauthClient {
+    pub client_id: String,
+    pub client_secret: String,
+    pub redirect_uri: String,
+    pub authorize_url: String,
+    pub token_url: String,
+    pub user_info_url: String,
+    pub scope: String,
+}
+
+impl OauthClient {
+    /// A provider without credentials is reported as not configured.
+    pub fn is_configured(&self) -> bool {
+        [&self.client_id, &self.client_secret, &self.redirect_uri]
+            .iter()
+            .all(|value| !value.trim().is_empty())
+    }
+}
+
+/// Sign-in providers (FR-AUTH-03).
+#[derive(Clone, Debug)]
+pub struct OauthConfig {
+    pub google: OauthClient,
+    pub yandex: OauthClient,
+}
+
+impl Default for OauthConfig {
+    fn default() -> Self {
+        let redirect = |provider: &str| {
+            format!("http://localhost:8080/api/v1/auth/oauth/{provider}/callback")
+        };
+        Self {
+            google: OauthClient {
+                redirect_uri: redirect("google"),
+                authorize_url: "https://accounts.google.com/o/oauth2/v2/auth".into(),
+                token_url: "https://oauth2.googleapis.com/token".into(),
+                user_info_url: "https://openidconnect.googleapis.com/v1/userinfo".into(),
+                scope: "openid email".into(),
+                ..OauthClient::default()
+            },
+            yandex: OauthClient {
+                redirect_uri: redirect("yandex"),
+                authorize_url: "https://oauth.yandex.ru/authorize".into(),
+                token_url: "https://oauth.yandex.ru/token".into(),
+                user_info_url: "https://login.yandex.ru/info?format=json".into(),
+                ..OauthClient::default()
+            },
+        }
+    }
+}
+
 /// All server settings.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -55,6 +108,7 @@ pub struct Config {
     pub jwt: JwtConfig,
     pub lockout: LockoutConfig,
     pub require_email_verification: bool,
+    pub oauth: OauthConfig,
 }
 
 impl Config {
@@ -66,6 +120,7 @@ impl Config {
             jwt: JwtConfig::default(),
             lockout: LockoutConfig::default(),
             require_email_verification: false,
+            oauth: OauthConfig::default(),
         }
     }
 
@@ -80,6 +135,16 @@ impl Config {
         config.jwt.public_key = var("JWT_PUBLIC_KEY");
         if let Some(value) = parsed("REQUIRE_EMAIL_VERIFICATION")? {
             config.require_email_verification = value;
+        }
+        for (prefix, client) in [
+            ("GOOGLE", &mut config.oauth.google),
+            ("YANDEX", &mut config.oauth.yandex),
+        ] {
+            client.client_id = var(&format!("{prefix}_CLIENT_ID")).unwrap_or_default();
+            client.client_secret = var(&format!("{prefix}_CLIENT_SECRET")).unwrap_or_default();
+            if let Some(uri) = var(&format!("{prefix}_REDIRECT_URI")) {
+                client.redirect_uri = uri;
+            }
         }
         Ok(config)
     }

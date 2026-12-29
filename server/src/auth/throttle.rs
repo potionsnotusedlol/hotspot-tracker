@@ -11,7 +11,6 @@ use crate::config::LockoutConfig;
 use crate::error::{ApiError, ApiResult, ErrorCode};
 
 const RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
-const CLEANUP_PERIOD: Duration = Duration::from_secs(60 * 60);
 
 fn locked(until: DateTime<Utc>) -> ApiError {
     let remaining = (until - Utc::now()).to_std().unwrap_or_default();
@@ -115,15 +114,4 @@ pub async fn delete_inactive(pool: &PgPool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
     Ok(())
-}
-
-/// Runs [`delete_inactive`] every hour.
-pub async fn cleanup_forever(pool: PgPool) {
-    let mut timer = tokio::time::interval(CLEANUP_PERIOD);
-    loop {
-        timer.tick().await;
-        if let Err(error) = delete_inactive(&pool).await {
-            tracing::warn!(%error, "could not delete inactive login counters");
-        }
-    }
 }

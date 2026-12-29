@@ -1,5 +1,8 @@
 //! A fresh database and an in-process application for every test.
 
+// Every test file uses its own part of these helpers.
+#![allow(dead_code)]
+
 use std::str::FromStr as _;
 use std::sync::{Arc, Mutex};
 
@@ -105,6 +108,20 @@ impl TestApp {
         let request = request
             .body(body.map_or_else(Body::empty, Body::from))
             .unwrap();
+        self.reply(request).await
+    }
+
+    /// A GET request that carries a cookie.
+    pub async fn send_with_cookie(&self, path: &str, cookie: &str) -> Reply {
+        let request = Request::builder()
+            .uri(path)
+            .header(header::COOKIE, cookie)
+            .body(Body::empty())
+            .unwrap();
+        self.reply(request).await
+    }
+
+    async fn reply(&self, request: Request<Body>) -> Reply {
         let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status();
         let headers = response.headers().clone();
