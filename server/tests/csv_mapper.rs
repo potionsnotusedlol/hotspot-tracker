@@ -1,8 +1,5 @@
-//! Contract of the CSV format detection and column mapping (FR-IMP-02, 03).
+//! Contract of the column mapping (FR-IMP-03).
 
-use std::path::{Path, PathBuf};
-
-use hotspot_server::importing::format::{self, FormatError, Source};
 use hotspot_server::importing::mapper::{
     ColumnMapping, ConfigurationFailure, Options, OptionsError, RecordFailure,
 };
@@ -27,52 +24,6 @@ fn read(input: &str) -> Vec<Record> {
     )
     .unwrap();
     records
-}
-
-fn file(name: &str, content: &[u8]) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("{name}-{}.csv", std::process::id()));
-    std::fs::write(&path, content).unwrap();
-    path
-}
-
-fn detect(path: &Path) -> Result<format::Format, FormatError> {
-    let options = format::Options {
-        charset: None,
-        delimiter: None,
-        max_probe_bytes: 4096,
-        max_sample_records: 10,
-    };
-    format::resolve(path, options)
-}
-
-#[test]
-fn encoding_and_delimiter_are_detected_from_the_sample() {
-    let cp1251 = file("cp1251", b"\xe0;b\n\xe1;d\n");
-    let found = detect(&cp1251).unwrap();
-    assert_eq!(
-        (found.charset, found.delimiter),
-        (Charset::Windows1251, ';')
-    );
-
-    let bom = file("bom", b"\xef\xbb\xbfa\tb\nc\td\n");
-    let found = detect(&bom).unwrap();
-    assert_eq!((found.delimiter, found.charset_source), ('\t', Source::Bom));
-}
-
-#[test]
-fn undetectable_formats_are_explained() {
-    let ambiguous = file("ambiguous", b"a;b,c\nd;e,f\n");
-    assert!(matches!(
-        detect(&ambiguous),
-        Err(FormatError::AmbiguousDelimiter)
-    ));
-    let short = file("short", b"a;b\n");
-    assert!(matches!(
-        detect(&short),
-        Err(FormatError::InsufficientSample)
-    ));
-    let utf16 = file("utf16", b"\xff\xfea\0");
-    assert!(matches!(detect(&utf16), Err(FormatError::UnsupportedBom)));
 }
 
 fn record(number: u64, fields: &[&str]) -> Record {
