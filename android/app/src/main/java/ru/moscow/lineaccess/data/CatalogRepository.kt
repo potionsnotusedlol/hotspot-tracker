@@ -1,6 +1,7 @@
 package ru.moscow.lineaccess.data
 
 import java.io.IOException
+import java.time.format.DateTimeParseException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import retrofit2.Response
@@ -76,5 +77,7 @@ internal suspend fun <T, R> catalogRequest(
 } catch (_: IOException) {
     onFailure(CatalogResult.Failure(CatalogError.NETWORK))
 } catch (_: SerializationException) {
+    onFailure(CatalogResult.Failure(CatalogError.INVALID_RESPONSE))
+} catch (_: DateTimeParseException) {
     onFailure(CatalogResult.Failure(CatalogError.INVALID_RESPONSE))
 }

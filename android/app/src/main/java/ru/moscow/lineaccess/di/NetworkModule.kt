@@ -4,17 +4,22 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import java.util.concurrent.TimeUnit
 import java.net.URI
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.util.concurrent.TimeUnit
 import javax.inject.Named
 import javax.inject.Singleton
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.modules.SerializersModule
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import ru.moscow.lineaccess.BuildConfig
 import ru.moscow.lineaccess.api.AccessPointsApi
+import ru.moscow.lineaccess.api.infrastructure.LocalDateAdapter
+import ru.moscow.lineaccess.api.infrastructure.OffsetDateTimeAdapter
 import ru.moscow.lineaccess.data.CatalogError
 import ru.moscow.lineaccess.data.CatalogRepository
 import ru.moscow.lineaccess.data.CatalogResult
@@ -24,7 +29,13 @@ import ru.moscow.lineaccess.data.PointRepository
 @Module
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
-    private val json = Json { ignoreUnknownKeys = true }
+    internal val json = Json {
+        ignoreUnknownKeys = true
+        serializersModule = SerializersModule {
+            contextual(LocalDate::class, LocalDateAdapter)
+            contextual(OffsetDateTime::class, OffsetDateTimeAdapter)
+        }
+    }
 
     @Provides
     @Named("baseUrl")

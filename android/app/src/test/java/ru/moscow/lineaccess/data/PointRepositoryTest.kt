@@ -1,6 +1,8 @@
 package ru.moscow.lineaccess.data
 
 import java.util.concurrent.TimeUnit
+import java.time.LocalDate
+import java.time.OffsetDateTime
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -30,6 +32,7 @@ class PointRepositoryTest {
         val point = (repository.getPoint(1001) as DetailResult.Data).value
         assertEquals("ЦАО", point.admArea?.shortName)
         assertEquals("Якиманка", point.district?.name)
+        assertEquals(LocalDate.of(2025, 6, 9), point.sourceUpdatedAt)
         val request = requireNotNull(server.takeRequest(1, TimeUnit.SECONDS))
         assertEquals("/api/v1/access-points/1001", request.path)
         assertNull(request.getHeader("Authorization"))
@@ -61,7 +64,7 @@ class PointRepositoryTest {
               "location":{"lat":55.73,"lon":37.60},"routes":["А913"],"line":null,"exitName":null}]
         """))
         val stop = (repository.getStops(1001) as DetailResult.Data).value.single()
-        assertEquals(listOf(TransportType.BUS, TransportType.ELECTRIC_BUS), stop.types)
+        assertEquals(setOf(TransportType.BUS, TransportType.ELECTRIC_BUS), stop.types)
         assertEquals(120, stop.distanceM)
         assertEquals("/api/v1/access-points/1001/nearest-stops",
             server.takeRequest(1, TimeUnit.SECONDS)?.requestUrl?.encodedPath)
@@ -79,6 +82,7 @@ class PointRepositoryTest {
         assertEquals((0..23).toList(), weekend.map { it.hour })
         assertEquals(0.5, weekday[3].load, 0.0001)
         assertEquals(1.5, weekend[3].load, 0.0001)
+        assertEquals(OffsetDateTime.parse("2026-12-01T03:00:00Z"), profile.calculatedAt)
         val request = requireNotNull(server.takeRequest(1, TimeUnit.SECONDS))
         assertEquals("/api/v1/access-points/1001/load", request.requestUrl?.encodedPath)
         assertNull(request.requestUrl?.queryParameter("dayType"))
@@ -106,7 +110,8 @@ class PointRepositoryTest {
             profileBody(validHours, "null"),
             profileBody(hours(0.5, 0..22), validHours),
             profileBody(hours(0.5, 23 downTo 0), validHours),
-            profileBody(hours(-1.0), validHours)
+            profileBody(hours(-1.0), validHours),
+            profileBody(validHours, validHours).replace("2026-12-01T03:00:00Z", "invalid-date")
         )) {
             server.enqueue(json(body))
             assertEquals(invalidResponse, repository.getLoad(1001))

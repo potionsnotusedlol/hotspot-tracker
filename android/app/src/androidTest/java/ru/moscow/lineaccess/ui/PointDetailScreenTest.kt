@@ -9,7 +9,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import kotlinx.serialization.json.Json
 import org.junit.Rule
 import org.junit.Test
 import ru.moscow.lineaccess.api.model.AccessPoint
@@ -19,6 +18,7 @@ import ru.moscow.lineaccess.data.CatalogError
 import ru.moscow.lineaccess.data.CatalogResult
 import ru.moscow.lineaccess.data.DetailResult
 import ru.moscow.lineaccess.data.PointSummary
+import ru.moscow.lineaccess.di.NetworkModule
 
 class PointDetailScreenTest {
     @get:Rule val compose = createComposeRule()
@@ -78,18 +78,18 @@ class PointDetailScreenTest {
         """{"hour":$it,"load":$load,"level":"LOW"}"""
     }
 
-    private val profile = Json.decodeFromString<LoadProfile>("""
+    private val profile = NetworkModule.json.decodeFromString<LoadProfile>("""
         {"weekday":${hours(3.0)},"weekend":${hours(5.0)},
          "thresholds":{"lowMax":18.0,"mediumMax":55.0},"modelVersion":"1",
          "calculatedAt":"2026-12-01T03:00:00Z"}
     """)
 
-    private val stop = Json.decodeFromString<NearestStop>("""
+    private val stop = NetworkModule.json.decodeFromString<NearestStop>("""
         {"id":17,"name":"Парк","types":["BUS"],"distanceM":130,"location":{"lat":55.73,"lon":37.60},
          "routes":["А913"],"line":null,"exitName":null}
     """)
 
-    private val point = Json.decodeFromString<AccessPoint>("""
+    private val point = NetworkModule.json.decodeFromString<AccessPoint>("""
         {"id":1001,"name":"Точка у парка","address":"Крымский Вал, 9с9",
          "admArea":{"id":1,"name":"Центральный административный округ","shortName":"ЦАО"},
          "district":{"id":11,"name":"Якиманка"},"location":{"lat":55.731513,"lon":37.603104},
