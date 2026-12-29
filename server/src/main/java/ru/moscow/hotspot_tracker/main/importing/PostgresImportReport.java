@@ -92,8 +92,9 @@ public class PostgresImportReport implements ImportReportService {
                     rows.setObject(1, id);
                     try (var rs = rows.executeQuery()) {
                         while (rs.next()) {
-                            writer.write(rs.getLong(1) + delimiter + "\""+rs.getString(2).replace("\"","\"\"")+"\"" + delimiter
-                                    + rs.getString(3) + "\r\n");
+                            writer.write(rs.getLong(1) + delimiter + "\""
+                                    + rs.getString(2).replace("\"", "\"\"") + "\"" + delimiter + rs.getString(3)
+                                    + "\r\n");
                         }
                     }
                 }
