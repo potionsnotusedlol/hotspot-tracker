@@ -14,7 +14,6 @@ body:
       options:
         - server
         - client (web)
-        - tgbot
         - android
         - ops (CI, environments, monitoring)
     validations:
