@@ -256,3 +256,93 @@ async fn unknown_and_unconfigured_providers_are_reported() {
     let unconfigured = app.get("/api/v1/auth/oauth/yandex/start", None).await;
     assert_problem(&unconfigured, 503, "OAUTH_NOT_CONFIGURED");
 }
+
+async fn issue(app: &TestApp, token: &str) -> String {
+    let reply = link_code(app, token, PASSWORD).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    reply.body["code"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn only_the_newest_unexpired_code_links_and_it_is_stored_as_a_hash() {
+    let app = TestApp::start().await;
+    let token = user_token(&app, "user@example.com").await;
+    let state = state_of(&app);
+    let first = issue(&app, &token).await;
+    let second = issue(&app, &token).await;
+    let stored: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM telegram_link_code WHERE code_hash IN ($1, $2)")
+            .bind(&first)
+            .bind(&second)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, 0);
+
+    for code in [first.as_str(), "", "WRONG123"] {
+        let refused = telegram::confirm(&state, code, 42).await.unwrap_err();
+        assert_eq!(refused.status, 401, "{code:?}");
+    }
+    sqlx::query("UPDATE telegram_link_code SET expires_at = now() - interval '1 second'")
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    let expired = telegram::confirm(&state, &second, 42).await.unwrap_err();
+    assert_eq!(expired.status, 401);
+
+    // A new code may replace the linked account.
+    telegram::confirm(&state, &issue(&app, &token).await, 42)
+        .await
+        .unwrap();
+    telegram::confirm(&state, &issue(&app, &token).await, 43)
+        .await
+        .unwrap();
+    let linked: i64 = app.count("SELECT telegram_id FROM telegram_account").await;
+    assert_eq!(linked, 43);
+}
+
+#[tokio::test]
+async fn a_conflict_or_a_refused_request_does_not_spend_the_code() {
+    let app = TestApp::start().await;
+    let state = state_of(&app);
+    let first = user_token(&app, "first@example.com").await;
+    telegram::confirm(&state, &issue(&app, &first).await, 42)
+        .await
+        .unwrap();
+
+    let token = user_token(&app, "second@example.com").await;
+    let code = issue(&app, &token).await;
+    let taken = telegram::confirm(&state, &code, 42).await.unwrap_err();
+    assert_eq!(taken.status, 409);
+    telegram::confirm(&state, &code, 7).await.unwrap();
+
+    // The limit refuses a new code and leaves the last one usable.
+    let mut last = String::new();
+    for _ in 0..4 {
+        last = issue(&app, &token).await;
+    }
+    assert_problem(&link_code(&app, &token, PASSWORD).await, 429, "RATE_LIMIT");
+    telegram::confirm(&state, &last, 8).await.unwrap();
+}
+
+#[tokio::test]
+async fn unlinking_cancels_the_pending_code_and_keeps_the_session() {
+    let app = TestApp::start().await;
+    let state = state_of(&app);
+    let token = user_token(&app, "user@example.com").await;
+    let code = issue(&app, &token).await;
+    let body = json!({ "password": PASSWORD }).to_string();
+    let path = "/api/v1/auth/telegram/unlink";
+    let reply = app.send(Method::POST, path, Some(&token), Some(body)).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+
+    let cancelled = telegram::confirm(&state, &code, 42).await.unwrap_err();
+    assert_eq!(cancelled.status, 401);
+    let me = app.get("/api/v1/auth/me", Some(&token)).await;
+    assert_eq!(me.status, StatusCode::OK, "{}", me.body);
+    // Codes are confirmed by the bot only: there is no HTTP operation for it.
+    let none = app
+        .post("/api/v1/auth/telegram/confirm", json!({ "code": code }))
+        .await;
+    assert_eq!(none.status, StatusCode::NOT_FOUND);
+}
