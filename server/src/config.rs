@@ -8,6 +8,8 @@ use anyhow::Context;
 use sqlx::postgres::PgConnectOptions;
 
 use crate::limits::TrustedProxies;
+use crate::load;
+use crate::services::load::ModelParamValues;
 
 const DAY: u64 = 24 * 60 * 60;
 
@@ -159,6 +161,8 @@ pub struct Config {
     pub mail: MailConfig,
     /// Proxies that may name the client for the request limits.
     pub trusted_proxies: TrustedProxies,
+    /// Parameters of the load model in force until an ADMIN changes them (FR-LOAD-04).
+    pub load_defaults: ModelParamValues,
     /// Audit entries older than this are deleted.
     pub audit_retention: Duration,
 }
@@ -182,6 +186,7 @@ impl Config {
             redis_prefix: String::new(),
             mail: MailConfig::default(),
             trusted_proxies: TrustedProxies::default(),
+            load_defaults: load::defaults(),
             audit_retention: Duration::from_secs(90 * DAY),
         }
     }
@@ -210,6 +215,15 @@ impl Config {
         if let Some(list) = var("TRUSTED_PROXIES") {
             config.trusted_proxies =
                 TrustedProxies::parse(&list).context("TRUSTED_PROXIES has an invalid value")?;
+        }
+        if let Some(json) = var("LOAD_MODEL_DEFAULTS") {
+            config.load_defaults =
+                serde_json::from_str(&json).context("LOAD_MODEL_DEFAULTS has an invalid value")?;
+            let wrong = load::violations(&config.load_defaults);
+            anyhow::ensure!(
+                wrong.is_empty(),
+                "LOAD_MODEL_DEFAULTS is out of bounds: {wrong:?}"
+            );
         }
         config.jwt.private_key = var("JWT_PRIVATE_KEY");
         config.jwt.public_key = var("JWT_PUBLIC_KEY");
