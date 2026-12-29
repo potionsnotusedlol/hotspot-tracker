@@ -12,6 +12,7 @@ use crate::config::Config;
 use crate::ports::Ports;
 use crate::reports::excel::ReportWriter;
 use crate::reports::service::{self, ReportService, ReportWorker};
+use crate::web::session::Sessions;
 
 /// Cheap to clone: everything inside is reference counted.
 #[derive(Clone)]
@@ -26,6 +27,8 @@ pub struct AppState {
     /// Data of other modules used by the web pages and reports.
     pub ports: Ports,
     pub reports: Arc<ReportService>,
+    /// Browser sessions of the web pages.
+    pub sessions: Arc<Sessions>,
 }
 
 impl AppState {
@@ -57,6 +60,7 @@ impl AppState {
         service::spawn_workers(queue, Arc::new(worker));
         Ok(Self {
             reports: Arc::new(reports),
+            sessions: Arc::default(),
             ports,
             http,
             pool,

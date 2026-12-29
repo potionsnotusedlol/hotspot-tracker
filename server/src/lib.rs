@@ -13,6 +13,7 @@ pub mod reports;
 pub mod security;
 pub mod state;
 pub mod users;
+pub mod web;
 
 use axum::Router;
 use axum::extract::State;
