@@ -23,7 +23,7 @@ public final class PostgresWifiImportLoader implements WifiImportLoader {
             "coverage_radius_m",
             "network_name",
             "access_type");
-    private static final List<String> OPTIONAL = List.of("source_updated_at", "ao_id", "district_id");
+    private static final List<String> OPTIONAL = List.of("source_updated_at", "adm_area_id", "district_id");
     private static final String COPY = "COPY public.wifi_access_point_stage (job_id, record_number, source_line, "
             + String.join(", ", REQUIRED) + ", " + String.join(", ", OPTIONAL)
             + ") FROM STDIN WITH (FORMAT csv, ENCODING 'UTF8')";
@@ -33,18 +33,18 @@ public final class PostgresWifiImportLoader implements WifiImportLoader {
             WITH merged AS (
                 INSERT INTO public.wifi_access_point (
                     external_id, name, address, geom, status, access_point_count, coverage_radius_m,
-                    network_name, access_type, source_updated_at, ao_id, district_id)
+                    network_name, access_type, source_updated_at, adm_area_id, district_id)
                 SELECT external_id, name, address,
                     ST_SetSRID(ST_MakePoint(longitude::double precision, latitude::double precision), 4326),
                     status, access_point_count::integer, coverage_radius_m::integer,
-                    network_name, access_type, source_updated_at::date, ao_id::integer, district_id::integer
+                    network_name, access_type, source_updated_at::date, adm_area_id::integer, district_id::integer
                 FROM public.wifi_access_point_stage WHERE job_id = ?
                 ON CONFLICT (external_id) DO UPDATE SET
                     name = excluded.name, address = excluded.address, geom = excluded.geom,
                     status = excluded.status, access_point_count = excluded.access_point_count,
                     coverage_radius_m = excluded.coverage_radius_m, network_name = excluded.network_name,
                     access_type = excluded.access_type, source_updated_at = excluded.source_updated_at,
-                    ao_id = excluded.ao_id, district_id = excluded.district_id
+                    adm_area_id = excluded.adm_area_id, district_id = excluded.district_id
                 RETURNING external_id
             )
             SELECT count(*) FILTER (WHERE existing.id IS NULL), count(existing.id)

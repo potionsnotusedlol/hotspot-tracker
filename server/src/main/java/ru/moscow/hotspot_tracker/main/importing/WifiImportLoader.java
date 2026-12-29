@@ -34,15 +34,14 @@ public interface WifiImportLoader {
      * Streams rows with bounded buffers through pgjdbc CopyManager (COPY FROM STDIN).
      * The fixed wifi_access_point_stage column order is job_id, record_number, source_line,
      * external_id, name, address, longitude, latitude, status, access_point_count, coverage_radius_m,
-     * network_name, access_type, source_updated_at, ao_id, district_id. The first three values come
+     * network_name, access_type, source_updated_at, adm_area_id, district_id. The first three values come
      * from the arguments and metadata. Read the rest by key, independent of map iteration order.
      * Missing optional keys (the final three) mean SQL NULL. Preserve empty strings as quoted empty
      * CSV fields, use unquoted empty fields for NULL and escape quotes, commas and newlines in UTF-8.
      *
      * <p>Merge only this job's rows in one INSERT ... SELECT ... ON CONFLICT (external_id) DO UPDATE.
-     * Use WGS84 longitude then latitude. Preserve internal IDs. The caller handles missing keys
-     * only for a verified full snapshot, in the merge transaction, outside the input counters.
-     * Partial uploads leave all absent locations unchanged. Clean only this job's
+     * Use WGS84 longitude then latitude. Preserve internal IDs. Leave absent keys unchanged.
+     * Clean only this job's
      * staging rows. COPY, merge, cleanup and recording merge counts share the caller's transaction.
      * The caller must roll back on failure and publish counts only after commit.
      *
