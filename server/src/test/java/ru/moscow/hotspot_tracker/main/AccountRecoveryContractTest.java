@@ -11,6 +11,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,12 +23,15 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mockito;
 import org.mockito.invocation.Invocation;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mail.MailSendException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import ru.moscow.hotspot_tracker.auth.EmailSender;
 import ru.moscow.hotspot_tracker.auth.TelegramLinkService;
@@ -67,6 +72,10 @@ class AccountRecoveryContractTest extends AbstractIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    @Qualifier("authMailExecutor")
+    TaskExecutor mailWorker;
 
     @Autowired
     StringRedisTemplate redis;
@@ -408,6 +417,23 @@ class AccountRecoveryContractTest extends AbstractIntegrationTest {
         assertThat(output.getAll()).doesNotContain(confirmation).doesNotContain(reset);
     }
 
+    @Test
+    void smtpFailureDoesNotChangeHttpResponsesOrLogTheException(CapturedOutput output) throws Exception {
+        String email = newEmail();
+        Mockito.doThrow(new MailSendException("private-smtp-detail"))
+                .when(mail)
+                .send(Mockito.eq(email), Mockito.anyString(), Mockito.anyString());
+
+        assertThat(post("/api/v1/auth/register", credentials(email, PASSWORD)).status())
+                .isEqualTo(201);
+        assertThat(post("/api/v1/auth/password/forgot", emailBody(email)).status())
+                .isEqualTo(204);
+        assertThat(post("/api/v1/auth/password/forgot", emailBody(newEmail())).status())
+                .isEqualTo(204);
+        assertThat(login(email, PASSWORD).status()).isEqualTo(200);
+        assertThat(output.getAll()).contains("account recovery mail job failed").doesNotContain("private-smtp-detail");
+    }
+
     private String resetToken(String email) throws IOException, InterruptedException {
         assertThat(post("/api/v1/auth/password/forgot", emailBody(email)).status())
                 .isEqualTo(204);
@@ -479,10 +505,20 @@ class AccountRecoveryContractTest extends AbstractIntegrationTest {
     }
 
     private Response post(String path, String body) throws IOException, InterruptedException {
-        return send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+        Response response = send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build());
+        if ("/api/v1/auth/register".equals(path) || "/api/v1/auth/password/forgot".equals(path)) {
+            // The first marker follows request processing; the second follows its after-commit delivery job.
+            CompletableFuture.runAsync(() -> {}, mailWorker)
+                    .orTimeout(10, TimeUnit.SECONDS)
+                    .join();
+            CompletableFuture.runAsync(() -> {}, mailWorker)
+                    .orTimeout(10, TimeUnit.SECONDS)
+                    .join();
+        }
+        return response;
     }
 
     private Response get(String path, String accessToken) throws IOException, InterruptedException {
