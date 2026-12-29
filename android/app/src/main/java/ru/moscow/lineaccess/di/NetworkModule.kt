@@ -5,6 +5,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import java.util.concurrent.TimeUnit
+import java.net.URI
 import javax.inject.Named
 import javax.inject.Singleton
 import kotlinx.serialization.json.Json
@@ -18,10 +19,15 @@ import ru.moscow.lineaccess.data.CatalogError
 import ru.moscow.lineaccess.data.CatalogRepository
 import ru.moscow.lineaccess.data.CatalogResult
 import ru.moscow.lineaccess.data.NetworkCatalogRepository
+import ru.moscow.lineaccess.data.PointContractCompatibility
+import ru.moscow.lineaccess.data.PointDetailsApi
+import ru.moscow.lineaccess.data.PointRepository
 
 @Module
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
+    private val json = Json { ignoreUnknownKeys = true }
+
     @Provides
     @Named("baseUrl")
     fun baseUrl(): String = BuildConfig.API_BASE_URL
@@ -32,14 +38,26 @@ object NetworkModule {
         if (baseUrl.isEmpty()) {
             return CatalogRepository { CatalogResult.Failure(CatalogError.NOT_CONFIGURED) }
         }
-        val json = Json { ignoreUnknownKeys = true }
-        val client = OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build()
-        val api = Retrofit.Builder()
+        return NetworkCatalogRepository(retrofit(baseUrl).create(AccessPointsApi::class.java), json)
+    }
+
+    @Provides
+    @Singleton
+    fun pointRepository(@Named("baseUrl") baseUrl: String): PointRepository {
+        val backend = baseUrl.takeIf { it.isNotEmpty() }?.let(::retrofit)
+        val localMock = BuildConfig.CARD_MOCK_AUTH && URI(baseUrl).host in setOf("10.0.2.2", "127.0.0.1")
+        return PointRepository(
+            backend?.create(AccessPointsApi::class.java),
+            backend?.create(PointDetailsApi::class.java),
+            json,
+            mockAuthorization = if (localMock) "Bearer prism-example" else null
+        )
+    }
+
+    private fun retrofit(baseUrl: String): Retrofit = Retrofit.Builder()
             .baseUrl(baseUrl.trimEnd('/') + "/")
-            .client(client)
+            .client(OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build())
+            .addConverterFactory(PointContractCompatibility(json))
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
-            .create(AccessPointsApi::class.java)
-        return NetworkCatalogRepository(api, json)
-    }
 }
