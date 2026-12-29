@@ -7,6 +7,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Configuration;
+import org.telegram.telegrambots.meta.generics.TelegramClient;
 
 class BotProfileTest {
 
@@ -29,6 +30,9 @@ class BotProfileTest {
             assertThat(context.getBeanNamesForType(UpdateRouter.class)).isEmpty();
             assertThat(context.getBeanNamesForType(ChatRateLimiter.class)).isEmpty();
             assertThat(context.getBeanNamesForType(BotProperties.class)).isEmpty();
+            assertThat(context.getBeanNamesForType(LongPollingBot.class)).isEmpty();
+            assertThat(context.getBeanNamesForType(TelegramClient.class)).isEmpty();
+            assertThat(context.getBeanNamesForType(BotPolling.class)).isEmpty();
         }
     }
 

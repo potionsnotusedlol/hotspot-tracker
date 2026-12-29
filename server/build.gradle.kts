@@ -77,6 +77,9 @@ dependencies {
 	implementation("org.thymeleaf.extras:thymeleaf-extras-springsecurity6")
 	implementation("org.apache.poi:poi:6.0.0")
 	implementation("org.apache.poi:poi-ooxml:6.0.0")
+	// The Telegram bot (FR-TG), without the Spring starters: they are built for Spring Boot 3.5
+	implementation("org.telegram:telegrambots-client:10.4.0")
+	implementation("org.telegram:telegrambots-longpolling:10.4.0")
 	implementation("org.webjars:webjars-locator-core")
 	implementation("org.webjars.npm:htmx.org:4.0.2")
 	implementation("org.webjars.npm:chart.js:4.6.1")
