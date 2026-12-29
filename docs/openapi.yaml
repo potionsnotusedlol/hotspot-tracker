@@ -1986,7 +1986,8 @@ paths:
           `invalid-refresh-token`;
         - the address counts as confirmed, the letter has reached it;
         - the lock after wrong passwords (`login-locked`) is lifted;
-        - an unused Telegram link code stops working, a linked Telegram account stays linked.
+        - the linked Telegram account is unlinked and an unused link code stops working, so whoever knew the
+          old password keeps no access through the bot.
 
         **No tokens** come with the response: log in with `POST /api/v1/auth/login`.
 
