@@ -1,18 +1,18 @@
 # FR-DB-01. PostgreSQL и PostGIS
 
-[Задача #94](https://github.com/potionsnotusedlol/hotspot-tracker/issues/94) · NFR-SEC-05 · Потребители — Flyway, импорт, каталог и расчёты.
+[Задача #94](https://github.com/potionsnotusedlol/hotspot-tracker/issues/94) · NFR-SEC-05 · Потребители — миграции, импорт, каталог и расчёты.
 
 ## Подготовка базы
 
-Серверу требуется PostgreSQL 16 или новее с PostGIS. Для локальной разработки и интеграционных тестов используем один образ с одинаковым digest в [Compose](../../ops/compose/docker-compose.yml) и [TestcontainersConfiguration](../../server/src/test/java/ru/moscow/hotspot_tracker/main/TestcontainersConfiguration.java). При смене образа обновляем обе ссылки вместе и проверяем совместимость данных существующего тома.
+Серверу требуется PostgreSQL 16 или новее с PostGIS. Для локальной разработки и интеграционных тестов используем один образ с одинаковым digest в [Compose](../../ops/compose/docker-compose.yml) и [cargo.sh](../../ops/dev/cargo.sh). При смене образа обновляем обе ссылки вместе и проверяем совместимость данных существующего тома.
 
 На пустом томе после инициализации образа [20-roles.sh](../../ops/compose/initdb/20-roles.sh) подготавливает рабочую БД. Администратор обеспечивает расширения `postgis` и `pg_trgm` (для FR-DB-05) до миграций. На внешнем стенде администратор обеспечивает те же возможности. Параметры локального окружения описаны в [ops](../../ops/README.md).
 
 | Подключение | Назначение и доступ |
 | --- | --- |
-| POSTGRES_SUPERUSER | Первичная настройка БД и расширений. Приложение и Flyway работают под отдельными ролями |
-| DB_MIGRATION_USER → SPRING_FLYWAY_USER | CONNECT, владение схемой public, создание таблиц, последовательностей и индексов. Без SUPERUSER |
-| DB_APP_USER → SPRING_DATASOURCE_USERNAME | CONNECT, USAGE схемы, SELECT, INSERT, UPDATE, DELETE на прикладных таблицах, USAGE и SELECT последовательностей, EXECUTE функций. Без SUPERUSER, владения таблицами и CREATE в public |
+| POSTGRES_SUPERUSER | Первичная настройка БД и расширений. Приложение и миграции работают под отдельными ролями |
+| DB_MIGRATION_USER → DATABASE_MIGRATION_USER | CONNECT, владение схемой public, создание таблиц, последовательностей и индексов. Без SUPERUSER |
+| DB_APP_USER → DATABASE_USER | CONNECT, USAGE схемы, SELECT, INSERT, UPDATE, DELETE на прикладных таблицах, USAGE и SELECT последовательностей, EXECUTE функций. Без SUPERUSER, владения таблицами и CREATE в public |
 
 Обе прикладные роли подключаются к одной БД. Пароли передаются через настройки окружения. Права по умолчанию относятся к новым объектам мигратора. Для старых объектов доступ проверяют отдельно. Импорт выполняет COPY FROM STDIN в подготовленную миграцией таблицу без создания таблиц от имени приложения.
 
