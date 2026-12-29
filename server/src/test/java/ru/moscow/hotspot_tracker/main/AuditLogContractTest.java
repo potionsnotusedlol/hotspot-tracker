@@ -1,6 +1,7 @@
 package ru.moscow.hotspot_tracker.main;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
 
 import com.jayway.jsonpath.JsonPath;
 import java.io.IOException;
@@ -15,11 +16,14 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import ru.moscow.hotspot_tracker.auth.Argon2PasswordHasher;
 
 /**
  * Audit journal over HTTP against a real database (FR-AUTH-08).
@@ -44,6 +48,9 @@ class AuditLogContractTest extends AbstractIntegrationTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    @MockitoSpyBean
+    Argon2PasswordHasher passwordHasher;
+
     @Test
     void passwordLoginIsRecorded() throws Exception {
         User user = registered("USER");
@@ -65,6 +72,29 @@ class AuditLogContractTest extends AbstractIntegrationTest {
         post("/api/v1/auth/login", credentials(user.email(), "wrong-horse-battery"), null);
 
         assertThat(eventsFor(user.id(), "LOGIN")).hasSize(before);
+    }
+
+    @Test
+    void lockAcquiredDuringPasswordCheckDoesNotRecordASuccessfulLogin() throws Exception {
+        User user = registered("USER");
+        String hash = jdbc.queryForObject("SELECT password_hash FROM app_user WHERE id = ?", String.class, user.id());
+        doAnswer(invocation -> {
+                    Object verified = invocation.callRealMethod();
+                    // The initial lock check has already passed; simulate a concurrent failure taking the lock.
+                    jdbc.update("""
+                            INSERT INTO login_throttle (email_normalized, locked_until)
+                            VALUES (?, now() + interval '15 minutes')
+                            """, user.email());
+                    return verified;
+                })
+                .when(passwordHasher)
+                .matches(PASSWORD, hash);
+
+        Response response = login(user.email());
+
+        assertThat(response.status()).isEqualTo(429);
+        assertThat(response.<String>read("$.type")).isEqualTo("/problems/login-locked");
+        assertThat(eventsFor(user.id(), "LOGIN")).isEmpty();
     }
 
     @Test
@@ -195,13 +225,15 @@ class AuditLogContractTest extends AbstractIntegrationTest {
         }
     }
 
-    @Test
-    void pageSizeIsLimitedToOneHundred() throws Exception {
-        Response journal = send("GET", "/api/v1/admin/audit?size=1000", null, token(registered("ADMIN")));
+    @ParameterizedTest
+    @CsvSource({"page, -1", "size, 0", "size, 101"})
+    void outOfRangePagingParameterReturnsAValidationProblem(String parameter, int value) throws Exception {
+        String admin = token(registered("ADMIN"));
+        Response response = send("GET", "/api/v1/admin/audit?" + parameter + "=" + value, null, admin);
 
-        assertThat(journal.status()).isEqualTo(200);
-        assertThat(journal.<Integer>read("$.size")).isEqualTo(100);
-        assertThat(journal.<List<Object>>read("$.content")).hasSizeLessThanOrEqualTo(100);
+        assertThat(response.status()).isEqualTo(400);
+        assertThat(response.<String>read("$.type")).isEqualTo("/problems/validation-failed");
+        assertThat(response.<Map<String, String>>read("$.errors")).containsKey(parameter);
     }
 
     /** Events of one target user among the latest 100, read through the journal endpoint as an administrator. */

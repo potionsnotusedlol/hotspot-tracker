@@ -1,5 +1,6 @@
 package ru.moscow.hotspot_tracker.audit;
 
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -16,6 +17,7 @@ import ru.moscow.hotspot_tracker.user.Role;
 public class AuditServiceImpl implements AuditService {
 
     private static final int DETAIL_MAX = 500;
+    private static final int PAGE_SIZE_MAX = 100;
 
     private final AuditEventRepository events;
 
@@ -44,16 +46,24 @@ public class AuditServiceImpl implements AuditService {
         if (actor.role() != Role.ADMIN) {
             throw new ApiException(403, ErrorCode.FORBIDDEN, "Access is denied.");
         }
-        int safePage = Math.max(page, 0);
-        int safeSize = Math.min(Math.max(size, 1), 100);
-        var result =
-                events.findAll(PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
+        if (page < 0) {
+            throw invalidPage("page", "must be greater than or equal to 0");
+        }
+        if (size < 1 || size > PAGE_SIZE_MAX) {
+            throw invalidPage("size", "must be between 1 and " + PAGE_SIZE_MAX);
+        }
+        var result = events.findAll(PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
         return new AuditPageResponse(
                 result.getContent().stream().map(AuditServiceImpl::toResponse).toList(),
                 result.getNumber(),
                 result.getSize(),
                 result.getTotalElements(),
                 result.getTotalPages());
+    }
+
+    private static ApiException invalidPage(String parameter, String message) {
+        return new ApiException(
+                400, ErrorCode.VALIDATION_FAILED, "Invalid paging parameter.", Map.of(parameter, message));
     }
 
     private static AuditEventResponse toResponse(AuditEvent event) {
