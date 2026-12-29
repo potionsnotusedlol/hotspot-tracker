@@ -1,6 +1,6 @@
 //! Input rules for email addresses and passwords.
 
-use crate::error::{ApiError, ApiResult};
+use crate::error::{ApiError, ApiResult, ErrorCode};
 
 const EMAIL_MAX_LENGTH: usize = 254;
 const LOCAL_MAX_LENGTH: usize = 64;
@@ -32,10 +32,12 @@ pub fn password(raw: Option<String>) -> ApiResult<String> {
         {
             Ok(password)
         }
-        _ => Err(ApiError::invalid_field(
-            "password",
-            "Password is invalid.",
-            format!("must be between {PASSWORD_MIN_LENGTH} and {PASSWORD_MAX_LENGTH} characters"),
+        _ => Err(ApiError::new(
+            400,
+            ErrorCode::ValidationFailed,
+            format!(
+                "Password must be between {PASSWORD_MIN_LENGTH} and {PASSWORD_MAX_LENGTH} characters."
+            ),
         )),
     }
 }
@@ -97,6 +99,21 @@ mod tests {
         }
         assert!(email(None).is_err());
         assert!(email(Some(&format!("{}@example.com", "a".repeat(65)))).is_err());
+    }
+
+    #[test]
+    fn part_and_address_length_bounds_are_inclusive() {
+        let accepted = |raw: String| email(Some(&raw)).is_ok();
+        let label = |length| "d".repeat(length);
+        assert!(accepted(format!("{}@example.com", "a".repeat(64))));
+        assert!(accepted(format!("a@{}.com", label(63))));
+        assert!(!accepted(format!("a@{}.com", label(64))));
+        assert!(accepted(format!("a@{}com", "b.".repeat(100))));
+        // 64 + 1 + 189 = 254 characters.
+        let longest = format!("{}@{}{}", "a".repeat(64), "d.".repeat(93), "com");
+        assert_eq!(longest.len(), 254);
+        assert!(accepted(longest.clone()));
+        assert!(!accepted(format!("{longest}m")));
     }
 
     #[test]

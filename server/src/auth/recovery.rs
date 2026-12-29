@@ -226,7 +226,7 @@ pub async fn reset_password(
     refresh::revoke_all_for_user(&mut *tx, user.id).await?;
     let id = user.id.to_string();
     let target = Target {
-        kind: "user",
+        kind: "USER",
         id: &id,
     };
     audit::record(

@@ -151,6 +151,22 @@ async fn google_gets_the_code_with_the_verifier_of_the_challenge() {
 }
 
 #[tokio::test]
+async fn a_provider_login_is_journalled_and_trusts_the_confirmed_address() {
+    let (app, _) = app_with((StatusCode::OK, TOKEN), google_account()).await;
+    assert_eq!(sign_in(&app, "google").await.status, StatusCode::OK);
+    assert_eq!(
+        app.count("SELECT count(*) FROM app_user WHERE email_verified")
+            .await,
+        1
+    );
+    assert_eq!(
+        app.count("SELECT count(*) FROM audit_log WHERE action = 'LOGIN'")
+            .await,
+        1
+    );
+}
+
+#[tokio::test]
 async fn every_attempt_gets_its_own_state_and_challenge() {
     let (app, _) = app_with((StatusCode::OK, TOKEN), google_account()).await;
     let first = start(&app, "google").await;

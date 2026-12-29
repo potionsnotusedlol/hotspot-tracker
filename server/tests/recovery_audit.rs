@@ -376,7 +376,7 @@ async fn a_reset_lifts_the_lock_drops_telegram_and_is_recorded() {
     assert_eq!(
         app.count(
             "SELECT count(*) FROM audit_log WHERE action = 'PASSWORD_RESET' \
-             AND target_type = 'user' AND target_id = actor_id::text AND details = '{}'"
+             AND target_type = 'USER' AND target_id = actor_id::text AND details = '{}'"
         )
         .await,
         1
@@ -469,4 +469,112 @@ async fn a_failing_mail_relay_does_not_change_the_answers() {
         app.login("user@example.com", PASSWORD).await.status,
         StatusCode::OK
     );
+}
+
+#[tokio::test]
+async fn a_disabled_account_gets_no_mail_and_its_tokens_change_nothing() {
+    let app = TestApp::start().await;
+    app.register("user@example.com").await;
+    forgot(&app, "user@example.com").await;
+    let confirmation = app
+        .outbox
+        .tokens("user@example.com", "confirm-email")
+        .remove(0);
+    let token = app
+        .outbox
+        .tokens("user@example.com", "reset-password")
+        .remove(0);
+    sqlx::query("UPDATE app_user SET enabled = false")
+        .execute(&app.pool)
+        .await
+        .unwrap();
+
+    forgot(&app, "user@example.com").await;
+    let mails = app.outbox.tokens("user@example.com", "reset-password");
+    assert_eq!(mails.len(), 1);
+    for reply in [
+        reset(&app, &token, NEW_PASSWORD).await,
+        verify(&app, json!(confirmation)).await,
+    ] {
+        assert_problem(&reply, 400, "INVALID_EMAIL_TOKEN");
+    }
+}
+
+#[tokio::test]
+async fn the_journal_lists_the_newest_first_and_keeps_details_as_they_are() {
+    let app = TestApp::start().await;
+    let admin = app.admin_token().await;
+    // Three events share one time, so only the identifier orders them.
+    sqlx::query(
+        "INSERT INTO audit_log (action, created_at, details) \
+         SELECT 'LOGIN', '2026-01-01T00:00:00Z', '{\"nested\": {\"text\": \"a\\nb\", \"n\": [1, null]}}' \
+         FROM generate_series(1, 3)",
+    )
+    .execute(&app.pool)
+    .await
+    .unwrap();
+
+    let mut seen = Vec::new();
+    for page in 0..4 {
+        let path = format!("/api/v1/admin/audit?size=1&page={page}");
+        let body = app.get(&path, Some(&admin)).await.body;
+        assert_eq!(body["totalElements"], 4, "{body}");
+        seen.push(body["content"][0].clone());
+    }
+    // The login of the administrator is newer than the inserted events.
+    assert_eq!(seen[0]["details"], json!({}));
+    assert_eq!(
+        seen[1]["details"],
+        json!({ "nested": { "text": "a\nb", "n": [1, null] } })
+    );
+    let ids: Vec<&str> = seen[1..]
+        .iter()
+        .map(|event| event["id"].as_str().unwrap())
+        .collect();
+    let ordered: Vec<String> = sqlx::query_scalar(
+        "SELECT id::text FROM audit_log WHERE created_at < '2026-02-01' ORDER BY id DESC",
+    )
+    .fetch_all(&app.pool)
+    .await
+    .unwrap();
+    assert_eq!(ids, ordered);
+}
+
+#[tokio::test]
+async fn only_successful_actions_are_recorded_and_without_secrets() {
+    let app = TestApp::start().await;
+    let admin = app.admin_token().await;
+    let user = app.register("user@example.com").await.body["id"].clone();
+    app.login("user@example.com", "wrong-password-here").await;
+    let session = app.login("user@example.com", PASSWORD).await.body;
+    let path = format!("/api/v1/admin/users/{}/role", user.as_str().unwrap());
+    let refused = json!({ "role": "root" }).to_string();
+    app.send(Method::PATCH, &path, Some(&admin), Some(refused))
+        .await;
+    forgot(&app, "user@example.com").await;
+    let token = app
+        .outbox
+        .tokens("user@example.com", "reset-password")
+        .remove(0);
+    reset(&app, &token, NEW_PASSWORD).await;
+
+    let actions: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_log ORDER BY action")
+        .fetch_all(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(actions, ["LOGIN", "LOGIN", "PASSWORD_RESET"]);
+    let journal: String = sqlx::query_scalar("SELECT string_agg(a::text, ' ') FROM audit_log a")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    for secret in [
+        PASSWORD,
+        NEW_PASSWORD,
+        "wrong-password-here",
+        token.as_str(),
+        session["accessToken"].as_str().unwrap(),
+        session["refreshToken"].as_str().unwrap(),
+    ] {
+        assert!(!journal.contains(secret), "{secret}");
+    }
 }

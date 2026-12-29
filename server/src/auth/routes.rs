@@ -221,12 +221,24 @@ async fn login(
             "Email is not confirmed.",
         ));
     }
-    Ok(Json(password_session(&state, user).await?))
+    Ok(Json(open_session(&state, user, SignIn::Password).await?))
 }
 
-/// Issues the tokens of a password login while holding the account lock that a password reset
+/// How the user has proved who they are.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SignIn {
+    Password,
+    /// A provider login neither applies nor clears the lock of the address.
+    Provider,
+}
+
+/// Records the login and issues the tokens while holding the account lock that a password reset
 /// also takes, so a reset that happens in between cannot leave a session behind.
-async fn password_session(state: &AppState, checked: User) -> ApiResult<Login> {
+pub(crate) async fn open_session(
+    state: &AppState,
+    checked: User,
+    method: SignIn,
+) -> ApiResult<Login> {
     let mut tx = state.pool.begin().await?;
     let user = users::find_for_update(&mut *tx, checked.id)
         .await?
@@ -239,7 +251,9 @@ async fn password_session(state: &AppState, checked: User) -> ApiResult<Login> {
             )
         })?;
     require_enabled(&user)?;
-    throttle::on_success_in(&mut tx, &user.email.to_ascii_lowercase()).await?;
+    if method == SignIn::Password {
+        throttle::on_success_in(&mut tx, &user.email.to_ascii_lowercase()).await?;
+    }
     let refresh_token = refresh::issue(&mut *tx, user.id, state.config.jwt.refresh_ttl).await?;
     audit::record(&mut *tx, Some(user.id), Action::Login, None, Map::new()).await?;
     let tokens = tokens_for(state, &user, refresh_token)?;
@@ -260,16 +274,6 @@ fn require_enabled(user: &User) -> ApiResult<()> {
             "User is disabled.",
         ))
     }
-}
-
-/// Issues a new token pair for an authenticated user.
-pub(crate) async fn start_session(state: &AppState, user: User) -> ApiResult<Login> {
-    let refresh_token = refresh::issue(&state.pool, user.id, state.config.jwt.refresh_ttl).await?;
-    let tokens = tokens_for(state, &user, refresh_token)?;
-    Ok(Login {
-        profile: user.into(),
-        tokens,
-    })
 }
 
 async fn refresh_tokens(

@@ -291,14 +291,7 @@ async fn sign_in(
         ));
     }
     let user = linked_or_new_user(state, provider, &identity).await?;
-    if !user.enabled {
-        return Err(ApiError::new(
-            403,
-            ErrorCode::UserDisabled,
-            "User is disabled.",
-        ));
-    }
-    routes::start_session(state, user).await
+    routes::open_session(state, user, routes::SignIn::Provider).await
 }
 
 async fn exchange(
@@ -432,7 +425,8 @@ async fn linked_or_new_user(
     };
     let mut tx = state.pool.begin().await?;
     let user: User = sqlx::query_as(
-        "INSERT INTO app_user (email, email_normalized, password_hash, role) VALUES ($1, $2, $3, 'USER') \
+        "INSERT INTO app_user (email, email_normalized, password_hash, role, email_verified) \
+         VALUES ($1, $2, $3, 'USER', true) \
          RETURNING id, email, password_hash, role, enabled, email_verified, token_version",
     )
     .bind(email)

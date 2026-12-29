@@ -67,7 +67,10 @@ async fn invalid_input_names_the_field() {
         )
         .await;
     assert_problem(&password, 400, "VALIDATION_FAILED");
-    assert!(password.body["errors"]["password"].is_string());
+    assert_eq!(
+        password.body["detail"],
+        "Password must be between 12 and 128 characters."
+    );
 
     let unreadable = app
         .send(
