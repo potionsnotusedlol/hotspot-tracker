@@ -2037,6 +2037,244 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/auth/oauth/{provider}/start:
+    get:
+      tags: [auth]
+      operationId: startOAuth
+      summary: Begin a login through Google or Yandex ID.
+      description: |
+        **Who can call:** anyone, no token is needed. A token in `Authorization` is ignored.
+
+        The first of two steps of a login through an external provider (FR-AUTH-03), OAuth 2.0
+        authorization code with PKCE. The client opens `authorizationUrl` in a browser, the provider sends
+        the user back to `GET /api/v1/auth/oauth/{provider}/callback`.
+
+        **Who uses it.** Clients of this API. The Android app opens the address in the system browser, takes
+        the return address back as an app link and calls the callback itself, so the tokens come in the
+        response to its own request and are never put into an address. The web interface does not use these
+        two operations: it has pages of its own over the same service.
+
+        **Binding to the client.** The response sets the cookie `oauth_state` (`HttpOnly`, `Secure`,
+        `SameSite=Lax`, path `/api/v1/auth/oauth`, 10 minutes). The callback requires it, so only the client
+        that has started a login can finish it. A client that is not a browser keeps the cookie and sends it
+        back.
+
+        **The state** lives 10 minutes and works once. The PKCE verifier stays on the server.
+
+        **Checks**, in this order:
+        1. more than 30 requests in 15 minutes from one IP address is 429 `rate-limit`;
+        2. a `provider` that is not listed is 404 `not-found`;
+        3. a provider whose keys are not set on the server is 503 `oauth-not-configured`.
+
+        **Caching:** `Cache-Control: no-store`.
+      security: []
+      x-access: {minRole: GUEST}
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          description: The external provider.
+          schema: { $ref: '#/components/schemas/OAuthProvider' }
+      responses:
+        '200':
+          description: Where to send the user.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The state is never stored by caches.
+              example: no-store
+            Set-Cookie:
+              schema: { type: string }
+              description: The cookie `oauth_state`.
+              example: oauth_state=<state>; Path=/api/v1/auth/oauth; Max-Age=600; Secure; HttpOnly; SameSite=Lax
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthStart' }
+              example:
+                authorizationUrl: https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=example&state=q7Xw2mZr
+                state: q7Xw2mZr
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: The provider is not set up on this server.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/oauth-not-configured
+                title: This login is not available.
+                status: 503
+                instance: /api/v1/auth/oauth/google/start
+
+  /api/v1/auth/oauth/{provider}/callback:
+    get:
+      tags: [auth]
+      operationId: finishOAuth
+      summary: Finish a login through an external provider.
+      description: |
+        **Who can call:** anyone, no token is needed. A token in `Authorization` is ignored.
+
+        The address that the provider returns the user to. It is configured on the server and registered at
+        the provider. The client passes the query parameters of the provider on as they are, together with
+        the cookie `oauth_state` from `GET /api/v1/auth/oauth/{provider}/start`.
+
+        **The account.**
+        * It is found by the provider and the id of the user there, never by the email alone.
+        * Otherwise a new account with the role USER is created with the email of the provider, which counts
+          as confirmed. Only an address that the provider states to be confirmed is accepted.
+        * An email that already has an account is 409 `oauth-account-link-required`: nothing is linked and no
+          tokens are issued, so an account registered in advance with someone else's address gives no way
+          in. The user logs in with the password. Linking a provider to an existing account is not part of
+          this version.
+        * An account created this way has no password that the user knows. The operations that ask for the
+          password work after it is set with `POST /api/v1/auth/password/forgot` and
+          `POST /api/v1/auth/password/reset`.
+
+        **Session.** As after `POST /api/v1/auth/login`: the same tokens, a new session named by
+        `User-Agent`, at most 20 of them. The lock after wrong passwords does not apply here.
+
+        **Checks**, in this order:
+        1. more than 30 requests in 15 minutes from one IP address is 429 `rate-limit`;
+        2. a `provider` that is not listed is 404, one that is not set up is 503 `oauth-not-configured`;
+        3. a `state` that is missing, differs from the cookie, is unknown, expired or used is 400
+           `invalid-oauth-state`. From here on the state is spent, also when a later check fails;
+        4. `error` from the provider, for example because the user has refused, is 400 `oauth-denied`;
+        5. a missing `code` is 400 `validation-error`;
+        6. a provider that does not answer, refuses the code or does not tell the id and the email of the
+           user is 502 `oauth-provider-error`;
+        7. an email that the provider does not state to be confirmed is 403 `email-not-verified`;
+        8. a disabled account is 403 `user-disabled`;
+        9. an email that belongs to another account is 409 `oauth-account-link-required`.
+
+        **Audit.** The login is recorded as `LOGIN`.
+
+        **Caching:** the response holds tokens and is never stored: `Cache-Control: no-store`.
+      security: []
+      x-access: {minRole: GUEST}
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          description: The external provider.
+          schema: { $ref: '#/components/schemas/OAuthProvider' }
+        - name: state
+          in: query
+          required: true
+          description: The `state` that the provider has returned.
+          schema: { type: string, maxLength: 512 }
+        - name: code
+          in: query
+          description: The authorization code of the provider. Absent when the provider reports an `error`.
+          schema: { type: string, maxLength: 2048 }
+        - name: error
+          in: query
+          description: The error that the provider reports instead of a code.
+          schema: { type: string, maxLength: 128 }
+      responses:
+        '200':
+          description: The account and a new pair of tokens.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: Tokens are never stored by caches.
+              example: no-store
+            Set-Cookie:
+              schema: { type: string }
+              description: Clears the cookie `oauth_state`.
+              example: oauth_state=; Path=/api/v1/auth/oauth; Max-Age=0; Secure; HttpOnly; SameSite=Lax
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+              example:
+                id: 3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10
+                email: ivan@example.com
+                role: USER
+                accessToken: <access-token>
+                refreshToken: <refresh-token>
+                tokenType: Bearer
+                expiresIn: 900
+                refreshExpiresIn: 2592000
+        '400':
+          description: The state does not work, the provider reports an error or there is no code.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                state:
+                  summary: The state is not the one of this client or has been used.
+                  value:
+                    type: /problems/invalid-oauth-state
+                    title: The login has to be started again.
+                    status: 400
+                    instance: /api/v1/auth/oauth/google/callback
+                denied:
+                  summary: The user has refused at the provider.
+                  value:
+                    type: /problems/oauth-denied
+                    title: The provider has refused the login.
+                    status: 400
+                    instance: /api/v1/auth/oauth/google/callback
+        '403':
+          description: The email is not confirmed by the provider, or the account is disabled.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                unconfirmed:
+                  summary: The provider does not state that the address is confirmed.
+                  value:
+                    type: /problems/email-not-verified
+                    title: Email is not confirmed.
+                    status: 403
+                    instance: /api/v1/auth/oauth/yandex/callback
+                disabled:
+                  summary: The account is disabled.
+                  value:
+                    type: /problems/user-disabled
+                    title: Account is disabled.
+                    status: 403
+                    instance: /api/v1/auth/oauth/google/callback
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: An account with this email already exists and is not linked to the provider.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/oauth-account-link-required
+                title: Log in with the password of this account.
+                status: 409
+                instance: /api/v1/auth/oauth/google/callback
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          description: The provider did not answer or refused the code.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/oauth-provider-error
+                title: The provider could not complete the login.
+                status: 502
+                instance: /api/v1/auth/oauth/google/callback
+        '503':
+          description: The provider is not set up on this server.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/oauth-not-configured
+                title: This login is not available.
+                status: 503
+                instance: /api/v1/auth/oauth/google/callback
+
   /api/v1/auth/telegram/link-code:
     post:
       tags: [auth]
@@ -3210,7 +3448,7 @@ paths:
 
         | `action` | Recorded when | `targetType` | `details` |
         |---|---|---|---|
-        | `LOGIN` | a login with the password has succeeded | `null` | empty |
+        | `LOGIN` | a login has succeeded, with the password or through a provider | `null` | empty |
         | `ROLE_CHANGED` | the role of an account is changed | `USER` | `from`, `to` |
         | `USER_ENABLED` | an account is enabled | `USER` | empty |
         | `USER_DISABLED` | an account is disabled | `USER` | empty |
@@ -4412,6 +4650,25 @@ components:
           type: integer
           minimum: 0
 
+    OAuthProvider:
+      type: string
+      enum: [google, yandex]
+      description: An external provider of accounts, Google or Yandex ID.
+
+    OAuthStart:
+      type: object
+      required: [authorizationUrl, state]
+      properties:
+        authorizationUrl:
+          type: string
+          format: uri
+          description: The page of the provider to open in a browser.
+        state:
+          type: string
+          description: |
+            The value that the provider returns to the callback. A client compares it with the one in the
+            return address.
+
     Problem:
       type: object
       description: |
@@ -4436,6 +4693,11 @@ components:
         * `user-disabled` when the account is disabled
         * `email-not-verified` when the server requires a confirmed email and it is not confirmed
         * `invalid-email-token` when a token from a letter is unknown, expired, used or replaced
+        * `invalid-oauth-state` when a login through a provider was not started by this client or is over
+        * `oauth-denied` when the provider reports that the login is refused
+        * `oauth-provider-error` when the provider does not complete the login
+        * `oauth-not-configured` when a provider is not set up on the server
+        * `oauth-account-link-required` when the email of the provider already has an account
         * `invalid-refresh-token` when a refresh token is unknown, expired or revoked
         * `refresh-token-reused` when a refresh token is presented a second time
         * `rate-limit` when too many requests are coming from the same client

@@ -55,7 +55,7 @@ class CatalogScreenTest {
         }
         compose.setContent {
             LineAccessTheme {
-                CatalogScreen(model.state.collectAsStateWithLifecycle().value, true, model::refresh)
+                CatalogScreen(model.state.collectAsStateWithLifecycle().value, true, onRefresh = model::refresh)
             }
         }
         compose.onNodeWithText("Повторить").performClick()
