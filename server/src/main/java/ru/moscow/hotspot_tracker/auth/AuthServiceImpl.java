@@ -1,9 +1,11 @@
 package ru.moscow.hotspot_tracker.auth;
 
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import ru.moscow.hotspot_tracker.auth.dto.AuthResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LoginRequest;
@@ -14,6 +16,7 @@ import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
 import ru.moscow.hotspot_tracker.auth.dto.TokenResponse;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
+import ru.moscow.hotspot_tracker.common.error.LoginLockedException;
 import ru.moscow.hotspot_tracker.user.AppUser;
 import ru.moscow.hotspot_tracker.user.AppUserRepository;
 import ru.moscow.hotspot_tracker.user.Role;
@@ -49,18 +52,21 @@ public class AuthServiceImpl implements AuthService {
     private final RefreshTokenService refreshTokens;
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
+    private final LoginThrottleService loginThrottle;
 
     public AuthServiceImpl(
             AppUserRepository users,
             PasswordHasher passwordHasher,
             RefreshTokenService refreshTokens,
             JwtService jwtService,
-            JwtProperties jwtProperties) {
+            JwtProperties jwtProperties,
+            LoginThrottleService loginThrottle) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.refreshTokens = refreshTokens;
         this.jwtService = jwtService;
         this.jwtProperties = jwtProperties;
+        this.loginThrottle = loginThrottle;
     }
 
     /**
@@ -100,21 +106,27 @@ public class AuthServiceImpl implements AuthService {
      *
      * <p>An unknown email and a wrong password produce the same response
      * so that brute force cannot reveal whether an address is registered.
+     * The account lookup, counter update and token issuance must not share an outer transaction.
      */
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public LoginResponse login(LoginRequest request) {
         String email = validatedEmail(request == null ? null : request.email());
         String password = validatedPassword(request == null ? null : request.password());
         String normalized = email.toLowerCase(Locale.ROOT);
+        loginThrottle.checkAllowed(normalized);
 
         AppUser user = users.findByEmailNormalized(normalized).orElse(null);
         if (user == null || !passwordHasher.matches(password, user.getPasswordHash())) {
+            loginThrottle.onFailure(normalized).ifPresent(lockedUntil -> {
+                throw new LoginLockedException(lockedUntil, Instant.now());
+            });
             throw new ApiException(401, ErrorCode.INVALID_CREDENTIALS, "Invalid email or password.");
         }
         if (!user.isEnabled()) {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
         }
+        loginThrottle.onSuccess(normalized);
 
         String refreshToken = refreshTokens.issue(user.getId());
         String accessToken = jwtService.issueAccessToken(principalOf(user));
