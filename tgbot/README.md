@@ -1,57 +1,57 @@
-# Telegram-бот на Java
+# Telegram bot
 
-Простой рабочий бот на библиотеке [TelegramBots](https://github.com/rubenlagus/TelegramBots) (long polling, Maven, Java 17+).
+A demo bot built with [teloxide](https://github.com/teloxide/teloxide). It polls Telegram for updates,
+so it needs no public address.
 
-Команды бота: `/start`, `/help`, `/time`, `/roll`, `/menu` (кнопки). Любой другой текст бот повторяет.
+Commands: `/start`, `/help`, `/time`, `/roll`, `/menu` (buttons). Any other text is repeated back.
 
-## 1. Получить токен
+## 1. Get a token
 
-1. В Telegram откройте [@BotFather](https://t.me/BotFather).
-2. Отправьте `/newbot`, придумайте имя и username (должен заканчиваться на `bot`).
-3. BotFather пришлёт токен вида `123456789:AAH...`. Никому его не показывайте.
+1. Open [@BotFather](https://t.me/BotFather) in Telegram.
+2. Send `/newbot` and pick a name and a username (it has to end with `bot`).
+3. BotFather replies with a token such as `123456789:AAH...`. Keep it secret.
 
-## 2. Запуск (самый простой способ)
+## 2. Build
 
-Дважды щёлкните `run.bat` (или запустите его из терминала). Если токен не задан, скрипт спросит его.
-Готовый `target\telegram-bot.jar` собирается один раз (шаг 4), дальше для запуска нужна только Java.
-
-Либо вручную, из папки проекта (PowerShell):
+Install Rust with [rustup](https://rustup.rs/), then run in this folder:
 
 ```powershell
-$env:BOT_TOKEN = "ВАШ_ТОКЕН"
-java -jar target\telegram-bot.jar
+cargo build --release
 ```
 
-Остановка — `Ctrl+C`.
+The result is `target\release\hotspot-tgbot.exe` (`target/release/hotspot-tgbot` elsewhere).
 
-Откройте своего бота в Telegram, нажмите **Start** и напишите `/help`.
+## 3. Run
 
-## 3. Запуск из IDE
-
-1. Откройте папку проекта (File → Open → выберите `pom.xml` → Open as Project). IDE сама подтянет библиотеки.
-2. Откройте `Main.java`, нажмите зелёный треугольник рядом с `main` → Modify Run Configuration.
-3. В поле **Environment variables** впишите `BOT_TOKEN=ВАШ_ТОКЕН` и запустите.
-
-## 4. Сборка (и пересборка после изменений кода)
-
-Нужны JDK 17+ и [Maven](https://maven.apache.org/download.cgi) (или встроенный Maven вашей IDE, вкладка Maven → Lifecycle → package):
+Double-click `run.bat`: it asks for the token if `BOT_TOKEN` is not set. Or run it by hand:
 
 ```powershell
-mvn package
+$env:BOT_TOKEN = "YOUR_TOKEN"
+cargo run --release
 ```
 
-Результат — `target\telegram-bot.jar` (со всеми библиотеками внутри).
+Stop it with `Ctrl+C`. Then open your bot in Telegram, press **Start** and send `/help`.
 
-## Как это устроено
+`RUST_LOG` changes what is logged; the default is `info`.
 
-- `Main.java` — читает токен из переменной `BOT_TOKEN` и запускает приём сообщений.
-- `MyBot.java` — обрабатывает сообщения и нажатия на кнопки. Новые команды добавляются в `switch` в методе `onMessage`.
+## Test
 
-## Частые проблемы
+```powershell
+cargo test
+```
 
-| Симптом | Причина |
+The tests need no token and no network: they run the bot against a stand-in for the Bot API.
+
+## How it is put together
+
+- `src/main.rs` reads the token from `BOT_TOKEN` and starts polling.
+- `src/lib.rs` handles messages and button presses. A new command is a new branch in `reply`.
+
+## Common problems
+
+| Symptom | Cause |
 |---|---|
-| `Не задана переменная окружения BOT_TOKEN` | токен не передан, см. шаг 2 |
-| `401` при старте | неверный токен, скопируйте заново из BotFather |
-| Бот не отвечает | убедитесь, что программа запущена и открыт чат именно с этим ботом; одновременно запущенная вторая копия бота с тем же токеном даёт конфликт (`409`) |
-| `java не является внутренней командой` | Java не в PATH. Укажите путь: `& "C:\путь\к\jdk\bin\java.exe" -jar target\telegram-bot.jar` |
+| The bot asks for the `BOT_TOKEN` variable | No token was given, see step 3 |
+| `Invalid bot token` at start | Wrong token, copy it from BotFather again |
+| A network error at start | Telegram cannot be reached from this network |
+| The bot does not answer | Check that it is running and that the chat is with this bot; a second copy with the same token causes a conflict (`409`) |
