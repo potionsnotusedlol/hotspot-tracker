@@ -135,6 +135,11 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             case LOGIN_LOCKED -> "Too many login attempts";
             case WRONG_PASSWORD -> "Wrong password";
             case RATE_LIMIT -> "Too many requests";
+            case IMPORT_IN_PROGRESS -> "Import in progress";
+            case FILE_TOO_LARGE -> "File too large";
+            case IMPORT_NOT_FINISHED -> "Import not finished";
+            case REJECTED_FILE_EXPIRED -> "Rejected file expired";
+            case IMPORT_UNAVAILABLE -> "Import unavailable";
             case INTERNAL_ERROR -> "Internal server error";
         };
     }

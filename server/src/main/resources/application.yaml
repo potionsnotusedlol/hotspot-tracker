@@ -1,4 +1,8 @@
 spring:
+  servlet:
+    multipart:
+      max-file-size: 5368709120B
+      max-request-size: 5370806272B
   application:
     name: main
   jpa:
