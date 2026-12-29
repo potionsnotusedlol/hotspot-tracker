@@ -9,7 +9,6 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
-
 import java.time.Instant;
 import java.util.UUID;
 
@@ -17,7 +16,7 @@ import java.util.UUID;
  * One audit record. Detail must not contain passwords or tokens (FR-AUTH-08).
  */
 @Entity
-@Table(name = "audit_event")
+@Table(name = "audit_log")
 public class AuditEvent {
 
     @Id

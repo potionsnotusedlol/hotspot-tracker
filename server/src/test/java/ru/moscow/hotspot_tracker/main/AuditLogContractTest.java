@@ -14,10 +14,11 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -29,9 +30,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * for other roles, 401 without a token) and returns a page ({@code content, page, size, totalElements, totalPages},
  * {@code page} from 0 and {@code size} 20 by default, at most 100), newest first.
  */
-@Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class AuditLogContractTest {
+class AuditLogContractTest extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "correct-horse-battery";
     private static final AtomicInteger COUNTER = new AtomicInteger();
@@ -53,7 +53,8 @@ class AuditLogContractTest {
         assertThat(login.status()).isEqualTo(200);
         assertThat(eventsFor(user.id(), "LOGIN"))
                 .isNotEmpty()
-                .allSatisfy(event -> assertThat(event.get("actorId")).isEqualTo(user.id().toString()));
+                .allSatisfy(event ->
+                        assertThat(event.get("actorId")).isEqualTo(user.id().toString()));
     }
 
     @Test
@@ -71,11 +72,8 @@ class AuditLogContractTest {
         User admin = registered("ADMIN");
         User target = registered("USER");
 
-        Response change = send(
-                "PATCH",
-                "/api/v1/admin/users/" + target.id() + "/role",
-                "{\"role\":\"ANALYST\"}",
-                token(admin));
+        Response change =
+                send("PATCH", "/api/v1/admin/users/" + target.id() + "/role", "{\"role\":\"ANALYST\"}", token(admin));
 
         assertThat(change.status()).isEqualTo(200);
         assertThat(eventsFor(target.id(), "ROLE_CHANGED")).singleElement().satisfies(event -> {
@@ -101,11 +99,10 @@ class AuditLogContractTest {
         String access = login.read("$.accessToken");
         String refresh = login.read("$.refreshToken");
 
-        List<String> details = jdbc.queryForList("SELECT coalesce(detail, '') FROM audit_event", String.class);
+        List<String> details = jdbc.queryForList("SELECT coalesce(detail, '') FROM audit_log", String.class);
 
-        assertThat(details).noneMatch(detail -> detail.contains(PASSWORD)
-                || detail.contains(access)
-                || detail.contains(refresh));
+        assertThat(details)
+                .noneMatch(detail -> detail.contains(PASSWORD) || detail.contains(access) || detail.contains(refresh));
     }
 
     @Test
@@ -120,6 +117,18 @@ class AuditLogContractTest {
         assertThat(send("GET", "/api/v1/admin/audit", null, token(registered("ADMIN")))
                         .status())
                 .isEqualTo(200);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"page", "size"})
+    void nonNumericPagingParameterReturnsAValidationProblem(String parameter) throws Exception {
+        String admin = token(registered("ADMIN"));
+
+        Response response = send("GET", "/api/v1/admin/audit?" + parameter + "=abc", null, admin);
+
+        assertThat(response.status()).isEqualTo(400);
+        assertThat(response.<String>read("$.type")).isEqualTo("/problems/validation-failed");
+        assertThat(response.<Map<String, String>>read("$.errors")).containsKey(parameter);
     }
 
     @Test
@@ -142,8 +151,7 @@ class AuditLogContractTest {
 
         Response journal = send("GET", "/api/v1/admin/audit?size=100", null, token(registered("ADMIN")));
         List<String> raw = journal.read("$.content[*].createdAt");
-        List<Instant> times =
-                raw.stream().map(Instant::parse).toList();
+        List<Instant> times = raw.stream().map(Instant::parse).toList();
 
         assertThat(times).isNotEmpty().isSortedAccordingTo((a, b) -> b.compareTo(a));
         assertThat(journal.<String>read("$.content[0].action")).isEqualTo("LOGIN");
@@ -156,11 +164,35 @@ class AuditLogContractTest {
         login(registered("USER").email());
         login(registered("USER").email());
 
-        List<String> first = send("GET", "/api/v1/admin/audit?page=0&size=2", null, admin).read("$.content[*].id");
-        List<String> second = send("GET", "/api/v1/admin/audit?page=1&size=2", null, admin).read("$.content[*].id");
+        List<String> first =
+                send("GET", "/api/v1/admin/audit?page=0&size=2", null, admin).read("$.content[*].id");
+        List<String> second =
+                send("GET", "/api/v1/admin/audit?page=1&size=2", null, admin).read("$.content[*].id");
 
         assertThat(first).hasSize(2);
         assertThat(second).hasSize(2).doesNotContainAnyElementsOf(first);
+    }
+
+    @Test
+    void eventsWithTheSameTimestampAreOrderedByIdAcrossPages() throws Exception {
+        String admin = token(registered("ADMIN"));
+        UUID lower = UUID.randomUUID();
+        UUID higher = UUID.randomUUID();
+        List<String> sorted =
+                List.of(lower.toString(), higher.toString()).stream().sorted().toList();
+        jdbc.update("""
+                INSERT INTO audit_log (id, action, created_at) VALUES
+                (?, 'LOGIN', now() + interval '1 day'),
+                (?, 'LOGIN', now() + interval '1 day')
+                """, lower, higher);
+        try {
+            Response first = send("GET", "/api/v1/admin/audit?page=0&size=1", null, admin);
+            Response second = send("GET", "/api/v1/admin/audit?page=1&size=1", null, admin);
+            assertThat(first.<String>read("$.content[0].id")).isEqualTo(sorted.getLast());
+            assertThat(second.<String>read("$.content[0].id")).isEqualTo(sorted.getFirst());
+        } finally {
+            jdbc.update("DELETE FROM audit_log WHERE id IN (?, ?)", lower, higher);
+        }
     }
 
     @Test
@@ -212,9 +244,7 @@ class AuditLogContractTest {
                 .header("Content-Type", "application/json")
                 .method(
                         method,
-                        body == null
-                                ? HttpRequest.BodyPublishers.noBody()
-                                : HttpRequest.BodyPublishers.ofString(body));
+                        body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
         if (accessToken != null) {
             builder.header("Authorization", "Bearer " + accessToken);
         }

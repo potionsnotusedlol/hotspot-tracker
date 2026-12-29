@@ -1,9 +1,8 @@
 package ru.moscow.hotspot_tracker.audit;
 
+import java.util.UUID;
 import ru.moscow.hotspot_tracker.audit.dto.AuditPageResponse;
 import ru.moscow.hotspot_tracker.auth.AuthenticatedUser;
-
-import java.util.UUID;
 
 /**
  * Writes and reads the audit journal (FR-AUTH-08).

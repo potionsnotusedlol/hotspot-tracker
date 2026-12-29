@@ -72,7 +72,11 @@ public class AdminUserController {
         user.setRole(role);
         user.setTokenVersion(user.getTokenVersion() + 1);
         AppUser saved = users.save(user);
-        audit.record(actor == null ? null : actor.id(), AuditAction.ROLE_CHANGED, "user", id.toString(),
+        audit.record(
+                actor == null ? null : actor.id(),
+                AuditAction.ROLE_CHANGED,
+                "user",
+                id.toString(),
                 previous.name() + " -> " + role.name());
         return ResponseEntity.ok(toResponse(saved));
     }

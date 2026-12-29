@@ -1,8 +1,6 @@
 package ru.moscow.hotspot_tracker.audit;
 
+import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 
-import java.util.UUID;
-
-public interface AuditEventRepository extends JpaRepository<AuditEvent, UUID> {
-}
+public interface AuditEventRepository extends JpaRepository<AuditEvent, UUID> {}

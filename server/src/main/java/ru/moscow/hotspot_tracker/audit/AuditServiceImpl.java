@@ -1,5 +1,6 @@
 package ru.moscow.hotspot_tracker.audit;
 
+import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -10,8 +11,6 @@ import ru.moscow.hotspot_tracker.auth.AuthenticatedUser;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 import ru.moscow.hotspot_tracker.user.Role;
-
-import java.util.UUID;
 
 @Service
 public class AuditServiceImpl implements AuditService {
@@ -47,7 +46,8 @@ public class AuditServiceImpl implements AuditService {
         }
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 100);
-        var result = events.findAll(PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt")));
+        var result =
+                events.findAll(PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
         return new AuditPageResponse(
                 result.getContent().stream().map(AuditServiceImpl::toResponse).toList(),
                 result.getNumber(),

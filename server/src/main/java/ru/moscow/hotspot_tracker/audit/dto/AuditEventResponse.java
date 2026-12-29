@@ -1,9 +1,8 @@
 package ru.moscow.hotspot_tracker.audit.dto;
 
-import ru.moscow.hotspot_tracker.audit.AuditAction;
-
 import java.time.Instant;
 import java.util.UUID;
+import ru.moscow.hotspot_tracker.audit.AuditAction;
 
 public record AuditEventResponse(
         UUID id,
@@ -12,6 +11,4 @@ public record AuditEventResponse(
         String targetType,
         String targetId,
         String detail,
-        Instant createdAt
-) {
-}
+        Instant createdAt) {}

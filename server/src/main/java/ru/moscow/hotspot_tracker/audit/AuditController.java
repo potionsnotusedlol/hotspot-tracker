@@ -25,9 +25,10 @@ public class AuditController {
 
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public AuditPageResponse list(@AuthenticationPrincipal AuthenticatedUser actor,
-                                  @RequestParam(defaultValue = "0") int page,
-                                  @RequestParam(defaultValue = "20") int size) {
+    public AuditPageResponse list(
+            @AuthenticationPrincipal AuthenticatedUser actor,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
         return audit.list(actor, page, size);
     }
 }
