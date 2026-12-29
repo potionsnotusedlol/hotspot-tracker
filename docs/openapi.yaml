@@ -2,12 +2,38 @@ openapi: 3.1.0
 info:
   title: "Moscow city Wi-Fi API"
   version: 0.1.0
+  contact:
+    name: This Wi-Fi thing devs
+    url: https://github.com/potionsnotusedlol/hotspot-tracker
   description: |
     Draft contract for endpoint catalog.
 
     Roles: GUEST (not authorized), USER, ANALYST, ADMIN. Each greater role inherits rules from all lower ones.
 
-    Calculation of load (peakLoad, loadLevel). An estimate from a model, not measured traffic.
+    **Client header.** The Android app sends `X-Client: android` with every request: the usage statistics
+    tell its requests apart by it.
+
+    **Load** (`peakLoad`, `loadLevel`, the hourly profile) is an estimate from a model, not measured
+    traffic. It is the number of people per physical access point (device): the more devices a location
+    has, the lower the load on each of them.
+
+    **Distances:** All distances are in meters, straight-line (geodesic), rounded to an integer.
+    Distances are NOT walking distance or travel time: a river or a railway can make the real
+    path much longer. Clients must show "напрямик" next to the distance.
+
+    Max distance is inclusive (up to): `[0, distanceTo]`.
+
+    **Map coloring (web, Android).** A hint for clients. The map is painted with a gradient by the
+    straight-line distance to the nearest `ACTIVE` access point:
+
+    | Distance to the nearest point | Color of the area |
+    |---|---|
+    | up to 25 m | red |
+    | 25-70 m | green |
+    | more than 70 m | gray |
+
+    The change from red to green is a smooth gradient without a sharp edge. The pins have their own colors
+    by status, see `AccessPointStatus`.
 
 servers:
   - url: http://localhost:8080
@@ -18,6 +44,24 @@ servers:
 tags:
   - name: access-points
     description: Wi-Fi access points.
+  - name: dictionaries
+    description: Reference data for filters (administrative areas and districts).
+  - name: statistics
+    description: Counts and average load of access points.
+  - name: reports
+    description: Excel reports, generated in the background.
+  - name: auth
+    description: Accounts and tokens.
+  - name: chat
+    description: Dialog with the assistant.
+  - name: imports
+    description: Loading of the source data from CSV files.
+  - name: model
+    description: Parameters of the load model.
+  - name: users
+    description: Accounts, managed by ADMIN.
+  - name: usage
+    description: How the system is used.
 
 security:
   - bearerAuth: []
@@ -32,18 +76,41 @@ paths:
       description: |
         **Who can call:** anyone. Token is not required.
 
-        | Content | Access for GUEST | Acess for USER/ANALYST/ADMIN |
+        | Content | Access for GUEST | Access for USER/ANALYST/ADMIN |
         |---|---|---|
-        | Basic point info (name, address, borough, district, coordinates, status) | yes | yes |
-        | `nearestStop`, `peakLoad`, `loadLevel`, fields in response | no (no fields) | yes |
-        | `transportType`, `distanceFrom/To`, `loadFrom/To` filters | no, 401 | yes |
+        | Basic point info (name, address, administrative area, district, coordinates, status, number of access points, coverage radius) | yes | yes |
+        | `nearestStop`, `peakLoad`, `loadLevel` fields in response | no (no fields) | yes |
+        | `transportType`, `distanceTo`, `loadFrom/To` filters | no, 401 | yes |
         | `nearestStopDistance`, `peakLoad` sorting | no, 401 | yes |
-        | `page` max number | 4 [may be more] | no restrictions |
+        | `page` max number | 4 [may be more] | offset (`page` × `size`) up to 10 000, use `cursor` beyond it |
         | `cursor` parameter (keyset-pagination) | no, 401 (page limit bypassed otherwise) | yes |
         | `size` max value | 20 [may be more] | 100 |
 
-        Page numbering is 0-based. `cursor` parameter is an alternative for `page` (keyset-pagination):
-        `cursor` and `page` can't be passed simultaneously.
+        **Pagination.** There are two modes, chosen by the request:
+
+        | | Page mode (no `cursor`) | Cursor mode (`cursor` given) |
+        |---|---|---|
+        | Request | `page` (0-based), `size` | `cursor`, `size` |
+        | `page`, `totalElements`, `totalPages` in response | always numbers | always `null` |
+        | `nextCursor` | for USER and greater, unless it is the last page | unless it is the last page |
+
+        * Without `page` and `cursor` the first page is returned (`page: 0`).
+        * `page` together with `cursor` is 400 `validation-error`.
+        * The first cursor comes from `nextCursor` of a page-mode response, including the last page
+          that the offset limit allows.
+        * A cursor is opaque and bound to the filters and `sort` of the request that produced it. The client
+          repeats them unchanged (an absent `sort` means the default one). `size` may change.
+        * A cursor that is damaged, does not match the filters or `sort`, or became outdated after a data
+          import is 400 `invalid-cursor`. The client starts again without a cursor.
+
+        **Limits and validation:**
+        * a GUEST asking for `page` above 4 or `size` above 20 gets 401 `login-required`;
+        * for other roles an offset (`page` × `size`) above 10 000 is 400, the client continues with `cursor`;
+        * `loadFrom` greater than `loadTo` is 400.
+        * access rules are checked before parameter validation: a request that breaks both gets 401, not 400.
+
+        **Caching:** the response has an `ETag`. A request with a matching `If-None-Match` gets 304 without a body.
+        Guest and authorized responses differ, so the response varies by `Authorization`.
 
         If token is passed but not valid (fake, outdated), response is 401 even if the request could be
         done as guest. The client will acknowledge the need for token update.
@@ -52,18 +119,19 @@ paths:
         - bearerAuth: []
       x-access:
         minRole: GUEST
+        maxOffset: 10000
         restrictions:
           GUEST:
             maxPage: 4
             maxSize: 20
-            deniedParameters: [cursor, transportType, distanceFrom, distanceTo, loadFrom, loadTo]
+            deniedParameters: [cursor, transportType, distanceTo, loadFrom, loadTo]
             deniedSortFields: [nearestStopDistance, peakLoad]
             hiddenResponseFields: [nearestStop, peakLoad, loadLevel]
       parameters:
         - name: page
           in: query
-          description: Page number, 0-based.
-          schema: {type: integer, minimum: 0, default: 0}
+          description: Page number, 0-based. Cannot be used with `cursor`.
+          schema: {type: integer, minimum: 0, maximum: 10000}
         - name: size
           in: query
           description: Page size. 20 and less for GUEST.
@@ -71,67 +139,79 @@ paths:
         - name: cursor
           in: query
           x-min-role: USER
-          description: Next page cursor from `nextCursor` field. Cannot be with `page`. For USER and greater.
+          description: "`nextCursor` of the previous response, with the same filters and `sort`. Cannot be with `page`. For USER and greater."
           schema: {type: string, maxLength: 512}
         - name: sort
           in: query
           style: form
           explode: true
           description: |
-            Field and orientation divided by a comma, e.g. `name,asc`. Can be repeated up to 3 times.
-            Accessible fields: `name`, `borough`, `district`, `status`.
+            Field and orientation divided by a comma, e.g. `district,asc`. Can be repeated up to 3 times.
+            Accessible fields: `admArea`, `district` (both by name), `status`.
             `nearestStopDistance`, `peakLoad` for USER and greater.
+            `id` ascending is always applied last, so the order of pages is stable.
+            Points without a value (`admArea`, `district`, `nearestStopDistance`, `peakLoad`) come last for both `asc` and `desc`.
           schema:
             type: array
             maxItems: 3
-            default: ["name,asc"]
+            uniqueItems: true
+            default: ["district,asc"]
             items:
               type: string
-              pattern: '^(name|borough|district|status|nearestStopDistance|peakLoad),(asc|desc)$'
+              pattern: '^(admArea|district|status|nearestStopDistance|peakLoad),(asc|desc)$'
         - name: q
           in: query
-          description: Name and address search (non-exact, trigrams).
-          schema: { type: string, minLength: 2, maxLength: 100 }
-        - name: borough
+          description: Address search (non-exact, trigrams).
+          schema: { type: string, minLength: 3, maxLength: 100 }
+        - name: admAreaId
           in: query
-          description: Borough (code from reference book). [Code format might be clarified in datasets]
-          schema: { type: string, maxLength: 50, examples: ["ЦАО"] }
-        - name: district
+          description: Administrative area, `id` from `GET /api/v1/dictionaries/areas`.
+          schema: { type: integer, format: int32, minimum: 1 }
+        - name: districtId
           in: query
-          description: District.
-          schema: { type: string, maxLength: 100, examples: ["Тверской"] }
+          description: District, `id` from `GET /api/v1/dictionaries/areas`.
+          schema: { type: integer, format: int32, minimum: 1 }
         - name: status
           in: query
-          description: Point status. [Values can be clarified after data analysis]
+          description: "Point status. Without this parameter only `ACTIVE` and `UNKNOWN` points are returned; `INACTIVE` ones only with `status=INACTIVE`. [Values can be clarified after data analysis]"
           schema: { $ref: '#/components/schemas/AccessPointStatus' }
         - name: transportType
           in: query
           x-min-role: USER
           description: Nearest stop kind. For USER and greater.
           schema: { $ref: '#/components/schemas/TransportType' }
-        - name: distanceFrom
-          in: query
-          x-min-role: USER
-          description: Distance to nearest public transportation stop, greater than or equal to (meters). For USER and greater.
-          schema: { type: integer, minimum: 0, maximum: 50000 }
         - name: distanceTo
           in: query
           x-min-role: USER
-          description: Distance to nearest public transportation stop, less than or equal to (meters). For USER and greater.
+          description: Distance to nearest public transportation stop (or the one selected with `transportType`), less than or equal to (meters). For USER and greater.
           schema: { type: integer, minimum: 0, maximum: 50000 }
         - name: loadFrom
           in: query
           x-min-role: USER
-          description: Calculated peak load, greater than or equal to (per./point). For USER and greater.
+          description: Calculated peak load, greater than or equal to (people per device). For USER and greater.
           schema: { type: number, minimum: 0 }
         - name: loadTo
           in: query
           x-min-role: USER
-          description: Calculated peak load, less than or equal to (per./point). For USER and greater.
+          description: Calculated peak load, less than or equal to (people per device). For USER and greater.
           schema: { type: number, minimum: 0 }
+        - {$ref: '#/components/parameters/ifNoneMatch'}
       responses:
         '200':
           description: Points page is accessible.
+          headers:
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
+            Cache-Control:
+              schema: { type: string }
+              description: "`public, max-age=300` for guests, `private, max-age=300` for authorized users."
+              example: public, max-age=300
+            Vary:
+              schema: { type: string }
+              description: Keeps guest and authorized responses apart in caches.
+              example: Authorization
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PageOfAccessPoints' }
@@ -141,19 +221,23 @@ paths:
                   value:
                     content:
                       - id: 1001
-                        name: "Point by the park entrance"
-                        address: "ул. Молодой залупы, 1"
-                        borough: "ЦАО"
-                        district: "Тверской"
-                        location: { lat: 55.7648, lon: 37.6055 }
+                        name: "Городской Wi-Fi"
+                        address: "ул. Крымский Вал, 9с9"
+                        admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                        district: { id: 11, name: "Якиманка" }
+                        location: { lat: 55.731513, lon: 37.603104 }
                         status: ACTIVE
+                        accessPointCount: 1
+                        coverageRadiusM: 50
                       - id: 1002
-                        name: "Point in the square"
-                        address: "пл. Говновротская, 3"
-                        borough: "ЦАО"
-                        district: "Тверской"
-                        location: { lat: 55.7612, lon: 37.6098 }
+                        name: "Городской Wi-Fi"
+                        address: "пл. Манежная, 1с2"
+                        admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                        district: { id: 12, name: "Тверской" }
+                        location: { lat: 55.755804, lon: 37.614608 }
                         status: ACTIVE
+                        accessPointCount: 1
+                        coverageRadiusM: 50
                     page: 0
                     size: 20
                     totalElements: 2
@@ -164,30 +248,151 @@ paths:
                   value:
                     content:
                       - id: 1001
-                        name: "Point by the park entrance"
-                        address: "ул. Молодой залупы, 1"
-                        borough: "ЦАО"
-                        district: "Тверской"
-                        location: { lat: 55.7648, lon: 37.6055 }
+                        name: "Городской Wi-Fi"
+                        address: "ул. Крымский Вал, 9с9"
+                        admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                        district: { id: 11, name: "Якиманка" }
+                        location: { lat: 55.731513, lon: 37.603104 }
                         status: ACTIVE
-                        nearestStop: { name: "Станция говновары", type: METRO, distanceM: 180 }
+                        accessPointCount: 1
+                        coverageRadiusM: 50
+                        nearestStop: { id: 1234, name: "Парк Горького", types: [BUS, ELECTRIC_BUS], distanceM: 130, location: { lat: 55.731900, lon: 37.601200 }, routes: ["А913"], line: null, exitName: null }
                         peakLoad: 42.5
                         loadLevel: MEDIUM
                       - id: 1002
-                        name: "Point on the square"
-                        address: "пл. Говноротская, 3"
-                        borough: "ЦАО"
-                        district: "Тверской"
-                        location: { lat: 55.7612, lon: 37.6098 }
+                        name: "Городской Wi-Fi"
+                        address: "пл. Манежная, 1с2"
+                        admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                        district: { id: 12, name: "Тверской" }
+                        location: { lat: 55.755804, lon: 37.614608 }
                         status: ACTIVE
-                        nearestStop: { name: "Остановка сердца", type: BUS, distanceM: 95 }
+                        accessPointCount: 1
+                        coverageRadiusM: 50
+                        nearestStop: {id: 1235,  name: "Манежная площадь", types: [BUS, ELECTRIC_BUS], distanceM: 200, location: { lat: 55.756500, lon: 37.615900 }, routes: ["А913"], line: null, exitName: null }
                         peakLoad: 77.1
                         loadLevel: HIGH
                     page: 0
-                    size: 20
-                    totalElements: 2
-                    totalPages: 1
-                    nextCursor: null
+                    size: 2
+                    totalElements: 4822
+                    totalPages: 2411
+                    nextCursor: "eyJkIjoi0KLQstC10YDRgdC60L7QuSIsImlkIjoxMDAyfQ"
+                userCursor:
+                  summary: Next portion requested with `cursor`
+                  value:
+                    content:
+                      - id: 1003
+                        name: "Городской Wi-Fi"
+                        address: "Тверская ул., 13"
+                        admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                        district: { id: 12, name: "Тверской" }
+                        location: { lat: 55.761700, lon: 37.608600 }
+                        status: ACTIVE
+                        accessPointCount: 2
+                        coverageRadiusM: 50
+                        nearestStop: null
+                        peakLoad: null
+                        loadLevel: null
+                    page: null
+                    size: 2
+                    totalElements: null
+                    totalPages: null
+                    nextCursor: "eyJkIjoi0KLQstC10YDRgdC60L7QuSIsImlkIjoxMDAzfQ"
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/access-points/nearby:
+    get:
+      tags: [access-points]
+      operationId: findNearbyAccessPoints
+      summary: Access points around a coordinate.
+      description: |
+        **Who can call:** only authorized users. No token results in 401 response code.
+
+        Returns the access points within `distanceTo` meters of the coordinate, for example of the user.
+
+        **Which points:** `ACTIVE` and `UNKNOWN` ones. `INACTIVE` points are never returned.
+
+        **Order:** by `distanceM`, then by the access point `id`. At most `limit` entries, there are no pages.
+
+        An empty array means that nothing is that close, also for a coordinate outside Moscow. It is not
+        an error.
+
+        **Privacy.** The coordinate may be the location of a person. The server does not write the query
+        string of this request to logs. The response is never cached: `Cache-Control: no-store`, no `ETag`.
+      x-access: {minRole: USER}
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          description: Latitude of the coordinate, in degrees.
+          schema: {type: number, format: double, minimum: -90, maximum: 90}
+        - name: lon
+          in: query
+          required: true
+          description: Longitude of the coordinate, in degrees.
+          schema: {type: number, format: double, minimum: -180, maximum: 180}
+        - name: distanceTo
+          in: query
+          description: Maximum distance in meters from the coordinate.
+          schema: {type: integer, minimum: 10, maximum: 5000, default: 500}
+        - name: limit
+          in: query
+          description: Maximum number of entries.
+          schema: {type: integer, minimum: 1, maximum: 50, default: 10}
+      responses:
+        '200':
+          description: Points found, nearest first. An empty array when nothing is within `distanceTo`.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The response depends on where the user is and is never stored.
+              example: no-store
+          content:
+            application/json:
+              schema: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/NearbyAccessPoint'}}
+              examples:
+                user:
+                  summary: Two points around lat 55.730900, lon 37.601900.
+                  value:
+                    - distanceM: 102
+                      accessPoint:
+                        id: 1001
+                        name: "Городской Wi-Fi"
+                        address: "ул. Крымский Вал, 9с9"
+                        admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                        district: { id: 11, name: "Якиманка" }
+                        location: { lat: 55.731513, lon: 37.603104 }
+                        status: ACTIVE
+                        accessPointCount: 1
+                        coverageRadiusM: 50
+                        nearestStop: { id: 1234, name: "Парк Горького", types: [BUS, ELECTRIC_BUS], distanceM: 130, location: { lat: 55.731900, lon: 37.601200 }, routes: ["А913"], line: null, exitName: null }
+                        peakLoad: 42.5
+                        loadLevel: MEDIUM
+                    - distanceM: 491
+                      accessPoint:
+                        id: 1004
+                        name: "Городской Wi-Fi"
+                        address: "ул. Крымский Вал, 10"
+                        admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                        district: { id: 11, name: "Якиманка" }
+                        location: { lat: 55.734700, lon: 37.605900 }
+                        status: ACTIVE
+                        accessPointCount: 3
+                        coverageRadiusM: 50
+                        nearestStop: { id: 1234, name: "Парк Горького", types: [BUS, ELECTRIC_BUS], distanceM: 428, location: { lat: 55.731900, lon: 37.601200 }, routes: ["А913"], line: null, exitName: null }
+                        peakLoad: 14.2
+                        loadLevel: LOW
+                empty:
+                  summary: Nothing within the distance. Not an error.
+                  value: []
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -201,50 +406,94 @@ paths:
     get:
       tags: [access-points]
       operationId: getAccessPoint
-      summary: Get info for an access point with certain ID.
+      summary: Card of one access point.
       description: |
-        **Who can call:** anyone. Token is required for load level of a point (inherits rules from AccessPoint schema).
+        **Who can call:** anyone. Token is not required.
 
-        Give information of a specific Wi-Fi access point with same restrictions as the list.
+        | Content | Access for GUEST | Access for USER/ANALYST/ADMIN |
+        |---|---|---|
+        | Everything about the point itself, including network name and access conditions | yes | yes |
+        | `nearestStop`, `peakLoad`, `loadLevel`, `loadCalculatedAt` | no (no fields) | yes |
+
+        Nearest stops by transport type and the hourly load profile are separate requests:
+        `/access-points/{id}/nearest-stops` and `/access-points/{id}/load`.
+
+        A point that disappeared from the source is still returned, with status `INACTIVE`.
+        404 means the `id` has never existed.
+
+        If token is passed but not valid (fake, outdated), response is 401.
+
+        **Caching:** the same rules as for the list: `ETag`, 304 on a matching `If-None-Match`,
+        the response varies by `Authorization`.
       security:
         - {}
         - bearerAuth: []
+      x-access:
+        minRole: GUEST
+        restrictions:
+          GUEST:
+            hiddenResponseFields: [nearestStop, peakLoad, loadLevel, loadCalculatedAt]
       parameters:
-        - name: id
-          required: true
-          in: path
-          description: Access point ID from internal database.
-          schema: {type: integer, format: int64}
+        - {$ref: '#/components/parameters/id'}
+        - {$ref: '#/components/parameters/ifNoneMatch'}
       responses:
         '200':
           description: Point found and information is available.
+          headers:
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
+            Cache-Control:
+              schema: { type: string }
+              description: "`public, max-age=300` for guests, `private, max-age=300` for authorized users."
+              example: public, max-age=300
+            Vary:
+              schema: { type: string }
+              description: Keeps guest and authorized responses apart in caches.
+              example: Authorization
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AccessPoint'}
               examples:
                 guest:
-                  summary: Response for guest, without NearestStop, LoadLevel, PeakLoad.
+                  summary: Response for guest, without the stop and load fields.
                   value:
                     id: 1001
-                    name: "Point by the park entrance"
-                    address: "ул. Молодой залупы, 1"
-                    borough: "ЦАО"
-                    district: "Тверской"
-                    location: {lat: 55.7648, lon: 37.6055}
+                    name: "Городской Wi-Fi"
+                    address: "ул. Крымский Вал, 9с9"
+                    admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                    district: { id: 11, name: "Якиманка" }
+                    location: { lat: 55.731513, lon: 37.603104 }
                     status: ACTIVE
+                    accessPointCount: 1
+                    coverageRadiusM: 50
+                    externalId: "276298117"
+                    networkName: "Moscow_WiFi_Free"
+                    accessType: "открытая сеть"
+                    sourceUpdatedAt: "2025-06-09"
                 user:
                   summary: Response to authorized user, no fields are absent.
                   value:
                     id: 1001
-                    name: "Point by the park entrance"
-                    address: "ул. Молодой залупы, 1"
-                    borough: "ЦАО"
-                    district: "Тверской"
-                    location: {lat: 55.7648, lon: 37.6055}
+                    name: "Городской Wi-Fi"
+                    address: "ул. Крымский Вал, 9с9"
+                    admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                    district: { id: 11, name: "Якиманка" }
+                    location: { lat: 55.731513, lon: 37.603104 }
                     status: ACTIVE
-                    nearestStop: {name: "Станция говновары", type: METRO, distanceM: 180}
+                    accessPointCount: 1
+                    coverageRadiusM: 50
+                    externalId: "276298117"
+                    networkName: "Moscow_WiFi_Free"
+                    accessType: "открытая сеть"
+                    sourceUpdatedAt: "2025-06-09"
+                    nearestStop: { id: 1234, name: "Парк Горького", types: [BUS, ELECTRIC_BUS], distanceM: 130, location: { lat: 55.731900, lon: 37.601200 }, routes: ["А913"], line: null, exitName: null }
                     peakLoad: 42.5
                     loadLevel: MEDIUM
+                    loadCalculatedAt: "2026-12-01T03:00:00Z"
+        '304':
+          $ref: '#/components/responses/NotModified'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -253,6 +502,2491 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    
+  /api/v1/access-points/{id}/nearest-stops:
+    get:
+      tags: [access-points]
+      operationId: getNearestStops
+      x-access: {minRole: USER}
+      summary: Public transportation nearest to an access point.
+      description: |
+        **Who can call:** only authorized users. No token results in 401 response code.
+
+        Returns ground transport stops and rail stations (metro, MCC, MCD) around an access point.
+
+        **What one entry is.**
+        * Ground transport: one stop. Stops on different sides of a street are different entries.
+        * Rail: one station of a line, however many exits it has. `distanceM` and `location` belong to the
+          nearest exit, `exitName` names it. MCC and MCD are handled like metro and are told apart by `types`.
+          Exits that are temporarily closed are not taken into account.
+
+        **Filters** are combined with AND:
+
+        | Parameter | Range / default | Meaning |
+        |---|---|---|
+        | `transportTypes` | all types | Only entries that serve at least one of these types. |
+        | `distanceTo` | 10-5000 / 500 | Only entries within this many meters. |
+        | `limitPerType` | 1-10 / 3 | At most this many nearest entries of each type. For rail it counts stations. |
+
+        **Order:** by `distanceM`, then by `id`. An entry that serves several types is returned once and
+        counts towards the limit of each of them.
+
+        **Caching:** `ETag` and 304 on a matching `If-None-Match`. Only private caches may keep the response.
+      parameters:
+        - {$ref: '#/components/parameters/id'}
+        - name: transportTypes
+          in: query
+          description: Transport types to return.
+          explode: false
+          schema: {type: array, minItems: 1, maxItems: 6, uniqueItems: true, items: {$ref: '#/components/schemas/TransportType'}}
+        - name: distanceTo
+          in: query
+          description: Maximum distance in meters from the access point.
+          schema: {type: integer, minimum: 10, maximum: 5000, default: 500}
+        - name: limitPerType
+          in: query
+          description: Maximum number of entries for each transport type.
+          schema: {type: integer, minimum: 1, maximum: 10, default: 3}
+        - {$ref: '#/components/parameters/ifNoneMatch'}
+      responses:
+        '200':
+          description: Entries found. An empty array when nothing matches the filters.
+          headers:
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
+            Cache-Control:
+              schema: { type: string }
+              description: Private, the endpoint is for authorized users only.
+              example: private, max-age=300
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/NearestStop'}}
+              examples:
+                user:
+                  summary: Two bus stops and a metro station.
+                  value:
+                    - id: 1234
+                      name: "Дербеневская наб., 7"
+                      types: [BUS]
+                      distanceM: 255
+                      location: { lat: 55.725668, lon: 37.655164 }
+                      routes: ["А913", "А984", "Ас932"]
+                      line: null
+                      exitName: null
+                    - id: 1245
+                      name: "Дербеневская наб., 7"
+                      types: [BUS]
+                      distanceM: 277
+                      location: { lat: 55.725501, lon: 37.655402 }
+                      routes: ["А913", "А984"]
+                      line: null
+                      exitName: null
+                    - id: 20017
+                      name: "Китай-город"
+                      types: [METRO]
+                      distanceM: 430
+                      location: { lat: 55.754360, lon: 37.633877 }
+                      routes: []
+                      line: "Таганско-Краснопресненская линия"
+                      exitName: "Китай-город, вход-выход 5 в северный вестибюль"
+                empty:
+                  summary: Nothing matches the filters. Not an error.
+                  value: []
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/access-points/{id}/load:
+    get:
+      tags: [access-points]
+      operationId: getLoad
+      summary: Hourly load profile of an access point.
+      description: |
+        **Who can call:** only authorized users. No token results in 401 response code.
+
+        Both day types are returned at once: `weekday` and `weekend`, 24 hours each. Hours are Moscow
+        local time; `hour: 9` means the interval 9:00-9:59.
+
+        **Load** is the estimated number of people per physical access point (device): the people the
+        model assigns to the location, divided by its `accessPointCount`. The more devices a location
+        has, the lower the load on each of them. It is an estimate from the load model, not measured
+        traffic.
+
+        **Levels** are on one scale shared by all points, its boundaries are in `thresholds`.
+
+        **No load.** An `INACTIVE` point has no load and takes no part in distributing people between
+        points. For such a point, and for one that is not calculated yet, the response is 200 with
+        `weekday`, `weekend`, `thresholds` and `calculatedAt` equal to `null`.
+
+        **Caching:** `ETag` and 304 on a matching `If-None-Match`. Only private caches may keep the response.
+      x-access: {minRole: USER}
+      parameters:
+        - {$ref: '#/components/parameters/id'}
+        - {$ref: '#/components/parameters/ifNoneMatch'}
+      responses:
+        '200':
+          description: Both profiles, or `null` instead of them if the load is not calculated.
+          headers:
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
+            Cache-Control:
+              schema: { type: string }
+              description: Private, the endpoint is for authorized users only.
+              example: private, max-age=300
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoadProfile'}
+              examples:
+                calculated:
+                  summary: A point next to a park, busier on weekends.
+                  value:
+                    weekday:
+                      - {hour: 0, load: 7.4, level: LOW}
+                      - {hour: 1, load: 4.8, level: LOW}
+                      - {hour: 2, load: 3.1, level: LOW}
+                      - {hour: 3, load: 2.6, level: LOW}
+                      - {hour: 4, load: 3.0, level: LOW}
+                      - {hour: 5, load: 5.9, level: LOW}
+                      - {hour: 6, load: 11.7, level: LOW}
+                      - {hour: 7, load: 21.4, level: MEDIUM}
+                      - {hour: 8, load: 33.8, level: MEDIUM}
+                      - {hour: 9, load: 29.6, level: MEDIUM}
+                      - {hour: 10, load: 23.1, level: MEDIUM}
+                      - {hour: 11, load: 24.9, level: MEDIUM}
+                      - {hour: 12, load: 30.2, level: MEDIUM}
+                      - {hour: 13, load: 31.5, level: MEDIUM}
+                      - {hour: 14, load: 28.7, level: MEDIUM}
+                      - {hour: 15, load: 29.9, level: MEDIUM}
+                      - {hour: 16, load: 33.4, level: MEDIUM}
+                      - {hour: 17, load: 39.8, level: MEDIUM}
+                      - {hour: 18, load: 42.5, level: MEDIUM}
+                      - {hour: 19, load: 40.1, level: MEDIUM}
+                      - {hour: 20, load: 34.6, level: MEDIUM}
+                      - {hour: 21, load: 26.3, level: MEDIUM}
+                      - {hour: 22, load: 17.2, level: LOW}
+                      - {hour: 23, load: 11.0, level: LOW}
+                    weekend:
+                      - {hour: 0, load: 9.1, level: LOW}
+                      - {hour: 1, load: 6.0, level: LOW}
+                      - {hour: 2, load: 3.9, level: LOW}
+                      - {hour: 3, load: 2.8, level: LOW}
+                      - {hour: 4, load: 2.4, level: LOW}
+                      - {hour: 5, load: 3.2, level: LOW}
+                      - {hour: 6, load: 5.5, level: LOW}
+                      - {hour: 7, load: 8.9, level: LOW}
+                      - {hour: 8, load: 13.6, level: LOW}
+                      - {hour: 9, load: 19.8, level: MEDIUM}
+                      - {hour: 10, load: 29.4, level: MEDIUM}
+                      - {hour: 11, load: 39.7, level: MEDIUM}
+                      - {hour: 12, load: 48.9, level: MEDIUM}
+                      - {hour: 13, load: 55.0, level: MEDIUM}
+                      - {hour: 14, load: 58.6, level: HIGH}
+                      - {hour: 15, load: 61.3, level: HIGH}
+                      - {hour: 16, load: 59.8, level: HIGH}
+                      - {hour: 17, load: 56.4, level: HIGH}
+                      - {hour: 18, load: 51.2, level: MEDIUM}
+                      - {hour: 19, load: 44.5, level: MEDIUM}
+                      - {hour: 20, load: 36.8, level: MEDIUM}
+                      - {hour: 21, load: 27.9, level: MEDIUM}
+                      - {hour: 22, load: 18.0, level: LOW}
+                      - {hour: 23, load: 12.7, level: LOW}
+                    thresholds: {lowMax: 18.0, mediumMax: 55.0}
+                    modelVersion: '1'
+                    calculatedAt: '2026-12-01T03:00:00Z'
+                notCalculated:
+                  summary: An `INACTIVE` point or one that is not calculated yet.
+                  value:
+                    weekday: null
+                    weekend: null
+                    thresholds: null
+                    modelVersion: '1'
+                    calculatedAt: null
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/dictionaries/areas:
+    get:
+      tags: [dictionaries]
+      operationId: listAreas
+      summary: Administrative areas with their districts.
+      description: |
+        **Who can call:** anyone. Token is not required.
+
+        The whole tree in one response, for filter drop-downs. Areas and districts are sorted by name.
+        The data changes only on import, so clients should keep it and revalidate with `If-None-Match`.
+      security:
+        - {}
+        - bearerAuth: []
+      x-access:
+        minRole: GUEST
+      parameters:
+        - {$ref: '#/components/parameters/ifNoneMatch'}
+      responses:
+        '200':
+          description: All administrative areas.
+          headers:
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
+            Cache-Control:
+              schema: { type: string }
+              description: Shared cache is allowed, the data is the same for everyone.
+              example: public, max-age=3600
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AdmAreaWithDistricts' }
+              example:
+                - id: 1
+                  name: "Центральный административный округ"
+                  shortName: "ЦАО"
+                  districts:
+                    - { id: 12, name: "Тверской" }
+                    - { id: 11, name: "Якиманка" }
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/stats/by-adm-area:
+    get:
+      tags: [statistics]
+      operationId: getStatsByAdmArea
+      summary: Number of access points in each administrative area.
+      description: |
+        **Who can call:** anyone. Token is not required. The response is the same for every role.
+
+        **What is counted.** `ACTIVE` and `UNKNOWN` points, as in the catalog without filters. `INACTIVE`
+        points are not counted.
+
+        **Rows.** Every administrative area of `GET /api/v1/dictionaries/areas`, also with zero counts,
+        sorted by name. Points without an administrative area make one more row with `admArea: null`,
+        the last one. The row is absent when there are no such points.
+
+        **Caching:** the data changes only on import. `ETag` and 304 on a matching `If-None-Match`.
+
+        If token is passed but not valid (fake, outdated), response is 401.
+      security:
+        - {}
+        - bearerAuth: []
+      x-access:
+        minRole: GUEST
+      parameters:
+        - {$ref: '#/components/parameters/ifNoneMatch'}
+      responses:
+        '200':
+          description: One row for each administrative area.
+          headers:
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
+            Cache-Control:
+              schema: { type: string }
+              description: Shared cache is allowed, the data is the same for everyone.
+              example: public, max-age=3600
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AdmAreaStats' }
+              examples:
+                counts:
+                  summary: A shortened list with illustrative numbers.
+                  value:
+                    - admArea: { id: 3, name: "Восточный административный округ", shortName: "ВАО" }
+                      locationCount: 410
+                      accessPointCount: 505
+                    - admArea: { id: 11, name: "Троицкий административный округ", shortName: "ТАО" }
+                      locationCount: 0
+                      accessPointCount: 0
+                    - admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                      locationCount: 640
+                      accessPointCount: 812
+                    - admArea: null
+                      locationCount: 3
+                      accessPointCount: 3
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/stats/by-district:
+    get:
+      tags: [statistics]
+      operationId: getStatsByDistrict
+      summary: Number and average load of access points in each district.
+      description: |
+        **Who can call:** anyone. Token is not required. `avgPeakLoad` is for USER and greater.
+
+        **What is counted.** `ACTIVE` and `UNKNOWN` points. `INACTIVE` points are not counted.
+
+        **Rows.** Every district of `GET /api/v1/dictionaries/areas`, also with zero counts, sorted by
+        name. Points without a district make one more row with `district: null` for each administrative
+        area that has them, and one with `admArea: null` for points that have neither. Such rows are the
+        last ones and are absent when there are no such points. So the rows of one administrative area
+        add up to its row in `GET /api/v1/stats/by-adm-area`.
+
+        **Filter.** With `admAreaId` only the rows of that area are returned. An unknown `admAreaId`
+        gives an empty array.
+
+        **Top districts by load** are sorted by the client: all rows come in one response, there are no
+        `sort` and `limit` parameters.
+
+        **Caching:** the same rules as for the catalog: `ETag`, 304 on a matching `If-None-Match`, the
+        response varies by `Authorization`.
+
+        If token is passed but not valid (fake, outdated), response is 401.
+      security:
+        - {}
+        - bearerAuth: []
+      x-access:
+        minRole: GUEST
+        restrictions:
+          GUEST:
+            hiddenResponseFields: [avgPeakLoad]
+      parameters:
+        - name: admAreaId
+          in: query
+          description: Administrative area, `id` from `GET /api/v1/dictionaries/areas`.
+          schema: { type: integer, format: int32, minimum: 1 }
+        - {$ref: '#/components/parameters/ifNoneMatch'}
+      responses:
+        '200':
+          description: One row for each district.
+          headers:
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
+            Cache-Control:
+              schema: { type: string }
+              description: "`public, max-age=300` for guests, `private, max-age=300` for authorized users."
+              example: public, max-age=300
+            Vary:
+              schema: { type: string }
+              description: Keeps guest and authorized responses apart in caches.
+              example: Authorization
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DistrictStats' }
+              examples:
+                guest:
+                  summary: A shortened list for a guest, without the load. Illustrative numbers.
+                  value:
+                    - district: { id: 12, name: "Тверской" }
+                      admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                      locationCount: 95
+                      accessPointCount: 120
+                    - district: { id: 11, name: "Якиманка" }
+                      admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                      locationCount: 70
+                      accessPointCount: 88
+                user:
+                  summary: A shortened list of one administrative area for a user. Illustrative numbers.
+                  value:
+                    - district: { id: 12, name: "Тверской" }
+                      admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                      locationCount: 95
+                      accessPointCount: 120
+                      avgPeakLoad: 31.4
+                    - district: { id: 11, name: "Якиманка" }
+                      admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                      locationCount: 70
+                      accessPointCount: 88
+                      avgPeakLoad: 27.6
+                    - district: null
+                      admArea: { id: 1, name: "Центральный административный округ", shortName: "ЦАО" }
+                      locationCount: 2
+                      accessPointCount: 2
+                      avgPeakLoad: null
+                unknownArea:
+                  summary: No administrative area with such `admAreaId`.
+                  value: []
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/stats/by-stop-distance:
+    get:
+      tags: [statistics]
+      operationId: getStatsByStopDistance
+      summary: Number of access points by the distance to the nearest public transportation stop.
+      description: |
+        **Who can call:** only authorized users. No token results in 401 response code.
+
+        **What is counted.** `ACTIVE` and `UNKNOWN` points. `INACTIVE` points are not counted.
+
+        **Series.** One response has all of them: `anyType` by the distance to the nearest stop of any
+        type, and `byTransportType` by the distance to the nearest stop that serves the type, in the order
+        of the `TransportType` values. A type with no stops in the data is absent. With no stops in the
+        data at all, `anyType` has zero counts and `byTransportType` is empty.
+
+        **Buckets.** 0-100, 100-250, 250-500, 500-1000 and more than 1000 meters. All five are always
+        present, also with zero counts, the nearest first. The upper bound is inclusive: 100 m is in the
+        first bucket, 101 m is in the second one.
+
+        **Distance** is the same as `distanceM` in `GET /api/v1/access-points/{id}/nearest-stops`: for rail
+        it is measured to the nearest exit that is not closed. It is not limited by any search radius.
+
+        **Caching:** `ETag` and 304 on a matching `If-None-Match`. Only private caches may keep the response.
+      x-access: {minRole: USER}
+      parameters:
+        - {$ref: '#/components/parameters/ifNoneMatch'}
+      responses:
+        '200':
+          description: Counts for every bucket of every series.
+          headers:
+            ETag:
+              schema: { type: string }
+              description: Version of this representation.
+              example: '"a1b2c3d4"'
+            Cache-Control:
+              schema: { type: string }
+              description: Private, the endpoint is for authorized users only.
+              example: private, max-age=3600
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StopDistanceStats' }
+              examples:
+                counts:
+                  summary: Two transport types of six. Illustrative numbers.
+                  value:
+                    anyType:
+                      - { fromM: 0, toM: 100, locationCount: 900, accessPointCount: 1100 }
+                      - { fromM: 100, toM: 250, locationCount: 850, accessPointCount: 1100 }
+                      - { fromM: 250, toM: 500, locationCount: 500, accessPointCount: 650 }
+                      - { fromM: 500, toM: 1000, locationCount: 200, accessPointCount: 290 }
+                      - { fromM: 1000, toM: null, locationCount: 50, accessPointCount: 60 }
+                    byTransportType:
+                      - transportType: BUS
+                        buckets:
+                          - { fromM: 0, toM: 100, locationCount: 700, accessPointCount: 850 }
+                          - { fromM: 100, toM: 250, locationCount: 880, accessPointCount: 1150 }
+                          - { fromM: 250, toM: 500, locationCount: 580, accessPointCount: 760 }
+                          - { fromM: 500, toM: 1000, locationCount: 270, accessPointCount: 350 }
+                          - { fromM: 1000, toM: null, locationCount: 70, accessPointCount: 90 }
+                      - transportType: METRO
+                        buckets:
+                          - { fromM: 0, toM: 100, locationCount: 150, accessPointCount: 210 }
+                          - { fromM: 100, toM: 250, locationCount: 380, accessPointCount: 520 }
+                          - { fromM: 250, toM: 500, locationCount: 720, accessPointCount: 930 }
+                          - { fromM: 500, toM: 1000, locationCount: 800, accessPointCount: 990 }
+                          - { fromM: 1000, toM: null, locationCount: 450, accessPointCount: 550 }
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/reports:
+    post:
+      tags: [reports]
+      operationId: createReport
+      summary: Order an Excel report.
+      description: |
+        **Who can call:** only authorized users. Which reports can be ordered depends on the role:
+
+        | `type` | The report | Who can order |
+        |---|---|---|
+        | `ACCESS_POINT` | One access point | USER and greater |
+        | `ADM_AREA` | Access points, statistics and load of an administrative area | ANALYST and greater |
+        | `DISTRICT` | Access points, statistics and load of a district | ANALYST and greater |
+        | `CITY` | Statistics of Moscow: administrative areas, districts, distances to public transportation | ANALYST and greater |
+        | `USAGE` | Usage of the system for a period | ADMIN |
+
+        The file is always `.xlsx`. It is generated in the background, the response comes before it is ready.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401;
+        2. a body that cannot be read or has an unknown `type` is 400;
+        3. a role that is not enough for the `type` is 403;
+        4. any other problem of the body is 400, including an `accessPointId`, `admAreaId` or `districtId`
+           that does not exist and a field that does not belong to the `type`.
+
+        The role is checked before the ids, so the response does not tell which ids exist to someone who
+        cannot order the report.
+
+        **Repeated requests.** If the same user already has an unfinished report (`PENDING` or `RUNNING`)
+        with the same body, no new one is created: the response is 202 with the existing report.
+
+        **Limit.** A user can have at most 3 unfinished reports. A request for one more is 429 with `Retry-After`.
+
+        **Ownership.** The report belongs to the user who ordered it. For anyone else except ADMIN it does
+        not exist: a request for it by `id` gets 404, the same as for an unknown `id`. It is never 403,
+        which would confirm that the report exists.
+      x-access:
+        minRole: USER
+        minRoleByType:
+          ACCESS_POINT: USER
+          ADM_AREA: ANALYST
+          DISTRICT: ANALYST
+          CITY: ANALYST
+          USAGE: ADMIN
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportRequest' }
+            examples:
+              accessPoint:
+                summary: One access point.
+                value: { type: ACCESS_POINT, accessPointId: 1001 }
+              admArea:
+                summary: An administrative area.
+                value: { type: ADM_AREA, admAreaId: 1 }
+              district:
+                summary: A district.
+                value: { type: DISTRICT, districtId: 12 }
+              city:
+                summary: Moscow as a whole, no parameters.
+                value: { type: CITY }
+              usage:
+                summary: Usage of the system in November.
+                value: { type: USAGE, from: '2026-11-01', to: '2026-11-30' }
+      responses:
+        '202':
+          description: The report is accepted for generation, or the same one is already being generated.
+          headers:
+            Location:
+              schema: { type: string, format: uri-reference }
+              description: Address of the report.
+              example: /api/v1/reports/7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Report' }
+              examples:
+                accepted:
+                  summary: A new report.
+                  value:
+                    id: 7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41
+                    type: DISTRICT
+                    status: PENDING
+                    createdAt: '2026-12-17T12:30:00Z'
+                alreadyRunning:
+                  summary: The same report was ordered a minute ago and is being generated.
+                  value:
+                    id: 7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41
+                    type: DISTRICT
+                    status: RUNNING
+                    createdAt: '2026-12-17T12:29:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/reports/{id}:
+    get:
+      tags: [reports]
+      operationId: getReport
+      summary: State of an ordered report.
+      description: |
+        **Who can call:** the user who ordered the report, and ADMIN. For anyone else the report does not
+        exist: 404, the same as for an unknown `id`. An `id` that is not a UUID is 400 `invalid-id`.
+
+        **Fields by status.** `downloadUrl` and `expiresAt` are always present:
+
+        | `status` | `downloadUrl` | `expiresAt` | Meaning |
+        |---|---|---|---|
+        | `PENDING`, `RUNNING` | `null` | `null` | Not ready yet |
+        | `DONE` | link | date and time | The file can be downloaded |
+        | `FAILED` | `null` | `null` | Generation failed. The reason is in the logs only |
+        | `EXPIRED` | `null` | `null` | 7 days have passed since the file became ready, it is deleted |
+
+        **Download.** `downloadUrl` is `/api/v1/reports/{id}/file`. It needs the same token and has the
+        same access rules as this request, there are no public links.
+
+        **Polling.** While the report is `PENDING` or `RUNNING`, the response has `Retry-After: 5`: the
+        client asks again in 5 seconds, not earlier.
+
+        **Caching:** the status changes, so the response is never cached: `Cache-Control: no-store`, no `ETag`.
+      x-access: {minRole: USER}
+      parameters:
+        - {$ref: '#/components/parameters/reportId'}
+      responses:
+        '200':
+          description: The report and its state.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The state changes and is never stored.
+              example: no-store
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+              description: Seconds until the next request. Only while the report is `PENDING` or `RUNNING`.
+              example: 5
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportDetails' }
+              examples:
+                running:
+                  summary: Still being generated.
+                  value:
+                    id: 7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41
+                    type: DISTRICT
+                    status: RUNNING
+                    createdAt: '2026-12-17T12:30:00Z'
+                    expiresAt: null
+                    downloadUrl: null
+                done:
+                  summary: Ready to download.
+                  value:
+                    id: 7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41
+                    type: DISTRICT
+                    status: DONE
+                    createdAt: '2026-12-17T12:30:00Z'
+                    expiresAt: '2026-12-24T12:31:10Z'
+                    downloadUrl: /api/v1/reports/7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41/file
+                failed:
+                  summary: Generation failed.
+                  value:
+                    id: 7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41
+                    type: DISTRICT
+                    status: FAILED
+                    createdAt: '2026-12-17T12:30:00Z'
+                    expiresAt: null
+                    downloadUrl: null
+                expired:
+                  summary: The file was deleted after 7 days.
+                  value:
+                    id: 7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41
+                    type: DISTRICT
+                    status: EXPIRED
+                    createdAt: '2026-12-17T12:30:00Z'
+                    expiresAt: null
+                    downloadUrl: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/reports/{id}/file:
+    get:
+      tags: [reports]
+      operationId: downloadReport
+      summary: Download the file of a ready report.
+      description: |
+        **Who can call:** the user who ordered the report, and ADMIN.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401;
+        2. an `id` that is not a UUID is 400 `invalid-id`;
+        3. an unknown `id`, or a report of another user asked for by anyone but ADMIN, is 404;
+        4. a current role that is not enough for the type of the report is 403. The roles are the same as
+           for ordering it in `POST /api/v1/reports`;
+        5. a report that has no file is 409 or 410, see the table.
+
+        The owner is checked before the status, otherwise 409 and 410 would tell that a report of another
+        user exists. The role is checked on every download: a user who was demoted loses the files that
+        the new role cannot order.
+
+        | `status` | Response | `type` of the problem |
+        |---|---|---|
+        | `PENDING`, `RUNNING` | 409 with `Retry-After: 5` | `report-not-ready` |
+        | `FAILED` | 409 | `report-failed` |
+        | `EXPIRED` | 410 | `report-expired` |
+
+        **File.** The name is made of the type and the date of the order in Moscow time, in Latin letters:
+        `report-district-2026-12-17.xlsx`. The file can be downloaded any number of times until `expiresAt`,
+        a download does not extend it. Range requests are not supported.
+
+        **Caching:** the response is never cached: `Cache-Control: no-store`.
+      x-access: {minRole: USER}
+      parameters:
+        - {$ref: '#/components/parameters/reportId'}
+      responses:
+        '200':
+          description: The file of the report.
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: "`attachment` with the file name."
+              example: attachment; filename="report-district-2026-12-17.xlsx"
+            Cache-Control:
+              schema: { type: string }
+              description: Access to the file is checked on every download, so it is never stored.
+              example: no-store
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: There is no file, the report is not ready yet or its generation failed.
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+              description: Seconds until the next request. Only with `report-not-ready`.
+              example: 5
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                notReady:
+                  summary: The report is still being generated.
+                  value:
+                    type: /problems/report-not-ready
+                    title: Report is not ready
+                    status: 409
+                    detail: The report is still being generated.
+                    instance: /api/v1/reports/7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41/file
+                failed:
+                  summary: The generation failed, there will be no file.
+                  value:
+                    type: /problems/report-failed
+                    title: Report generation failed
+                    status: 409
+                    detail: There is no file. Order the report again.
+                    instance: /api/v1/reports/7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41/file
+        '410':
+          description: The file was deleted after its storage period.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/report-expired
+                title: Report expired
+                status: 410
+                detail: The file was deleted 7 days after it became ready. Order the report again.
+                instance: /api/v1/reports/7b0c6a52-3f1e-4a8e-9d55-2c1f6a0e9b41/file
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/register:
+    post:
+      tags: [auth]
+      operationId: register
+      summary: Create an account.
+      description: |
+        **Who can call:** anyone, no token is needed. A token in `Authorization` is ignored.
+
+        The new account always has the role `USER`. A `role` or any other extra field in the body is ignored.
+
+        **Fields.** Spaces around `email` are removed before the checks. Letter case does not matter:
+        `Ivan@example.com` and `ivan@example.com` are the same account. `password` is from 12 to 128 characters.
+
+        **No tokens** come with the response: log in with `POST /api/v1/auth/login`.
+
+        **Taken email** is 409 `email-taken`. It tells the caller that the address is registered.
+
+        **Limit:** 10 requests per hour from one IP address, whatever they end with. One more is 429
+        with `Retry-After`.
+      security: []
+      x-access: {minRole: GUEST}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+            example: { email: ivan@example.com, password: correct horse battery }
+      responses:
+        '201':
+          description: The account is created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+              example:
+                id: 3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10
+                email: ivan@example.com
+                role: USER
+        '400':
+          description: The body is missing or is not JSON, or a field did not pass validation.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/validation-error
+                title: Invalid request parameters.
+                status: 400
+                detail: One or more parameters did not pass validation.
+                instance: /api/v1/auth/register
+                errors:
+                  - { field: password, message: "must be between 12 and 128 characters" }
+        '409':
+          description: The email is already registered.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/email-taken
+                title: Email is already registered.
+                status: 409
+                instance: /api/v1/auth/register
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Log in with email and password.
+      description: |
+        **Who can call:** anyone, no token is needed. A token in `Authorization` is ignored.
+
+        **Fields.** Spaces around `email` are removed, letter case does not matter. The format of the email
+        and the rules for passwords are not checked here, so a change of the rules does not shut out old
+        accounts. A missing field, or one longer than the limit, is 400. Any other wrong value is 401.
+
+        **Tokens.** The access token lives 15 minutes and goes to `Authorization: Bearer`. The refresh token
+        lives 30 days and is replaced at each `POST /api/v1/auth/refresh`, the session ends 90 days after
+        the login at the latest. Each login starts its own chain of refresh tokens, so logging in on another
+        device does not log out the first one. Tokens come in the body only, no cookies are set.
+
+        **Sessions.** Each login is a session, `User-Agent` names it in `GET /api/v1/auth/sessions`. An account
+        has at most 20 sessions, a login above that ends the one unused the longest.
+
+        **Checks**, in this order:
+        1. more than 30 requests in 15 minutes from one IP address is 429 `rate-limit`;
+        2. a body that is missing, is not JSON, misses a field or has a too long one is 400;
+        3. a locked email is 429 `login-locked`, even with the correct password;
+        4. an unknown email or a wrong password is 401 `invalid-credentials`, one response for both;
+        5. a disabled account is 403 `user-disabled`, so it is told only to those who know the password.
+
+        **Lock.** The fifth failed attempt in a row for one email locks it for 15 minutes and is itself
+        answered with 429 `login-locked`. Emails without an account are locked the same way, so the lock
+        does not tell which emails are registered. A successful login resets the count. Wrong passwords given
+        to confirm an action, such as ending sessions, count towards the same lock.
+
+        **Caching:** the response holds tokens and is never stored: `Cache-Control: no-store`.
+      security: []
+      x-access: {minRole: GUEST}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+            example: { email: ivan@example.com, password: correct horse battery }
+      responses:
+        '200':
+          description: The account and a new pair of tokens.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: Tokens are never stored by caches.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+              example:
+                id: 3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10
+                email: ivan@example.com
+                role: USER
+                accessToken: <access-token>
+                refreshToken: <refresh-token>
+                tokenType: Bearer
+                expiresIn: 900
+                refreshExpiresIn: 2592000
+        '400':
+          description: The body is missing or is not JSON, a field is missing or too long.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/validation-error
+                title: Invalid request parameters.
+                status: 400
+                detail: One or more parameters did not pass validation.
+                instance: /api/v1/auth/login
+                errors:
+                  - { field: password, message: "is required" }
+        '401':
+          description: There is no account with this email and password.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/invalid-credentials
+                title: Invalid email or password.
+                status: 401
+                instance: /api/v1/auth/login
+        '403':
+          description: The password is correct, but the account is disabled.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/user-disabled
+                title: Account is disabled.
+                status: 403
+                instance: /api/v1/auth/login
+        '429':
+          description: The email is locked, or there are too many requests from one IP address.
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+              description: Seconds until the next attempt makes sense.
+              example: 900
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                locked:
+                  summary: Five failed attempts in a row for this email.
+                  value:
+                    type: /problems/login-locked
+                    title: Too many login attempts.
+                    status: 429
+                    detail: Try again in 15 minutes.
+                    instance: /api/v1/auth/login
+                rateLimit:
+                  summary: Too many requests from one IP address.
+                  value:
+                    type: /problems/rate-limit
+                    title: Too many Requests
+                    status: 429
+                    detail: Retry the request later.
+                    instance: /api/v1/auth/login
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refresh
+      summary: Get a new pair of tokens.
+      description: |
+        **Who can call:** anyone who has a refresh token. No access token is needed, a token in
+        `Authorization` is ignored.
+
+        **Single use.** Every refresh token works once: the response brings the next one. A token presented
+        a second time is taken as stolen, the whole chain of this login is revoked. So a client sends one
+        refresh at a time: two parallel requests with one token log the user out. There is no grace period,
+        and a client that lost the response has to log in again.
+
+        **Lifetime.** A refresh token lives 30 days. The session ends 90 days after the login at the latest,
+        then the password is needed again; close to that limit `refreshExpiresIn` is less than 30 days.
+
+        **Role.** The new access token takes the role from the database, so a changed role applies from here.
+
+        **Checks**, in this order:
+        1. more than 60 requests in a minute from one IP address is 429 `rate-limit`;
+        2. a body that is missing, is not JSON, misses `refreshToken` or has one longer than 128 characters
+           is 400;
+        3. an unknown, expired or revoked token is 401 `invalid-refresh-token`, one response for all three;
+        4. a token that was already used is 401 `refresh-token-reused`, and the chain is revoked;
+        5. a disabled account is 403 `user-disabled`.
+
+        **Caching:** the response holds tokens and is never stored: `Cache-Control: no-store`.
+      security: []
+      x-access: {minRole: GUEST}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshTokenRequest' }
+            example: { refreshToken: <refresh-token> }
+      responses:
+        '200':
+          description: A new pair of tokens. The old refresh token is not valid any more.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: Tokens are never stored by caches.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenPair' }
+              example:
+                accessToken: <access-token>
+                refreshToken: <next-refresh-token>
+                tokenType: Bearer
+                expiresIn: 900
+                refreshExpiresIn: 2592000
+        '400':
+          description: The body is missing or is not JSON, `refreshToken` is missing or too long.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/validation-error
+                title: Invalid request parameters.
+                status: 400
+                detail: One or more parameters did not pass validation.
+                instance: /api/v1/auth/refresh
+                errors:
+                  - { field: refreshToken, message: "is required" }
+        '401':
+          description: The refresh token cannot be used, the user has to log in again.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                invalid:
+                  summary: Unknown, expired or revoked token, or a session older than 90 days.
+                  value:
+                    type: /problems/invalid-refresh-token
+                    title: Refresh token is invalid.
+                    status: 401
+                    instance: /api/v1/auth/refresh
+                reused:
+                  summary: The token was already used, the whole chain is revoked now.
+                  value:
+                    type: /problems/refresh-token-reused
+                    title: Refresh token was already used.
+                    status: 401
+                    instance: /api/v1/auth/refresh
+        '403':
+          description: The account is disabled.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/user-disabled
+                title: Account is disabled.
+                status: 403
+                instance: /api/v1/auth/refresh
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Log out of this session.
+      description: |
+        **Who can call:** anyone who has a refresh token. No access token is needed, a token in
+        `Authorization` is ignored, so one can log out with an expired access token.
+
+        **What ends.** The session of this refresh token: its whole chain is revoked. Sessions on other
+        devices stay, to end all of them there is `POST /api/v1/auth/sessions/revoke-all`.
+
+        **Access tokens.** When the request ends an active session, the access tokens already issued to the
+        account stop working at once. Other devices get one 401 and take a new one with their refresh token.
+
+        **Repeated calls.** The response is 204 also for an unknown, expired or already revoked token, and
+        nothing changes then. It tells nothing about the token.
+
+        **Limit:** 60 requests in a minute from one IP address, one more is 429 `rate-limit`.
+      security: []
+      x-access: {minRole: GUEST}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshTokenRequest' }
+            example: { refreshToken: <refresh-token> }
+      responses:
+        '204':
+          description: Logged out, or there was nothing to end.
+        '400':
+          description: The body is missing or is not JSON, `refreshToken` is missing or too long.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/validation-error
+                title: Invalid request parameters.
+                status: 400
+                detail: One or more parameters did not pass validation.
+                instance: /api/v1/auth/logout
+                errors:
+                  - { field: refreshToken, message: "is required" }
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/sessions:
+    get:
+      tags: [auth]
+      operationId: listSessions
+      summary: Active sessions of the account.
+      description: |
+        **Who can call:** authorized users, about their own account only. ADMIN does not see the sessions of
+        others.
+
+        **A session** is one login. Only active sessions are listed: not ended and not expired.
+
+        **Device** is the `User-Agent` sent at the login, cut to 200 characters. IP addresses are neither
+        stored nor shown.
+
+        **Size.** An account has at most 20 sessions, so the list has no pages. The most recently used come
+        first.
+
+        **Caching:** `Cache-Control: no-store`.
+      x-access: {minRole: USER}
+      responses:
+        '200':
+          description: The sessions, the most recently used first.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The list is never stored by caches.
+              example: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 20
+                items: { $ref: '#/components/schemas/Session' }
+              example:
+                - id: b3d1c9a2-7f4e-4a10-9c1b-2e8f5d6a4c31
+                  createdAt: '2026-12-26T09:14:00Z'
+                  lastUsedAt: '2026-12-26T12:40:00Z'
+                  expiresAt: '2027-01-25T12:40:00Z'
+                  device: LineAccess-Android/1.0 (Pixel 8)
+                  current: true
+                - id: 5a7e0f13-2c9b-4d68-8a55-0b1e7d9c6f02
+                  createdAt: '2026-10-01T18:00:00Z'
+                  lastUsedAt: '2026-12-20T08:00:00Z'
+                  expiresAt: '2026-12-30T18:00:00Z'
+                  device: null
+                  current: false
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/sessions/{id}/revoke:
+    post:
+      tags: [auth]
+      operationId: revokeSession
+      summary: End one session.
+      description: |
+        **Who can call:** authorized users, for their own sessions. The password has to be entered again.
+
+        **Effect.** The refresh tokens of the session stop working, and its access tokens stop at once. Other
+        devices, the caller's too, may get one 401 and take a new access token with their refresh token.
+        Ending the current session is the same as logging out.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401;
+        2. an `id` that is not a UUID is 400 `invalid-id`; a body that is missing, is not JSON, misses
+           `password` or has one longer than 128 characters is 400;
+        3. a locked account is 429 `login-locked`;
+        4. a wrong password is 403 `wrong-password`. It is not 401, so that a client does not take it for an
+           expired token;
+        5. an `id` that is not an active session of the caller is 404: unknown, already ended or belonging to
+           someone else.
+
+        **Wrong passwords** count towards the same lock as failed logins: the fifth in a row locks the
+        account for 15 minutes and is answered with 429 `login-locked`.
+      x-access: {minRole: USER}
+      parameters:
+        - {$ref: '#/components/parameters/sessionId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordConfirmation' }
+            example: { password: correct horse battery }
+      responses:
+        '204':
+          description: The session is ended.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/WrongPassword'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/PasswordLocked'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/sessions/revoke-all:
+    post:
+      tags: [auth]
+      operationId: revokeAllSessions
+      summary: Log out everywhere.
+      description: |
+        **Who can call:** authorized users, for their own account. The password has to be entered again.
+
+        **Effect.** Every session of the account ends, the current one included: all refresh tokens are
+        revoked and all access tokens stop working at once. The client deletes its tokens and shows the login
+        screen. A linked Telegram account is not a session and stays, `POST /api/v1/auth/telegram/unlink`
+        removes it.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401;
+        2. a body that is missing, is not JSON, misses `password` or has one longer than 128 characters is 400;
+        3. a locked account is 429 `login-locked`;
+        4. a wrong password is 403 `wrong-password`.
+
+        **Wrong passwords** count towards the same lock as failed logins: the fifth in a row locks the
+        account for 15 minutes and is answered with 429 `login-locked`.
+      x-access: {minRole: USER}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordConfirmation' }
+            example: { password: correct horse battery }
+      responses:
+        '204':
+          description: All sessions are ended.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/WrongPassword'
+        '429':
+          $ref: '#/components/responses/PasswordLocked'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/me:
+    get:
+      tags: [auth]
+      operationId: getCurrentUser
+      summary: The account of the caller.
+      description: |
+        **Who can call:** authorized users. Without a token, or with one that is not valid, the response is 401.
+
+        **Caching:** `Cache-Control: no-store`.
+      x-access: {minRole: USER}
+      responses:
+        '200':
+          description: The account of the access token.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: Personal data is never stored by caches.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+              example:
+                id: 3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10
+                email: ivan@example.com
+                role: USER
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/telegram/link-code:
+    post:
+      tags: [auth]
+      operationId: createTelegramLinkCode
+      summary: Get a one-time code that links a Telegram account.
+      description: |
+        **Who can call:** authorized users, for their own account. The password has to be entered again:
+        otherwise a stolen access token would give lasting access to the account through Telegram.
+
+        **The code** is 8 capital Latin letters and digits without look-alikes (`0` and `O`, `1` and `I`).
+        It lives 10 minutes and works once. A new code cancels the previous one.
+
+        **Linking.** The user sends `/link <code>` to the bot, and the bot confirms the code inside the
+        server: there is no REST request for that. A new Telegram account replaces the one linked before.
+        A Telegram account that is linked to another user is refused.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401;
+        2. a body that is missing, is not JSON, misses `password` or has one longer than 128 characters is 400;
+        3. a locked account is 429 `login-locked`;
+        4. a wrong password is 403 `wrong-password`;
+        5. more than 5 codes in an hour for one account is 429 `rate-limit`.
+
+        **Wrong passwords** count towards the same lock as failed logins: the fifth in a row locks the
+        account for 15 minutes and is answered with 429 `login-locked`.
+
+        **Caching:** `Cache-Control: no-store`.
+      x-access: {minRole: USER}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordConfirmation' }
+            example: { password: correct horse battery }
+      responses:
+        '200':
+          description: The code to send to the bot.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The code is never stored by caches.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TelegramLinkCode' }
+              example: { code: K7MPQ2RA, expiresIn: 600 }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/WrongPassword'
+        '429':
+          description: The account is locked after wrong passwords, or it has asked for too many codes.
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+              description: Seconds until the next attempt makes sense.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                locked:
+                  summary: Five wrong passwords in a row.
+                  value:
+                    type: /problems/login-locked
+                    title: Too many login attempts.
+                    status: 429
+                    detail: Try again in 15 minutes.
+                    instance: /api/v1/auth/telegram/link-code
+                tooManyCodes:
+                  summary: A sixth code within an hour.
+                  value:
+                    type: /problems/rate-limit
+                    title: Too many Requests
+                    status: 429
+                    detail: Retry the request later.
+                    instance: /api/v1/auth/telegram/link-code
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/telegram/unlink:
+    post:
+      tags: [auth]
+      operationId: unlinkTelegram
+      summary: Unlink the Telegram account.
+      description: |
+        **Who can call:** authorized users, for their own account. The password has to be entered again.
+
+        **Effect.** For the bot the linked Telegram account is a guest at once, a code that is not used yet is
+        cancelled. Sessions are not touched.
+
+        **Repeated calls.** The response is 204 also when nothing is linked.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401;
+        2. a body that is missing, is not JSON, misses `password` or has one longer than 128 characters is 400;
+        3. a locked account is 429 `login-locked`;
+        4. a wrong password is 403 `wrong-password`.
+
+        **Wrong passwords** count towards the same lock as failed logins: the fifth in a row locks the
+        account for 15 minutes and is answered with 429 `login-locked`.
+      x-access: {minRole: USER}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordConfirmation' }
+            example: { password: correct horse battery }
+      responses:
+        '204':
+          description: No Telegram account is linked now.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/WrongPassword'
+        '429':
+          $ref: '#/components/responses/PasswordLocked'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/chat:
+    post:
+      tags: [chat]
+      operationId: sendChatMessage
+      summary: Send a message to the assistant.
+      description: |
+        **Who can call:** authorized users. The user and the role are taken from the token only, fields
+        about them in the body are ignored.
+
+        **Answers** are built from the data of the service, and only from the data the role of the caller
+        may see. When there is no data or the question is off topic, the assistant says so: that is a
+        normal 200, not an error.
+
+        **The reply** is plain text and comes as a whole, there is no streaming. Clients show it as text,
+        never as HTML or other markup: it can repeat what is written in the data.
+
+        **Memory.** One conversation per user in the REST API, there is no conversation id; the Telegram
+        bot keeps its own. The assistant remembers the last 10 messages, its own included, and forgets the
+        conversation after 30 minutes of silence. `newConversation: true` forgets it before this message is
+        answered. A message that got no reply is not remembered, so it can be sent again.
+
+        **Limits:** 30 messages per hour per user. There is also a daily limit of model tokens per user,
+        set on the server. Both are answered with 429 `rate-limit`.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401;
+        2. a body that is missing or is not JSON, a `message` that is missing, blank or longer than
+           1000 characters is 400;
+        3. an exceeded limit is 429 `rate-limit`;
+        4. a model that is unavailable or has not answered in 30 seconds is 503 `chat-unavailable`.
+      x-access: {minRole: USER}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChatRequest' }
+            example: { message: "Сколько точек в Тверском районе?" }
+      responses:
+        '200':
+          description: The reply of the assistant.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatReply' }
+              example: { reply: "В Тверском районе 312 точек доступа." }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: The model is unavailable or did not answer in time. Other endpoints keep working.
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+              description: Seconds until the next attempt makes sense.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/chat-unavailable
+                title: The assistant is unavailable.
+                status: 503
+                detail: Try again later.
+                instance: /api/v1/chat
+
+  /api/v1/admin/imports:
+    get:
+      tags: [imports]
+      operationId: listImports
+      summary: Journal of imports.
+      description: |
+        **Who can call:** ADMIN.
+
+        All imports, the ones started from the command line or by schedule included. Newest first, by
+        `createdAt`. Records are never deleted.
+
+        **Filters** `dataset` and `status` are optional and work together.
+
+        **Pagination** as in the catalog: `page` from 0, `size` 20 by default and 100 at most. There is no
+        cursor. A page after the last one is empty.
+
+        **Rows** have everything `GET /api/v1/admin/imports/{id}` returns except `errors`.
+
+        **Caching:** `Cache-Control: no-store`. There is no `Retry-After`: the progress of one import is
+        followed by its `id`.
+      x-access: {minRole: ADMIN}
+      parameters:
+        - name: dataset
+          in: query
+          description: Only imports of this dataset.
+          schema: { $ref: '#/components/schemas/ImportDataset' }
+        - name: status
+          in: query
+          description: Only imports with this status.
+          schema: { $ref: '#/components/schemas/ImportStatus' }
+        - name: page
+          in: query
+          description: Page number, 0-based.
+          schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+        - name: size
+          in: query
+          description: Page size.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200':
+          description: One page of the journal.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The journal changes while imports run and is never stored.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageOfImports' }
+              example:
+                content:
+                  - id: 7f3c1a52-9d40-4b8e-a1c6-2e5b8f0d4c11
+                    dataset: HOUSES
+                    fileName: houses.csv
+                    status: DONE
+                    stage: null
+                    startedBy: admin@example.com
+                    createdAt: '2026-12-26T10:00:00Z'
+                    startedAt: '2026-12-26T10:00:05Z'
+                    finishedAt: '2026-12-26T10:14:00Z'
+                    rowsRead: 590707
+                    rejected: 1
+                    skippedOutsideMoscow: 562906
+                    inserted: 27800
+                    updated: 0
+                    failureReason: null
+                page: 0
+                size: 20
+                totalElements: 1
+                totalPages: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      tags: [imports]
+      operationId: createImport
+      summary: Load a CSV file of source data.
+      description: |
+        **Who can call:** ADMIN.
+
+        **Dataset.** `dataset` says what is in the file:
+
+        | Value | Content |
+        |---|---|
+        | `ACCESS_POINTS` | Wi-Fi access points |
+        | `GROUND_STOPS` | stops of buses, trams and electric buses |
+        | `METRO_EXITS` | entrances of the metro |
+        | `MCD_EXITS` | entrances of the MCD |
+        | `HOUSES` | residential houses |
+
+        Which column of the file goes to which field is configured on the server for each dataset, the
+        request does not say it.
+
+        **File.** CSV in UTF-8 or Windows-1251, at most 5 GB (5 368 709 120 bytes). The delimiter is `;`,
+        `,`, `|` or a tab. Without `encoding` or `delimiter` the server detects them from the file.
+        Archives are not accepted. Columns the dataset does not use are ignored.
+
+        **Checks**, in this order, all before the import is accepted:
+        1. no token or a token that is not valid is 401, a role below ADMIN is 403;
+        2. a file that is too big is 413 `file-too-large`;
+        3. a missing `file` or `dataset`, or a value that is not listed here, is 400;
+        4. an unfinished import of the same dataset is 409 `import-in-progress`;
+        5. a file that is empty, whose encoding or delimiter cannot be detected or does not fit, or that
+           misses a required column is 400, the reason is in `errors`.
+
+        **Processing** happens in the background, the response is 202 with `Location`. Imports run one at a
+        time, the others wait as `PENDING`. An import that a restart of the server has interrupted
+        continues by itself.
+
+        **Data.** Rows are added and updated by their external id, so the same file loaded again makes no
+        duplicates. Records that are not in the new file stay.
+
+        **Outside Moscow.** Rows of places outside Moscow are skipped and counted on their own, they are
+        not errors: the file of houses covers the whole country.
+
+        **After the rows are loaded** the links between points, stops and houses, the load and the
+        statistics are recalculated, no separate request is needed.
+
+        **Journal.** Every import is recorded: who started it, when, the file and the result.
+      x-access: {minRole: ADMIN}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/ImportRequest' }
+      responses:
+        '202':
+          description: The file is accepted, the import waits for its turn.
+          headers:
+            Location:
+              schema: { type: string, format: uri-reference }
+              description: Where the state of this import is.
+              example: /api/v1/admin/imports/7f3c1a52-9d40-4b8e-a1c6-2e5b8f0d4c11
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportJob' }
+              example:
+                id: 7f3c1a52-9d40-4b8e-a1c6-2e5b8f0d4c11
+                dataset: ACCESS_POINTS
+                fileName: Городской Wi-Fi.csv
+                status: PENDING
+                createdAt: '2026-12-26T10:00:00Z'
+        '400':
+          description: A field is missing or wrong, or the file does not fit the dataset.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                missingColumn:
+                  summary: The file misses a required column.
+                  value:
+                    type: /problems/validation-error
+                    title: Invalid request parameters.
+                    status: 400
+                    detail: The file does not fit the dataset.
+                    instance: /api/v1/admin/imports
+                    errors:
+                      - { field: file, message: "column global_id is missing" }
+                unknownDelimiter:
+                  summary: The delimiter cannot be detected.
+                  value:
+                    type: /problems/validation-error
+                    title: Invalid request parameters.
+                    status: 400
+                    detail: The file cannot be read.
+                    instance: /api/v1/admin/imports
+                    errors:
+                      - { field: delimiter, message: "cannot be detected, send it in the request" }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: An import of this dataset is not finished yet.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/import-in-progress
+                title: An import of this dataset is not finished.
+                status: 409
+                instance: /api/v1/admin/imports
+        '413':
+          description: The file is bigger than 5 GB.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/file-too-large
+                title: File is too large.
+                status: 413
+                instance: /api/v1/admin/imports
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/imports/{id}:
+    get:
+      tags: [imports]
+      operationId: getImport
+      summary: State and result of an import.
+      description: |
+        **Who can call:** ADMIN. An unknown `id` is 404, an `id` that is not a UUID is 400 `invalid-id`.
+
+        **Stages** of a `RUNNING` import:
+
+        | `stage` | What happens |
+        |---|---|
+        | `READING` | the file is read and checked row by row |
+        | `MERGING` | the accepted rows are written into the data |
+        | `RECALCULATING` | links, load and statistics are recalculated |
+
+        `DONE` comes only after the recalculation. `stage` is `null` while the import is `PENDING` or
+        `DONE`, a `FAILED` import keeps the stage where it failed.
+
+        **Counters.** `rowsRead`, `rejected` and `skippedOutsideMoscow` grow while the file is being read.
+        `inserted` and `updated` are `null` until the rows are written into the data. `updated` counts
+        every row whose record existed already, changed or not. For a `DONE` import `rowsRead` =
+        `inserted` + `updated` + `rejected` + `skippedOutsideMoscow`. There is no percentage: the number
+        of rows is not known in advance.
+
+        **Errors.** `errors` holds the first 100 rejected rows in the order of the file, `rejected` is how
+        many there are in all. A row that repeats the external id of an earlier row of the file is rejected.
+        All of them as a file: `GET /api/v1/admin/imports/{id}/rejected`.
+
+        **Failure.** `failureReason` is filled for a `FAILED` import only.
+
+        | Failed at | Data |
+        |---|---|
+        | `READING`, `MERGING` | not changed |
+        | `RECALCULATING` | the rows are loaded, links and load are the old ones |
+
+        **Polling.** While the import is `PENDING` or `RUNNING`, the response has `Retry-After: 5`: the
+        client asks again in 5 seconds, not earlier.
+
+        **Caching:** the state changes, so the response is never cached: `Cache-Control: no-store`.
+      x-access: {minRole: ADMIN}
+      parameters:
+        - {$ref: '#/components/parameters/importId'}
+      responses:
+        '200':
+          description: The import and its state.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The state changes and is never stored.
+              example: no-store
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+              description: Seconds until the next request. Only while the import is `PENDING` or `RUNNING`.
+              example: 5
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportJobDetails' }
+              examples:
+                running:
+                  summary: The file of houses is being read.
+                  value:
+                    id: 7f3c1a52-9d40-4b8e-a1c6-2e5b8f0d4c11
+                    dataset: HOUSES
+                    fileName: houses.csv
+                    status: RUNNING
+                    stage: READING
+                    startedBy: admin@example.com
+                    createdAt: '2026-12-26T10:00:00Z'
+                    startedAt: '2026-12-26T10:00:05Z'
+                    finishedAt: null
+                    rowsRead: 250000
+                    rejected: 1
+                    skippedOutsideMoscow: 238000
+                    inserted: null
+                    updated: null
+                    errors:
+                      - { line: 118, field: latitude, message: "is not a number" }
+                    failureReason: null
+                done:
+                  summary: Finished, one row rejected.
+                  value:
+                    id: 2a9b7c10-4f3e-4d61-8a05-6c1e9f7b2d34
+                    dataset: ACCESS_POINTS
+                    fileName: Городской Wi-Fi.csv
+                    status: DONE
+                    stage: null
+                    startedBy: admin@example.com
+                    createdAt: '2026-12-26T09:00:00Z'
+                    startedAt: '2026-12-26T09:00:01Z'
+                    finishedAt: '2026-12-26T09:04:30Z'
+                    rowsRead: 3200
+                    rejected: 1
+                    skippedOutsideMoscow: 0
+                    inserted: 40
+                    updated: 3159
+                    errors:
+                      - { line: 57, field: global_id, message: "repeats line 12" }
+                    failureReason: null
+                failedOnRecalculation:
+                  summary: The rows are loaded, the recalculation failed. Started from the command line.
+                  value:
+                    id: c41d8e2f-7a65-4b90-b3d2-0f8a5e6c1927
+                    dataset: GROUND_STOPS
+                    fileName: Остановочные пункты.csv
+                    status: FAILED
+                    stage: RECALCULATING
+                    startedBy: null
+                    createdAt: '2026-12-26T08:00:00Z'
+                    startedAt: '2026-12-26T08:00:01Z'
+                    finishedAt: '2026-12-26T08:12:40Z'
+                    rowsRead: 11000
+                    rejected: 0
+                    skippedOutsideMoscow: 0
+                    inserted: 25
+                    updated: 10975
+                    errors: []
+                    failureReason: The links between points and stops could not be recalculated.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/imports/{id}/rejected:
+    get:
+      tags: [imports]
+      operationId: downloadRejectedRows
+      summary: Download the rejected rows of a finished import.
+      description: |
+        **Who can call:** ADMIN.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401, a role below ADMIN is 403;
+        2. an `id` that is not a UUID is 400 `invalid-id`;
+        3. an unknown `id` is 404;
+        4. a `PENDING` or `RUNNING` import is 409 `import-not-finished`;
+        5. an import that finished more than 30 days ago is 410 `rejected-file-expired`. The counters and
+           `errors` of the import stay.
+
+        **File.** CSV in UTF-8 with a byte order mark, with the delimiter of the source file. The header
+        lines and the rejected rows are as in the source, two columns are put in front of them:
+        `import_line`, the line of the row in the source, and `import_error`, the column and what is wrong
+        with it. A row that could not be split into columns is written whole into the first column of the
+        source. Rows skipped as outside Moscow are not here. With nothing rejected the file has the header
+        lines only.
+
+        **Excel.** A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return and is not a
+        number gets an apostrophe in front, so that a spreadsheet does not run it as a formula.
+
+        **Loading again.** The corrected file can be sent to `POST /api/v1/admin/imports`: the two added
+        columns are not read, and the apostrophe added for Excel is removed. A later download replaces
+        these columns, they are never there twice.
+
+        **Name:** `rejected-<dataset>-<date>.csv`, the date of the import in Moscow time:
+        `rejected-access-points-2026-12-26.csv`. Range requests are not supported.
+
+        **Caching:** `Cache-Control: no-store`.
+      x-access: {minRole: ADMIN}
+      parameters:
+        - {$ref: '#/components/parameters/importId'}
+      responses:
+        '200':
+          description: The rejected rows.
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: The file is saved, not shown.
+              example: attachment; filename="rejected-access-points-2026-12-26.csv"
+            Cache-Control:
+              schema: { type: string }
+              description: The file is never stored by caches.
+              example: no-store
+          content:
+            text/csv:
+              schema: { type: string }
+              example: |
+                import_line;import_error;"global_id";"Name"
+                57;"global_id: repeats line 12";"1001";"Городской Wi-Fi"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The import is not finished yet.
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+              description: Seconds until the next attempt makes sense.
+              example: 5
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/import-not-finished
+                title: The import is not finished.
+                status: 409
+                instance: /api/v1/admin/imports/7f3c1a52-9d40-4b8e-a1c6-2e5b8f0d4c11/rejected
+        '410':
+          description: The file of rejected rows is deleted after its storage period.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/rejected-file-expired
+                title: The file is no longer stored.
+                status: 410
+                instance: /api/v1/admin/imports/7f3c1a52-9d40-4b8e-a1c6-2e5b8f0d4c11/rejected
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/model-params:
+    get:
+      tags: [model]
+      operationId: getModelParams
+      summary: Parameters of the load model.
+      description: |
+        **Who can call:** ADMIN.
+
+        The parameters that `peakLoad`, `loadLevel` and the hourly profiles are calculated with. The
+        answer is always 200: until somebody changes the parameters, these are the values from the server
+        configuration, `updatedAt` and `updatedBy` are `null`.
+
+        | Parameter | Meaning |
+        |---|---|
+        | `houseRadius` | residents of houses within this distance of a point are counted |
+        | `stopRadius` | passengers of stops within this distance of a point are counted |
+        | `minDistance` | a house or stop closer to a point than this weighs as one at this distance |
+        | `residentShare` | share of the residents who use the city Wi-Fi in an hour |
+        | `transitShare` | share of the daily flow of a stop that connects in an hour |
+        | `dailyFlow` | passengers a day by transport type: per route of a stop for `BUS`, `TRAM` and `ELECTRIC_BUS`, per exit for `METRO`, `MCD` and `MCC` |
+        | `lowQuantile`, `mediumQuantile` | boundaries of the load levels |
+
+        The data has no passenger flow, so `dailyFlow` is an estimate. The population of houses comes from
+        the data: there is no parameter for the size of a household or the floor area per person.
+
+        **Versions.** `version` grows with every change of the parameters, the loads are recalculated after
+        it. `calculatedVersion` and `calculatedAt` say what the loads shown now were calculated with: while
+        `calculatedVersion` is behind `version`, they are of the old parameters. Both are `null` before the
+        first calculation. Earlier versions are not available.
+
+        **Caching:** `Cache-Control: no-store`.
+      x-access: {minRole: ADMIN}
+      responses:
+        '200':
+          description: The current parameters.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The parameters and the state of the calculation are never stored.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModelParams' }
+              example:
+                version: '2'
+                updatedAt: '2026-12-26T10:00:00Z'
+                updatedBy: admin@example.com
+                calculatedVersion: '1'
+                calculatedAt: '2026-12-25T03:00:00Z'
+                houseRadius: 300
+                stopRadius: 300
+                minDistance: 10
+                residentShare:
+                  weekday: [0.02, 0.01, 0.01, 0.01, 0.01, 0.02, 0.03, 0.05, 0.04, 0.03, 0.03, 0.03,
+                            0.04, 0.04, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.1, 0.09, 0.06, 0.03]
+                  weekend: [0.03, 0.02, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.03, 0.05, 0.06, 0.07,
+                            0.07, 0.07, 0.07, 0.07, 0.07, 0.08, 0.09, 0.1, 0.1, 0.09, 0.07, 0.05]
+                transitShare:
+                  weekday: [0.001, 0.001, 0, 0, 0, 0.001, 0.003, 0.008, 0.012, 0.008, 0.005, 0.004,
+                            0.005, 0.005, 0.005, 0.006, 0.007, 0.01, 0.01, 0.006, 0.004, 0.003, 0.002, 0.001]
+                  weekend: [0.001, 0.001, 0, 0, 0, 0, 0.001, 0.002, 0.003, 0.005, 0.006, 0.007,
+                            0.007, 0.007, 0.007, 0.007, 0.007, 0.007, 0.006, 0.005, 0.004, 0.003, 0.002, 0.001]
+                dailyFlow: { BUS: 300, TRAM: 400, ELECTRIC_BUS: 300, METRO: 5000, MCD: 2000, MCC: 2000 }
+                lowQuantile: 0.33
+                mediumQuantile: 0.66
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    put:
+      tags: [model]
+      operationId: updateModelParams
+      summary: Change the parameters of the load model.
+      description: |
+        **Who can call:** ADMIN.
+
+        **The body** has all values, there is no partial update, and the `version` that was edited. If the
+        parameters have been changed since, the request is refused: two administrators do not overwrite
+        each other.
+
+        **Bounds.**
+
+        | Value | Allowed |
+        |---|---|
+        | `houseRadius`, `stopRadius` | 10-1000 m |
+        | `minDistance` | from 1 m to the smaller of the two radii |
+        | shares | 0-1, exactly 24 values in every list |
+        | `dailyFlow` | 0-100 000 |
+        | quantiles | `0 < lowQuantile < mediumQuantile < 1` |
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401, a role below ADMIN is 403;
+        2. a body that is missing or is not JSON, misses a value or has one out of bounds is 400, `errors`
+           names the fields;
+        3. a `version` that is not the current one is 409 `version-conflict`.
+
+        **Recalculation** runs in the background, the response does not wait for it: it has the new
+        `version`, one higher, and `calculatedVersion` follows when the loads are recalculated, see
+        `GET /api/v1/admin/model-params`. Until then the previous result is read as a whole, the new one
+        replaces it at once. A change made during a recalculation is accepted, only the latest version is
+        calculated.
+
+        **The same values** as the current ones change nothing: 200 with the same `version`. If the last
+        recalculation has failed, it starts again, this is how to retry it.
+
+        **Audit.** Who changed the parameters, when, the old and the new values are recorded. There is no
+        separate rollback: the old values are sent again.
+      x-access: {minRole: ADMIN}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModelParamsUpdate' }
+            example:
+              version: '2'
+              houseRadius: 250
+              stopRadius: 300
+              minDistance: 10
+              residentShare:
+                weekday: [0.02, 0.01, 0.01, 0.01, 0.01, 0.02, 0.03, 0.05, 0.04, 0.03, 0.03, 0.03,
+                          0.04, 0.04, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.1, 0.09, 0.06, 0.03]
+                weekend: [0.03, 0.02, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.03, 0.05, 0.06, 0.07,
+                          0.07, 0.07, 0.07, 0.07, 0.07, 0.08, 0.09, 0.1, 0.1, 0.09, 0.07, 0.05]
+              transitShare:
+                weekday: [0.001, 0.001, 0, 0, 0, 0.001, 0.003, 0.008, 0.012, 0.008, 0.005, 0.004,
+                          0.005, 0.005, 0.005, 0.006, 0.007, 0.01, 0.01, 0.006, 0.004, 0.003, 0.002, 0.001]
+                weekend: [0.001, 0.001, 0, 0, 0, 0, 0.001, 0.002, 0.003, 0.005, 0.006, 0.007,
+                          0.007, 0.007, 0.007, 0.007, 0.007, 0.007, 0.006, 0.005, 0.004, 0.003, 0.002, 0.001]
+              dailyFlow: { BUS: 300, TRAM: 400, ELECTRIC_BUS: 300, METRO: 5000, MCD: 2000, MCC: 2000 }
+              lowQuantile: 0.33
+              mediumQuantile: 0.66
+      responses:
+        '200':
+          description: The parameters in effect after the request.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModelParams' }
+              example:
+                version: '3'
+                updatedAt: '2026-12-26T11:00:00Z'
+                updatedBy: admin@example.com
+                calculatedVersion: '2'
+                calculatedAt: '2026-12-26T10:20:00Z'
+                houseRadius: 250
+                stopRadius: 300
+                minDistance: 10
+                residentShare:
+                  weekday: [0.02, 0.01, 0.01, 0.01, 0.01, 0.02, 0.03, 0.05, 0.04, 0.03, 0.03, 0.03,
+                            0.04, 0.04, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.1, 0.09, 0.06, 0.03]
+                  weekend: [0.03, 0.02, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.03, 0.05, 0.06, 0.07,
+                            0.07, 0.07, 0.07, 0.07, 0.07, 0.08, 0.09, 0.1, 0.1, 0.09, 0.07, 0.05]
+                transitShare:
+                  weekday: [0.001, 0.001, 0, 0, 0, 0.001, 0.003, 0.008, 0.012, 0.008, 0.005, 0.004,
+                            0.005, 0.005, 0.005, 0.006, 0.007, 0.01, 0.01, 0.006, 0.004, 0.003, 0.002, 0.001]
+                  weekend: [0.001, 0.001, 0, 0, 0, 0, 0.001, 0.002, 0.003, 0.005, 0.006, 0.007,
+                            0.007, 0.007, 0.007, 0.007, 0.007, 0.007, 0.006, 0.005, 0.004, 0.003, 0.002, 0.001]
+                dailyFlow: { BUS: 300, TRAM: 400, ELECTRIC_BUS: 300, METRO: 5000, MCD: 2000, MCC: 2000 }
+                lowQuantile: 0.33
+                mediumQuantile: 0.66
+        '400':
+          description: A value is missing or out of bounds.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/validation-error
+                title: Invalid request parameters.
+                status: 400
+                detail: One or more parameters did not pass validation.
+                instance: /api/v1/admin/model-params
+                errors:
+                  - { field: houseRadius, message: "must be between 10 and 1000" }
+                  - { field: mediumQuantile, message: "must be greater than lowQuantile" }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The parameters have been changed since the edited version.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/version-conflict
+                title: The parameters have been changed by someone else.
+                status: 409
+                instance: /api/v1/admin/model-params
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: List of accounts.
+      description: |
+        **Who can call:** ADMIN.
+
+        Accounts, newest first.
+
+        **Filters** are optional and work together. `email` is a part of the address: letter case is
+        ignored and every character is taken literally.
+
+        **Pagination** as in the journal of imports: `page` from 0, `size` 20 by default and 100 at most.
+        A page after the last one is empty.
+
+        **Personal data.** The value of `email` is not written to the logs of the application or of the
+        web server. Every reading of the list is recorded in the audit: who and when, without the
+        addresses.
+
+        **Caching:** `Cache-Control: no-store`.
+      x-access: {minRole: ADMIN}
+      parameters:
+        - name: email
+          in: query
+          description: A part of the email address.
+          schema: { type: string, minLength: 1, maxLength: 254 }
+        - name: role
+          in: query
+          schema: { $ref: '#/components/schemas/Role' }
+        - name: enabled
+          in: query
+          schema: { type: boolean }
+        - name: page
+          in: query
+          description: Page number, 0-based.
+          schema: {type: integer, minimum: 0, maximum: 10000, default: 0}
+        - name: size
+          in: query
+          description: Page size.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200':
+          description: One page of accounts.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: Personal data is never stored by caches.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageOfUsers' }
+              example:
+                content:
+                  - id: 3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10
+                    email: ivan@example.com
+                    role: ANALYST
+                    enabled: true
+                    createdAt: '2026-11-20T09:15:00Z'
+                page: 0
+                size: 20
+                totalElements: 1
+                totalPages: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/users/{id}/role:
+    patch:
+      tags: [users]
+      operationId: changeUserRole
+      summary: Change the role of an account.
+      description: |
+        **Who can call:** ADMIN. The password of the caller has to be entered again: otherwise a stolen
+        access token would be enough to create a second administrator.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401, a role below ADMIN is 403 `forbidden`;
+        2. an `id` that is not a UUID is 400 `invalid-id`; a body that is missing, is not JSON, misses
+           `role` or `password`, has another role or a password longer than 128 characters is 400;
+        3. a locked account of the caller is 429 `login-locked`;
+        4. a wrong password is 403 `wrong-password`;
+        5. an unknown `id` is 404;
+        6. the account of the caller, whatever the role, is 409 `own-role`.
+
+        **One administrator always stays:** nobody changes their own role or disables their own account
+        (`PATCH /api/v1/admin/users/{id}/enabled`), and that the caller is still an enabled ADMIN is checked
+        in the same transaction as the change, so two administrators cannot take the rights from each
+        other at the same time.
+
+        **Effect.** The access tokens of the user stop working at once, the sessions stay: after
+        `POST /api/v1/auth/refresh` the client has the new role. The role the account already has changes
+        nothing, the response is 200 and the tokens stay.
+
+        **Wrong passwords** count towards the same lock as failed logins: the fifth in a row locks the
+        account for 15 minutes and is answered with 429 `login-locked`.
+
+        **Audit.** Who changed the role, of whom, the old and the new role, and when are recorded.
+      x-access: {minRole: ADMIN}
+      parameters:
+        - {$ref: '#/components/parameters/userId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoleChangeRequest' }
+            example: { role: ANALYST, password: correct horse battery }
+      responses:
+        '200':
+          description: The account after the request.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUser' }
+              example:
+                id: 3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10
+                email: ivan@example.com
+                role: ANALYST
+                enabled: true
+                createdAt: '2026-11-20T09:15:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The caller is not an ADMIN, or the password entered again is wrong.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                notAdmin:
+                  summary: The caller is not an ADMIN.
+                  value:
+                    type: /problems/forbidden
+                    title: Forbidden
+                    status: 403
+                    instance: /api/v1/admin/users/3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10/role
+                wrongPassword:
+                  summary: The password is wrong.
+                  value:
+                    type: /problems/wrong-password
+                    title: Wrong password.
+                    status: 403
+                    instance: /api/v1/admin/users/3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10/role
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The caller asks to change their own role.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/own-role
+                title: Your own role cannot be changed.
+                status: 409
+                instance: /api/v1/admin/users/3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10/role
+        '429':
+          $ref: '#/components/responses/PasswordLocked'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/users/{id}/enabled:
+    patch:
+      tags: [users]
+      operationId: setUserEnabled
+      summary: Disable or enable an account.
+      description: |
+        **Who can call:** ADMIN. The password of the caller has to be entered again.
+
+        **Checks**, in this order:
+        1. no token or a token that is not valid is 401, a role below ADMIN is 403 `forbidden`;
+        2. an `id` that is not a UUID is 400 `invalid-id`; a body that is missing, is not JSON, misses
+           `enabled` or `password`, has an `enabled` that is not a boolean or a password longer than 128
+           characters is 400;
+        3. a locked account of the caller is 429 `login-locked`;
+        4. a wrong password is 403 `wrong-password`;
+        5. an unknown `id` is 404;
+        6. `enabled: false` for the account of the caller is 409 `own-account`.
+
+        **One administrator always stays:** nobody disables their own account or changes their own role,
+        and that the caller is still an enabled ADMIN is checked in the same transaction as the change, so
+        two administrators cannot take the rights from each other at the same time.
+
+        **Disabling** applies at once:
+        - the access tokens of the user stop working;
+        - all sessions of the user end, their refresh tokens are answered with 401
+          `invalid-refresh-token`;
+        - login with the right password is 403 `user-disabled`;
+        - a linked Telegram account stays linked, the bot treats it as a guest.
+
+        **Enabling** lets the user log in again. The sessions that have ended do not come back.
+
+        The state the account already has changes nothing, the response is 200.
+
+        **Wrong passwords** count towards the same lock as failed logins: the fifth in a row locks the
+        account for 15 minutes and is answered with 429 `login-locked`.
+
+        **Audit.** Who disabled or enabled whom, and when are recorded.
+
+        **Data** is not deleted: the account and everything it owns stay.
+      x-access: {minRole: ADMIN}
+      parameters:
+        - {$ref: '#/components/parameters/userId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EnabledChangeRequest' }
+            example: { enabled: false, password: correct horse battery }
+      responses:
+        '200':
+          description: The account after the request.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUser' }
+              example:
+                id: 3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10
+                email: ivan@example.com
+                role: USER
+                enabled: false
+                createdAt: '2026-11-20T09:15:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The caller is not an ADMIN, or the password entered again is wrong.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                notAdmin:
+                  summary: The caller is not an ADMIN.
+                  value:
+                    type: /problems/forbidden
+                    title: Forbidden
+                    status: 403
+                    instance: /api/v1/admin/users/3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10/enabled
+                wrongPassword:
+                  summary: The password is wrong.
+                  value:
+                    type: /problems/wrong-password
+                    title: Wrong password.
+                    status: 403
+                    instance: /api/v1/admin/users/3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10/enabled
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The caller asks to disable their own account.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/own-account
+                title: Your own account cannot be disabled.
+                status: 409
+                instance: /api/v1/admin/users/3c9a1f0e-6b2d-4e57-9a41-0d8e7c5b2a10/enabled
+        '429':
+          $ref: '#/components/responses/PasswordLocked'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/usage:
+    get:
+      tags: [usage]
+      operationId: getUsage
+      summary: Usage of the system for a period.
+      description: |
+        **Who can call:** ADMIN.
+
+        The same numbers as in the `USAGE` report.
+
+        **Period.** `from` and `to` are dates of Moscow time, both included, `to` not before `from`, at
+        most 366 days.
+
+        | Field | Meaning |
+        |---|---|
+        | `users.total` | accounts registered by the end of the period |
+        | `users.new` | accounts registered in the period |
+        | `users.active` | accounts that made at least one request in the period |
+        | `requests.web` | pages of the web interface and REST requests without `X-Client: android` |
+        | `requests.android` | REST requests of the Android app |
+        | `requests.telegram` | commands sent to the Telegram bot |
+        | `requests.chat` | messages to the assistant, from any client |
+        | `popularAccessPoints` | up to 10 points whose card or load was opened most often |
+        | `popularDistricts` | up to 10 districts named in requests most often |
+        | `errors.client`, `errors.server` | requests answered with 4xx and with 5xx |
+
+        Every request is counted in one channel only, requests of guests included. Both lists start with
+        the most requested.
+
+        **Personal data.** Numbers only, no users and no addresses. Without data for the period the numbers
+        are zeros and the lists are empty.
+
+        **Caching:** `Cache-Control: no-store`.
+      x-access: {minRole: ADMIN}
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First day of the period, Moscow time.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          description: Last day of the period, inclusive, Moscow time.
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: The numbers for the period.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              description: The numbers are never stored by caches.
+              example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UsageStats' }
+              example:
+                from: '2026-11-01'
+                to: '2026-11-30'
+                users: { total: 240, new: 35, active: 90 }
+                requests: { web: 12000, android: 3400, telegram: 900, chat: 150 }
+                popularAccessPoints:
+                  - { id: 1002, name: "Городской Wi-Fi", requests: 320 }
+                popularDistricts:
+                  - { id: 12, name: "Тверской", requests: 210 }
+                errors: { client: 410, server: 3 }
+        '400':
+          description: A date is missing or wrong, or the period is not allowed.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example:
+                type: /problems/validation-error
+                title: Invalid request parameters.
+                status: 400
+                detail: One or more parameters did not pass validation.
+                instance: /api/v1/admin/usage
+                errors:
+                  - { field: to, message: "must not be before from" }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -273,12 +3007,25 @@ components:
     AccessPointStatus:
       type: string
       enum: [ACTIVE, INACTIVE, UNKNOWN]
+      description: |
+        Hint for clients that draw points on a map (web, Android). The status sets the color of the **pin** only.
+        The coloring of the area around the points is described in the introduction of this document.
+
+        | Status | Pin color |
+        |---|---|
+        | `ACTIVE` | red |
+        | `UNKNOWN` | blue |
+        | `INACTIVE` | white, with a dark outline so that it stays visible on a light or gray map |
+
+        Color must not be the only sign: show the status as text too. Pins must stay distinguishable above the colored area.
       x-todo: Update values after real data analysis.
     
     LoadLevel:
       type: string
       enum: [LOW, MEDIUM, HIGH]
-      description: Relational scale by quantiles (up to 33%, 33-66%, more than 66%).
+      description: |
+        Relative scale by quantiles (up to 33%, 33-66%, more than 66%). The boundaries are the same for
+        every point, see `LoadThresholds`.
     
     GeoPoint:
       type: object
@@ -290,62 +3037,984 @@ components:
     NearestStop:
       type: object
       x-min-role: USER
-      required: [name, type, distanceM]
+      description: A ground transport stop or a rail station near an access point.
+      required: [id, name, types, distanceM, location, routes, line, exitName]
       properties:
+        id:
+          type: integer
+          format: int64
+          description: Assigned by our database, unique across all transport types. Not an identifier from the source files.
         name: { type: string }
-        type: { $ref: '#/components/schemas/TransportType' }
+        types:
+          type: array
+          items: {$ref: '#/components/schemas/TransportType'}
+          minItems: 1
+          uniqueItems: true
         distanceM:
           type: integer
           minimum: 0
-          description: Distance to public transportation stop in meters.
-    
-    AccessPoint:
+          description: Straight-line distance from the access point in meters. For rail, to the nearest exit.
+        location:
+          $ref: '#/components/schemas/GeoPoint'
+          description: Where the stop is. For rail, where the nearest exit is.
+        routes:
+          type: array
+          items: {type: string}
+          description: Route numbers of ground transport. Empty for rail.
+        line:
+          type: [string, 'null']
+          description: Line of a rail station. null for ground transport or if the source has none.
+        exitName:
+          type: [string, 'null']
+          description: Name of the nearest exit of a rail station. null for ground transport.
+
+    AccessPointSummary:
       type: object
-      required: [id, name, address, borough, district, location, status]
-      properties: 
-        id: { type: integer, format: int64 }
+      description: An access point as an item of a list.
+      required: [id, name, address, admArea, district, location, status, accessPointCount, coverageRadiusM]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Internal ID. Does not change when the data is imported again (matched by the source `global_id`).
         name: { type: string }
         address: { type: string }
-        borough: { type: string }
-        district: { type: string }
+        admArea:
+          oneOf:
+            - $ref: '#/components/schemas/AdmArea'
+            - type: 'null'
+          description: null if the source has none and it cannot be determined from the coordinates.
+        district:
+          oneOf:
+            - $ref: '#/components/schemas/District'
+            - type: 'null'
+          description: null if the source has none and it cannot be determined from the coordinates.
         location: { $ref: '#/components/schemas/GeoPoint' }
-        status: { $ref: '#/components/schemas/AccessPointStatus' }
+        status:
+          $ref: '#/components/schemas/AccessPointStatus'
+          description: A point that disappeared from the source is kept with status `INACTIVE`.
+        accessPointCount:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Number of physical access points installed at this location (one set of coordinates).
+        coverageRadiusM:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Coverage zone of the location in meters.
         nearestStop:
-          allOf:
+          oneOf:
             - $ref: '#/components/schemas/NearestStop'
-          description: For USER and greater. Field is absent for GUEST.
+            - type: 'null'
+          x-min-role: USER
+          description: For USER and greater, null if no stop found. Field is absent for GUEST.
         peakLoad:
-          type: number
+          oneOf:
+            - type: number
+            - type: 'null'
           x-min-role: USER
           description: |
-            Calculated peak load on weekdays, per./point. Evaluation, not measured traffic.
-            For USER and greater. Field is absent for GUEST.
-        loadLevel:
-          allOf:
-            - $ref: '#/components/schemas/LoadLevel'
-          description: For USER and greater. Field is absent for GUEST.
+            Estimated people per physical access point at the busiest hour of the weekday profile
+            (the maximum of `weekday[].load` from `GET /access-points/{id}/load`).
 
-    PageOfAccessPoints:
+            Estimate, not measured traffic.
+
+            For USER and greater, null if the load is not calculated (always for `INACTIVE` points).
+            Field is absent for GUEST.
+        loadLevel:
+          oneOf:
+            - $ref: '#/components/schemas/LoadLevel'
+            - type: 'null'
+          x-min-role: USER
+          description: |
+            Level of `peakLoad` on the shared scale. For USER and greater, null if not calculated.
+
+            Field is absent for GUEST.
+
+    AccessPoint:
+      type: object
+      description: The card of an access point. Contains every field of `AccessPointSummary` and the details.
+      required: [id, name, address, admArea, district, location, status, accessPointCount, coverageRadiusM, externalId, networkName, accessType, sourceUpdatedAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Internal ID. Does not change when the data is imported again (matched by the source `global_id`).
+        name: { type: string }
+        address: { type: string }
+        admArea:
+          oneOf:
+            - $ref: '#/components/schemas/AdmArea'
+            - type: 'null'
+          description: null if the source has none and it cannot be determined from the coordinates.
+        district:
+          oneOf:
+            - $ref: '#/components/schemas/District'
+            - type: 'null'
+          description: null if the source has none and it cannot be determined from the coordinates.
+        location: { $ref: '#/components/schemas/GeoPoint' }
+        status:
+          $ref: '#/components/schemas/AccessPointStatus'
+          description: A point that disappeared from the source is kept with status `INACTIVE`.
+        accessPointCount:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Number of physical access points installed at this location (one set of coordinates).
+        coverageRadiusM:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Coverage zone of the location in meters.
+        nearestStop:
+          oneOf:
+            - $ref: '#/components/schemas/NearestStop'
+            - type: 'null'
+          x-min-role: USER
+          description: For USER and greater, null if no stop found. Field is absent for GUEST.
+        peakLoad:
+          oneOf:
+            - type: number
+            - type: 'null'
+          x-min-role: USER
+          description: |
+            Estimated people per physical access point at the busiest hour of the weekday profile
+            (the maximum of `weekday[].load` from `GET /access-points/{id}/load`).
+
+            Estimate, not measured traffic.
+
+            For USER and greater, null if the load is not calculated (always for `INACTIVE` points).
+            Field is absent for GUEST.
+        loadLevel:
+          oneOf:
+            - $ref: '#/components/schemas/LoadLevel'
+            - type: 'null'
+          x-min-role: USER
+          description: |
+            Level of `peakLoad` on the shared scale. For USER and greater, null if not calculated.
+
+            Field is absent for GUEST.
+        externalId:
+          type: string
+          description: "`global_id` of the point in the source dataset."
+        networkName:
+          type: string
+          description: Name of the Wi-Fi network to connect to (SSID).
+        accessType:
+          type: string
+          description: Access conditions as given by the source.
+        sourceUpdatedAt:
+          type: [string, 'null']
+          format: date
+          description: Date of the source data this point was last imported from.
+        loadCalculatedAt:
+          type: [string, 'null']
+          format: date-time
+          x-min-role: USER
+          description: |
+            When `peakLoad` was calculated. For USER and greater, null if the load is not calculated.
+
+            Field is absent for GUEST.
+
+    NearbyAccessPoint:
+      type: object
+      description: An access point found around a coordinate.
+      required: [distanceM, accessPoint]
+      properties:
+        distanceM:
+          type: integer
+          minimum: 0
+          description: Straight-line distance from the requested coordinate to the point, in meters.
+        accessPoint:
+          $ref: '#/components/schemas/AccessPointSummary'
+
+    AdmArea:
+      type: object
+      required: [id, name, shortName]
+      properties:
+        id: { type: integer, format: int32, minimum: 1 }
+        name: { type: string, examples: ["Центральный административный округ"] }
+        shortName: { type: string, examples: ["ЦАО"] }
+
+    District:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer, format: int32, minimum: 1 }
+        name: { type: string, examples: ["Тверской"] }
+
+    AdmAreaWithDistricts:
+      type: object
+      required: [id, name, shortName, districts]
+      properties:
+        id: { type: integer, format: int32, minimum: 1 }
+        name: { type: string }
+        shortName: { type: string }
+        districts:
+          type: array
+          items: { $ref: '#/components/schemas/District' }
+
+    AdmAreaStats:
+      type: object
+      description: Counts of access points in one administrative area.
+      required: [admArea, locationCount, accessPointCount]
+      properties:
+        admArea:
+          oneOf:
+            - $ref: '#/components/schemas/AdmArea'
+            - type: 'null'
+          description: null in the row of the points without an administrative area.
+        locationCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Number of locations, the same as entries of the catalog.
+        accessPointCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Number of physical access points at these locations.
+
+    DistrictStats:
+      type: object
+      description: Counts and average load of access points in one district.
+      required: [district, admArea, locationCount, accessPointCount]
+      properties:
+        district:
+          oneOf:
+            - $ref: '#/components/schemas/District'
+            - type: 'null'
+          description: null in a row of the points without a district.
+        admArea:
+          oneOf:
+            - $ref: '#/components/schemas/AdmArea'
+            - type: 'null'
+          description: Administrative area of the row, null for points without one.
+        locationCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Number of locations, the same as entries of the catalog.
+        accessPointCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Number of physical access points at these locations.
+        avgPeakLoad:
+          type: [number, 'null']
+          minimum: 0
+          x-min-role: USER
+          description: |
+            Average `peakLoad` per physical access point: the sum of `peakLoad` multiplied by
+            `accessPointCount` over the locations of the row with a calculated load, divided by the sum of
+            their `accessPointCount`. Rounded to one decimal place. Estimate, not measured traffic.
+
+            For USER and greater, null if there are no such locations. Field is absent for GUEST.
+
+    StopDistanceStats:
+      type: object
+      description: Access points by the distance to the nearest public transportation stop.
+      required: [anyType, byTransportType]
+      properties:
+        anyType:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items: { $ref: '#/components/schemas/StopDistanceBucket' }
+          description: By the distance to the nearest stop of any type.
+        byTransportType:
+          type: array
+          items: { $ref: '#/components/schemas/TransportTypeStopDistances' }
+          description: By the distance to the nearest stop that serves the type.
+
+    TransportTypeStopDistances:
+      type: object
+      required: [transportType, buckets]
+      properties:
+        transportType: { $ref: '#/components/schemas/TransportType' }
+        buckets:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items: { $ref: '#/components/schemas/StopDistanceBucket' }
+
+    StopDistanceBucket:
+      type: object
+      description: |
+        Locations with the distance greater than `fromM` and up to `toM` inclusive.
+        The first bucket also has the distance 0.
+      required: [fromM, toM, locationCount, accessPointCount]
+      properties:
+        fromM:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Lower bound in meters.
+        toM:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: Upper bound in meters, inclusive. null in the last bucket, it has no upper bound.
+        locationCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Number of locations, the same as entries of the catalog.
+        accessPointCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Number of physical access points at these locations.
+
+    ReportRequest:
+      description: What to build the report about. The fields depend on `type`.
+      oneOf:
+        - $ref: '#/components/schemas/AccessPointReportRequest'
+        - $ref: '#/components/schemas/AdmAreaReportRequest'
+        - $ref: '#/components/schemas/DistrictReportRequest'
+        - $ref: '#/components/schemas/CityReportRequest'
+        - $ref: '#/components/schemas/UsageReportRequest'
+      discriminator:
+        propertyName: type
+        mapping:
+          ACCESS_POINT: '#/components/schemas/AccessPointReportRequest'
+          ADM_AREA: '#/components/schemas/AdmAreaReportRequest'
+          DISTRICT: '#/components/schemas/DistrictReportRequest'
+          CITY: '#/components/schemas/CityReportRequest'
+          USAGE: '#/components/schemas/UsageReportRequest'
+
+    AccessPointReportRequest:
+      type: object
+      additionalProperties: false
+      required: [type, accessPointId]
+      properties:
+        type: { type: string, enum: [ACCESS_POINT] }
+        accessPointId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: "`id` of the access point."
+
+    AdmAreaReportRequest:
+      type: object
+      additionalProperties: false
+      required: [type, admAreaId]
+      properties:
+        type: { type: string, enum: [ADM_AREA] }
+        admAreaId:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Administrative area, `id` from `GET /api/v1/dictionaries/areas`.
+
+    DistrictReportRequest:
+      type: object
+      additionalProperties: false
+      required: [type, districtId]
+      properties:
+        type: { type: string, enum: [DISTRICT] }
+        districtId:
+          type: integer
+          format: int32
+          minimum: 1
+          description: District, `id` from `GET /api/v1/dictionaries/areas`.
+
+    CityReportRequest:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { type: string, enum: [CITY] }
+
+    UsageReportRequest:
+      type: object
+      additionalProperties: false
+      required: [type, from, to]
+      properties:
+        type: { type: string, enum: [USAGE] }
+        from:
+          type: string
+          format: date
+          description: First day of the period, Moscow time.
+        to:
+          type: string
+          format: date
+          description: Last day of the period, inclusive, Moscow time. Not before `from`. The period is at most 366 days.
+
+    ReportType:
+      type: string
+      enum: [ACCESS_POINT, ADM_AREA, DISTRICT, CITY, USAGE]
+
+    ReportStatus:
+      type: string
+      enum: [PENDING, RUNNING, DONE, FAILED, EXPIRED]
+      description: |
+        `PENDING` waits for a worker, `RUNNING` is being generated, then `DONE` or `FAILED`.
+        A `DONE` report becomes `EXPIRED` 7 days after the file became ready: the file is deleted,
+        the report itself stays visible.
+
+    Report:
+      type: object
+      description: An ordered report.
+      required: [id, type, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type: { $ref: '#/components/schemas/ReportType' }
+        status: { $ref: '#/components/schemas/ReportStatus' }
+        createdAt:
+          type: string
+          format: date-time
+          description: When the report was ordered.
+
+    ReportDetails:
+      type: object
+      description: The state of an ordered report. Contains every field of `Report` and the file.
+      required: [id, type, status, createdAt, expiresAt, downloadUrl]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type: { $ref: '#/components/schemas/ReportType' }
+        status: { $ref: '#/components/schemas/ReportStatus' }
+        createdAt:
+          type: string
+          format: date-time
+          description: When the report was ordered.
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: Until when the file can be downloaded. null unless the status is `DONE`.
+        downloadUrl:
+          type: [string, 'null']
+          format: uri-reference
+          description: Where to download the file. null unless the status is `DONE`.
+
+    Role:
+      type: string
+      enum: [USER, ANALYST, ADMIN]
+      description: Role of an account. GUEST is a caller without a token, no account has it.
+
+    AdminUser:
+      type: object
+      description: An account as an ADMIN sees it.
+      required: [id, email, role, enabled, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role: { $ref: '#/components/schemas/Role' }
+        enabled:
+          type: boolean
+          description: A disabled account cannot log in.
+        createdAt:
+          type: string
+          format: date-time
+
+    RoleChangeRequest:
+      allOf:
+        - $ref: '#/components/schemas/PasswordConfirmation'
+        - type: object
+          required: [role]
+          properties:
+            role: { $ref: '#/components/schemas/Role' }
+
+    EnabledChangeRequest:
+      allOf:
+        - $ref: '#/components/schemas/PasswordConfirmation'
+        - type: object
+          required: [enabled]
+          properties:
+            enabled: { type: boolean }
+
+    PageOfUsers:
       type: object
       required: [content, page, size, totalElements, totalPages]
       properties:
         content:
           type: array
-          items: { $ref: '#/components/schemas/AccessPoint' }
+          items: { $ref: '#/components/schemas/AdminUser' }
         page: { type: integer, minimum: 0 }
-        size: { type: integer, minimum: 1 }
+        size: { type: integer, minimum: 1, description: Requested page size. }
         totalElements: { type: integer, format: int64, minimum: 0 }
         totalPages: { type: integer, minimum: 0 }
+
+    PopularItem:
+      type: object
+      required: [id, name, requests]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        requests: { type: integer, format: int64, minimum: 0 }
+
+    UsageStats:
+      type: object
+      required: [from, to, users, requests, popularAccessPoints, popularDistricts, errors]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        users:
+          type: object
+          required: [total, new, active]
+          properties:
+            total: { type: integer, format: int64, minimum: 0 }
+            new: { type: integer, format: int64, minimum: 0 }
+            active: { type: integer, format: int64, minimum: 0 }
+        requests:
+          type: object
+          required: [web, android, telegram, chat]
+          properties:
+            web: { type: integer, format: int64, minimum: 0 }
+            android: { type: integer, format: int64, minimum: 0 }
+            telegram: { type: integer, format: int64, minimum: 0 }
+            chat: { type: integer, format: int64, minimum: 0 }
+        popularAccessPoints:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/PopularItem' }
+        popularDistricts:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/PopularItem' }
+        errors:
+          type: object
+          required: [client, server]
+          properties:
+            client: { type: integer, format: int64, minimum: 0 }
+            server: { type: integer, format: int64, minimum: 0 }
+
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Address of the new account.
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 128
+          writeOnly: true
+
+    UserProfile:
+      type: object
+      description: An account as its owner sees it. Never contains the password or its hash.
+      required: [id, email, role]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+          description: As entered at registration, without surrounding spaces.
+        role: { $ref: '#/components/schemas/Role' }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          maxLength: 254
+          description: Email of the account.
+        password:
+          type: string
+          format: password
+          maxLength: 128
+          writeOnly: true
+
+    TokenPair:
+      type: object
+      required: [accessToken, refreshToken, tokenType, expiresIn, refreshExpiresIn]
+      properties:
+        accessToken:
+          type: string
+          description: "JWT for `Authorization: Bearer`."
+        refreshToken:
+          type: string
+          description: Opaque string that gets a new pair when the access token expires.
+        tokenType:
+          type: string
+          enum: [Bearer]
+        expiresIn:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Lifetime of the access token, seconds.
+        refreshExpiresIn:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Lifetime of the refresh token, seconds. Never reaches past the 90-day limit of the session.
+
+    RefreshTokenRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          maxLength: 128
+          writeOnly: true
+          description: The latest refresh token of this login.
+
+    Session:
+      type: object
+      description: One login of an account.
+      required: [id, createdAt, lastUsedAt, expiresAt, device, current]
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+          description: When the user logged in.
+        lastUsedAt:
+          type: string
+          format: date-time
+          description: When the tokens were last refreshed, or the login if they never were.
+        expiresAt:
+          type: string
+          format: date-time
+          description: |
+            When the session ends if it is not used: 30 days after `lastUsedAt`, but not later than 90 days
+            after `createdAt`.
+        device:
+          type: [string, 'null']
+          maxLength: 200
+          description: "`User-Agent` of the login, null if there was none."
+        current:
+          type: boolean
+          description: True for the session of the access token used in this request.
+
+    PasswordConfirmation:
+      type: object
+      required: [password]
+      properties:
+        password:
+          type: string
+          format: password
+          maxLength: 128
+          writeOnly: true
+          description: Password of the account, entered again.
+
+    TelegramLinkCode:
+      type: object
+      required: [code, expiresIn]
+      properties:
+        code:
+          type: string
+          pattern: '^[A-HJ-NP-Z2-9]{8}$'
+          description: The code to send to the bot.
+        expiresIn:
+          type: integer
+          minimum: 1
+          description: Seconds until the code expires.
+
+    ChatRequest:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          pattern: '\S'
+          description: Text of the user, not blank.
+        newConversation:
+          type: boolean
+          default: false
+          description: Forget the previous messages before answering.
+
+    ChatReply:
+      type: object
+      required: [reply]
+      properties:
+        reply:
+          type: string
+          minLength: 1
+          description: Plain text of the assistant.
+
+    ImportDataset:
+      type: string
+      enum: [ACCESS_POINTS, GROUND_STOPS, METRO_EXITS, MCD_EXITS, HOUSES]
+
+    ImportStatus:
+      type: string
+      enum: [PENDING, RUNNING, DONE, FAILED]
+      description: "`PENDING` waits for its turn, `RUNNING` is being processed, then `DONE` or `FAILED`."
+
+    ImportRequest:
+      type: object
+      required: [file, dataset]
+      properties:
+        file:
+          type: string
+          format: binary
+          description: The CSV file.
+        dataset: { $ref: '#/components/schemas/ImportDataset' }
+        encoding:
+          type: string
+          enum: [UTF-8, windows-1251]
+          description: Detected from the file when absent.
+        delimiter:
+          type: string
+          enum: [';', ',', '|', "\t"]
+          description: Detected from the file when absent.
+
+    ImportJob:
+      type: object
+      description: One load of a file.
+      required: [id, dataset, fileName, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        dataset: { $ref: '#/components/schemas/ImportDataset' }
+        fileName:
+          type: string
+          maxLength: 255
+          description: Name of the file without a path.
+        status: { $ref: '#/components/schemas/ImportStatus' }
+        createdAt:
+          type: string
+          format: date-time
+
+    ImportStage:
+      type: string
+      enum: [READING, MERGING, RECALCULATING]
+
+    ImportError:
+      type: object
+      required: [line, field, message]
+      properties:
+        line:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Line of the file where the row starts, header lines are counted.
+        field:
+          type: [string, 'null']
+          description: Column of the file. null when the whole row is broken.
+        message: { type: string }
+
+    ImportSummary:
+      description: A row of the journal.
+      allOf:
+        - $ref: '#/components/schemas/ImportJob'
+        - type: object
+          required: [stage, startedBy, startedAt, finishedAt, rowsRead, rejected, skippedOutsideMoscow,
+                     inserted, updated, failureReason]
+          properties:
+            stage:
+              oneOf:
+                - $ref: '#/components/schemas/ImportStage'
+                - type: 'null'
+            startedBy:
+              type: [string, 'null']
+              format: email
+              description: Email of the ADMIN. null when started from the command line or by schedule.
+            startedAt:
+              type: [string, 'null']
+              format: date-time
+            finishedAt:
+              type: [string, 'null']
+              format: date-time
+            rowsRead:
+              type: integer
+              format: int64
+              minimum: 0
+              description: Rows of data read so far, header lines are not counted.
+            rejected:
+              type: integer
+              format: int64
+              minimum: 0
+            skippedOutsideMoscow:
+              type: integer
+              format: int64
+              minimum: 0
+            inserted:
+              type: [integer, 'null']
+              format: int64
+              minimum: 0
+            updated:
+              type: [integer, 'null']
+              format: int64
+              minimum: 0
+            failureReason:
+              type: [string, 'null']
+              description: Text for the administrator, without internal details.
+
+    ImportJobDetails:
+      allOf:
+        - $ref: '#/components/schemas/ImportSummary'
+        - type: object
+          required: [errors]
+          properties:
+            errors:
+              type: array
+              maxItems: 100
+              items: { $ref: '#/components/schemas/ImportError' }
+
+    PageOfImports:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/ImportSummary' }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, description: Requested page size. }
+        totalElements: { type: integer, format: int64, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+
+    HourShares:
+      type: array
+      minItems: 24
+      maxItems: 24
+      items: { type: number, minimum: 0, maximum: 1 }
+      description: One value per hour of Moscow time, 0-23 in ascending order.
+
+    DayShares:
+      type: object
+      required: [weekday, weekend]
+      properties:
+        weekday: { $ref: '#/components/schemas/HourShares' }
+        weekend: { $ref: '#/components/schemas/HourShares' }
+
+    ModelParamValues:
+      type: object
+      description: Values of the load model that an ADMIN sets.
+      required: [houseRadius, stopRadius, minDistance, residentShare, transitShare, dailyFlow,
+                 lowQuantile, mediumQuantile]
+      properties:
+        houseRadius: { type: integer, minimum: 10, maximum: 1000, description: Meters. }
+        stopRadius: { type: integer, minimum: 10, maximum: 1000, description: Meters. }
+        minDistance: { type: integer, minimum: 1, maximum: 1000, description: "Meters, not above a radius." }
+        residentShare: { $ref: '#/components/schemas/DayShares' }
+        transitShare: { $ref: '#/components/schemas/DayShares' }
+        dailyFlow:
+          type: object
+          description: Passengers a day by transport type.
+          required: [BUS, TRAM, ELECTRIC_BUS, MCC, MCD, METRO]
+          properties:
+            BUS: { type: integer, minimum: 0, maximum: 100000 }
+            TRAM: { type: integer, minimum: 0, maximum: 100000 }
+            ELECTRIC_BUS: { type: integer, minimum: 0, maximum: 100000 }
+            MCC: { type: integer, minimum: 0, maximum: 100000 }
+            MCD: { type: integer, minimum: 0, maximum: 100000 }
+            METRO: { type: integer, minimum: 0, maximum: 100000 }
+        lowQuantile:
+          type: number
+          exclusiveMinimum: 0
+          exclusiveMaximum: 1
+          description: Hourly values up to this quantile are `LOW`.
+        mediumQuantile:
+          type: number
+          exclusiveMinimum: 0
+          exclusiveMaximum: 1
+          description: Hourly values up to this quantile are `MEDIUM`, above it `HIGH`.
+
+    ModelParamsUpdate:
+      allOf:
+        - $ref: '#/components/schemas/ModelParamValues'
+        - type: object
+          required: [version]
+          properties:
+            version:
+              type: string
+              description: Version of the values that were edited.
+
+    ModelParams:
+      allOf:
+        - $ref: '#/components/schemas/ModelParamValues'
+        - type: object
+          required: [version, updatedAt, updatedBy, calculatedVersion, calculatedAt]
+          properties:
+            version:
+              type: string
+              description: Version of these values.
+            updatedAt:
+              type: [string, 'null']
+              format: date-time
+            updatedBy:
+              type: [string, 'null']
+              format: email
+            calculatedVersion:
+              type: [string, 'null']
+              description: Version the loads shown now were calculated with.
+            calculatedAt:
+              type: [string, 'null']
+              format: date-time
+
+    LoginResponse:
+      description: The account together with its tokens.
+      allOf:
+        - $ref: '#/components/schemas/UserProfile'
+        - $ref: '#/components/schemas/TokenPair'
+
+    PageOfAccessPoints:
+      type: object
+      required: [content, page, size, totalElements, totalPages, nextCursor]
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/AccessPointSummary' }
+        page: { type: [integer, 'null'], minimum: 0, description: "Number in page mode, null in cursor mode." }
+        size: { type: integer, minimum: 1, description: Requested page size. }
+        totalElements: { type: [integer, 'null'], format: int64, minimum: 0, description: "Number in page mode, null in cursor mode." }
+        totalPages: { type: [integer, 'null'], minimum: 0, description: "Number in page mode, null in cursor mode." }
         nextCursor:
           type: [string, 'null']
-          description: Cursor for next page. null if no other pages left.
+          description: Cursor for the next portion. null if nothing is left, and always null for GUEST.
     
     Problem:
       type: object
-      description: Error format RFC 9457 (Problem Details).
+      description: |
+        Error format RFC 9457 (Problem Details).
+
+        Types are:
+        
+        * `validation-error` when request params did not pass the validation
+        * `invalid-id` when ID is of wrong type
+        * `invalid-cursor` when a pagination cursor cannot be used any more
+        * `login-required` when trying to access USER+ fields unauthorized
+        * `token-invalid` when token expired
+        * `forbidden` when a registered user is trying to access data that requires higher level of access
+        * `not-found` when a resource does not exist
+        * `report-not-ready` when the file of a report is still being generated
+        * `report-failed` when the generation of a report failed and it has no file
+        * `report-expired` when the file of a report was deleted after its storage period
+        * `email-taken` when an account with this email already exists
+        * `invalid-credentials` when there is no account with this email and password
+        * `login-locked` when an email is locked after failed password attempts
+        * `wrong-password` when a password entered again to confirm an action is wrong
+        * `user-disabled` when the account is disabled
+        * `invalid-refresh-token` when a refresh token is unknown, expired or revoked
+        * `refresh-token-reused` when a refresh token is presented a second time
+        * `rate-limit` when too many requests are coming from the same client
+        * `chat-unavailable` when the model of the assistant does not answer
+        * `import-in-progress` when an import of the same dataset is not finished
+        * `file-too-large` when an uploaded file is bigger than allowed
+        * `import-not-finished` when the rejected rows of an import that is still running are asked for
+        * `rejected-file-expired` when the file of rejected rows was deleted after its storage period
+        * `version-conflict` when the values were changed by someone else since they were read
+        * `own-role` when an ADMIN asks to change their own role
+        * `own-account` when an ADMIN asks to disable their own account
+        * `internal` when there is a server error
       required: [type, title, status]
       properties: 
-        type: { type: string, description: Stable type ID. }
+        type: { type: string, description: Stable type ID., format: uri-reference }
+        traceId: {type: string}
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
@@ -362,7 +4031,79 @@ components:
         field: { type: string }
         message: { type: string }
 
+    LoadProfile:
+      type: object
+      description: |
+        Estimated hourly load of one location, in people per physical access point (device).
+        `weekday`, `weekend`, `thresholds` and `calculatedAt` are either all filled or all `null`.
+      required: [weekday, weekend, thresholds, modelVersion, calculatedAt]
+      properties:
+        weekday:
+          type: [array, 'null']
+          minItems: 24
+          maxItems: 24
+          items: {$ref: '#/components/schemas/HourLoad'}
+          description: Profile of a weekday, hours 0-23 in ascending order. null if not calculated.
+        weekend:
+          type: [array, 'null']
+          minItems: 24
+          maxItems: 24
+          items: {$ref: '#/components/schemas/HourLoad'}
+          description: Profile of a weekend day, hours 0-23 in ascending order. null if not calculated.
+        thresholds:
+          oneOf:
+            - $ref: '#/components/schemas/LoadThresholds'
+            - type: 'null'
+          description: Boundaries of the load levels. null if not calculated.
+        modelVersion:
+          type: string
+          description: |
+            Version of the model parameters the profiles were calculated with, the current one while
+            nothing is calculated. See `GET /api/v1/admin/model-params`.
+        calculatedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When the profiles were calculated. null if not calculated.
+
+    LoadThresholds:
+      type: object
+      description: |
+        Boundaries of the load levels: the `lowQuantile` and `mediumQuantile` quantiles of the model
+        parameters (0.33 and 0.66 by default) of the hourly values, both day types, of all `ACTIVE`
+        points. Recalculated with every model version, the same for every point.
+      required: [lowMax, mediumMax]
+      properties:
+        lowMax:
+          type: number
+          minimum: 0
+          description: Highest load that is still `LOW`.
+        mediumMax:
+          type: number
+          minimum: 0
+          description: Highest load that is still `MEDIUM`. Anything above is `HIGH`.
+
+    HourLoad:
+      type: object
+      required: [hour, load, level]
+      properties:
+        hour: {type: integer, format: int32, minimum: 0, maximum: 23}
+        load:
+          type: number
+          minimum: 0
+          description: Estimated people per physical access point, rounded to one decimal place.
+        level:
+          $ref: '#/components/schemas/LoadLevel'
+          description: Level of the rounded `load`, so it always agrees with `thresholds`.
+
   responses:
+    NotModified:
+      description: The representation matching `If-None-Match` is still current. No body.
+      headers:
+        ETag:
+          schema: { type: string }
+          description: Version of this representation.
+          example: '"a1b2c3d4"'
+
     BadRequest:
       description: Invalid parameters of a request (format, range, mutually-exclusive parameters).
       content:
@@ -379,6 +4120,24 @@ components:
                 instance: /api/v1/access-points
                 errors:
                   - { field: size, message: "must be no greater than 100" }
+            pageWithCursor:
+              summary: Both pagination modes in one request
+              value:
+                type: /problems/validation-error
+                title: Invalid request parameters.
+                status: 400
+                detail: Parameters page and cursor cannot be used together.
+                instance: /api/v1/access-points
+                errors:
+                  - { field: cursor, message: "cannot be used with page" }
+            invalidCursor:
+              summary: The cursor is damaged, outdated or belongs to other filters
+              value:
+                type: /problems/invalid-cursor
+                title: Cursor cannot be used.
+                status: 400
+                detail: Repeat the request without the cursor.
+                instance: /api/v1/access-points
             invalidId:
               summary: A path id is malformed
               value:
@@ -386,9 +4145,9 @@ components:
                 title: Id is invalid.
                 status: 400
                 detail: Id is formatted wrongly.
-                instance: /api/v1/access-points/{id}
+                instance: /api/v1/access-points/sorok-pyatiy
                 errors:
-                  - {field: id, message: "access point not found"}
+                  - {field: id, message: "must be an integer"}
 
     Unauthorized:
       description: |
@@ -399,6 +4158,7 @@ components:
         WWW-Authenticate:
           schema: { type: string }
           description: Authentication scheme (Bearer).
+          example: 'Bearer realm="wifi-moscow", error="invalid_token"'
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -433,7 +4193,7 @@ components:
             instance: /api/v1/admin/imports
 
     NotFound:
-      description: No content found on the server for given filters (or it's carefully hidden from unauthorized users)
+      description: No such resource on the server (or it's carefully hidden from unauthorized users)
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
@@ -442,7 +4202,34 @@ components:
             title: Not found
             status: 404
             detail: No such resource on the server
-            instance: /api/v1/access-points/9348573963236346346236457367 # this is not supposed to exist
+            instance: /api/v1/access-points/999999999 # this may not exist
+
+    WrongPassword:
+      description: The password entered again is wrong.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: /problems/wrong-password
+            title: Wrong password.
+            status: 403
+            instance: /api/v1/auth/sessions/revoke-all
+
+    PasswordLocked:
+      description: The account is locked after wrong passwords, or there are too many requests.
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 1 }
+          description: Seconds until the next attempt makes sense.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: /problems/login-locked
+            title: Too many login attempts.
+            status: 429
+            detail: Try again in 15 minutes.
+            instance: /api/v1/auth/sessions/revoke-all
 
     TooManyRequests:
       description: Request count limit is exceeded.
@@ -470,3 +4257,40 @@ components:
             title: Internal error
             status: 500
             instance: /api/v1/access-points
+  parameters:
+    ifNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: "`ETag` of the copy the client already has."
+      schema: { type: string, maxLength: 128 }
+    id:
+      name: id
+      required: true
+      in: path
+      description: Access point ID from internal database.
+      schema: {type: integer, format: int64, minimum: 1}
+    reportId:
+      name: id
+      required: true
+      in: path
+      description: Report ID, from the response of `POST /api/v1/reports`.
+      schema: {type: string, format: uuid}
+    importId:
+      name: id
+      required: true
+      in: path
+      description: Import ID, from the response of `POST /api/v1/admin/imports`.
+      schema: {type: string, format: uuid}
+    userId:
+      name: id
+      required: true
+      in: path
+      description: Account ID from `GET /api/v1/admin/users`.
+      schema: {type: string, format: uuid}
+    sessionId:
+      name: id
+      required: true
+      in: path
+      description: Session ID from `GET /api/v1/auth/sessions`.
+      schema: {type: string, format: uuid}
