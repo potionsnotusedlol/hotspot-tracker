@@ -36,7 +36,7 @@ public interface CsvRowValidator {
      * <p>Reject later occurrences of a file key. A matching key in the target database is an update,
      * not a duplicate. Scope duplicate state to the current job and replay attempt. Use bounded memory.
      * Valid locations outside Moscow are counted separately and excluded from the rejection file.
-     * Review boundary points and precedence for multiple violations with the schema owner.
+     * Include city boundaries. Check the key, duplicates, required text, coordinates and numeric limits in order.
      *
      * @param jobId identifier of the active import, also scopes duplicate detection
      * @param row mapped record with original metadata
