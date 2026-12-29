@@ -5,6 +5,7 @@ use std::sync::Arc;
 use hotspot_server::auth::mail::LoggingMailer;
 use hotspot_server::config::Config;
 use hotspot_server::maintenance;
+use hotspot_server::reports::service::run_retention_forever;
 use hotspot_server::state::AppState;
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
@@ -25,6 +26,8 @@ async fn main() -> anyhow::Result<()> {
     let port = config.port;
     let state = AppState::new(pool.clone(), config, Arc::new(LoggingMailer))?;
     tokio::spawn(maintenance::run_forever(pool));
+    state.reports.requeue_unfinished().await?;
+    tokio::spawn(run_retention_forever(state.reports.clone()));
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     tracing::info!(port, "server started");

@@ -9,6 +9,9 @@ use crate::auth::jwt::JwtService;
 use crate::auth::mail::Mailer;
 use crate::auth::password::PasswordHasher;
 use crate::config::Config;
+use crate::ports::Ports;
+use crate::reports::excel::ReportWriter;
+use crate::reports::service::{self, ReportService, ReportWorker};
 
 /// Cheap to clone: everything inside is reference counted.
 #[derive(Clone)]
@@ -20,18 +23,41 @@ pub struct AppState {
     pub mailer: Arc<dyn Mailer>,
     /// For calls to external services; redirects are not followed.
     pub http: reqwest::Client,
+    /// Data of other modules used by the web pages and reports.
+    pub ports: Ports,
+    pub reports: Arc<ReportService>,
 }
 
 impl AppState {
-    /// Builds the state; fails when the configured JWT keys cannot be read.
+    /// Builds the state with the demo ports, see [`Self::with_ports`].
     pub fn new(pool: PgPool, config: Config, mailer: Arc<dyn Mailer>) -> anyhow::Result<Self> {
+        Self::with_ports(pool, config, mailer, Ports::demo())
+    }
+
+    /// Builds the state and starts the report workers, so it must be called inside a Tokio
+    /// runtime. Fails when the configured JWT keys cannot be read.
+    pub fn with_ports(
+        pool: PgPool,
+        config: Config,
+        mailer: Arc<dyn Mailer>,
+        ports: Ports,
+    ) -> anyhow::Result<Self> {
         let jwt = Arc::new(JwtService::new(&config.jwt)?);
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(5))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
+        let (reports, queue) = ReportService::new(pool.clone());
+        let worker = ReportWorker::new(
+            pool.clone(),
+            ReportWriter::new(&ports),
+            std::path::absolute(&config.reports_dir)?,
+        );
+        service::spawn_workers(queue, Arc::new(worker));
         Ok(Self {
+            reports: Arc::new(reports),
+            ports,
             http,
             pool,
             config: Arc::new(config),

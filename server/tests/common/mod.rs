@@ -81,6 +81,7 @@ impl TestApp {
         hotspot_server::MIGRATOR.run(&pool).await.unwrap();
 
         let mut config = Config::with_database(server);
+        config.reports_dir = std::env::temp_dir().join(&name);
         configure(&mut config);
         let outbox = Arc::new(Outbox::default());
         let state = AppState::new(pool.clone(), config, outbox.clone()).unwrap();

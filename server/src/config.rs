@@ -1,5 +1,6 @@
 //! Settings read from environment variables.
 
+use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -108,6 +109,8 @@ pub struct Config {
     pub lockout: LockoutConfig,
     pub require_email_verification: bool,
     pub oauth: OauthConfig,
+    /// Where generated Excel reports are stored.
+    pub reports_dir: PathBuf,
 }
 
 impl Config {
@@ -120,6 +123,7 @@ impl Config {
             lockout: LockoutConfig::default(),
             require_email_verification: false,
             oauth: OauthConfig::default(),
+            reports_dir: PathBuf::from("../var/reports"),
         }
     }
 
@@ -129,6 +133,9 @@ impl Config {
         let mut config = Self::with_database(database_url);
         if let Some(port) = parsed("SERVER_PORT")? {
             config.port = port;
+        }
+        if let Some(directory) = var("REPORTS_DIR") {
+            config.reports_dir = directory.into();
         }
         config.jwt.private_key = var("JWT_PRIVATE_KEY");
         config.jwt.public_key = var("JWT_PUBLIC_KEY");
