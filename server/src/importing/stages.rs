@@ -1,6 +1,6 @@
 //! Contracts of the stages a mapped row goes through: normalization (FR-IMP-06), validation
-//! (FR-IMP-05), enrichment with administrative areas (FR-IMP-07) and loading (FR-IMP-04). The
-//! stages have no implementations yet.
+//! (FR-IMP-05), enrichment with administrative areas (FR-IMP-07) and loading (FR-IMP-04). Only
+//! loading has an implementation so far, [`super::loader`].
 //!
 //! Diagnostics must be safe to show: no raw data in messages.
 
