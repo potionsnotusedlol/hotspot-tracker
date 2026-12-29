@@ -27,7 +27,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import ru.moscow.hotspot_tracker.auth.PasswordHasher;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
@@ -38,14 +37,14 @@ import ru.moscow.hotspot_tracker.common.error.ErrorCode;
  * <p>Error codes are compared ignoring case: the contract describes them both as
  * {@code ErrorCode} constants and as lower-case values such as {@code email_taken}.
  */
-@Import(TestcontainersConfiguration.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ExtendWith(OutputCaptureExtension.class)
-class AuthApiContractTest {
+class AuthApiContractTest extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "correct-horse-battery";
     private static final AtomicInteger COUNTER = new AtomicInteger();
-    private static final HttpClient HTTP = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+    private static final HttpClient HTTP =
+            HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
     @LocalServerPort
     int port;
@@ -90,8 +89,10 @@ class AuthApiContractTest {
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
         HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
-        return new Response(response.statusCode(),
-                response.headers().firstValue("Content-Type").orElse(""), response.body());
+        return new Response(
+                response.statusCode(),
+                response.headers().firstValue("Content-Type").orElse(""),
+                response.body());
     }
 
     private Response register(String email, String password) throws IOException, InterruptedException {
@@ -136,8 +137,8 @@ class AuthApiContractTest {
 
             Response response = register(email, PASSWORD);
 
-            String hash = jdbc.queryForObject(
-                    "SELECT password_hash FROM app_user WHERE email = ?", String.class, email);
+            String hash =
+                    jdbc.queryForObject("SELECT password_hash FROM app_user WHERE email = ?", String.class, email);
             assertThat(response.body()).doesNotContain(PASSWORD).doesNotContain(hash);
         }
 
@@ -159,8 +160,8 @@ class AuthApiContractTest {
 
             register(email, PASSWORD);
 
-            String hash = jdbc.queryForObject(
-                    "SELECT password_hash FROM app_user WHERE email = ?", String.class, email);
+            String hash =
+                    jdbc.queryForObject("SELECT password_hash FROM app_user WHERE email = ?", String.class, email);
             assertThat(hash).doesNotContain(PASSWORD).startsWith("$argon2id$");
         }
 
@@ -243,16 +244,18 @@ class AuthApiContractTest {
 
         @Test
         void missingEmailIsRejected() throws Exception {
-            assertProblem(post("/api/v1/auth/register", "{\"password\":\"" + PASSWORD + "\"}"),
-                    400, ErrorCode.VALIDATION_FAILED);
+            assertProblem(
+                    post("/api/v1/auth/register", "{\"password\":\"" + PASSWORD + "\"}"),
+                    400,
+                    ErrorCode.VALIDATION_FAILED);
         }
 
         @Test
         void missingPasswordIsRejected() throws Exception {
             String email = newEmail();
 
-            assertProblem(post("/api/v1/auth/register", "{\"email\":\"" + email + "\"}"),
-                    400, ErrorCode.VALIDATION_FAILED);
+            assertProblem(
+                    post("/api/v1/auth/register", "{\"email\":\"" + email + "\"}"), 400, ErrorCode.VALIDATION_FAILED);
             assertThat(usersWithEmail(email)).isZero();
         }
 

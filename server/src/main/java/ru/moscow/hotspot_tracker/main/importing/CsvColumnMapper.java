@@ -68,8 +68,8 @@ public final class CsvColumnMapper {
      *                                name and an empty value in every data record.
      *                                It is excluded from the result only when enabled
      */
-    public record Options(String datasetId, List<ColumnMapping> columns,
-                          int headerRecords, boolean trailingTechnicalColumn) {
+    public record Options(
+            String datasetId, List<ColumnMapping> columns, int headerRecords, boolean trailingTechnicalColumn) {
         /**
          * Validates the configuration before any header is inspected and stores an
          * immutable copy of the mapping list. Later changes to the original list do not
@@ -310,8 +310,7 @@ public final class CsvColumnMapper {
      * @throws UnsupportedOperationException while this method is a stub. The stub does
      *         not validate arguments or produce a result
      */
-    public MappedRecord map(ResolvedMapping mapping, CsvRecordReader.Record record)
-            throws RecordMappingException {
+    public MappedRecord map(ResolvedMapping mapping, CsvRecordReader.Record record) throws RecordMappingException {
         throw new UnsupportedOperationException("Not implemented");
     }
 }
