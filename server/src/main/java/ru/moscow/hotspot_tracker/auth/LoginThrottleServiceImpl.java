@@ -3,6 +3,7 @@ package ru.moscow.hotspot_tracker.auth;
 import java.time.Instant;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import ru.moscow.hotspot_tracker.common.error.LoginLockedException;
 
@@ -68,6 +69,12 @@ public class LoginThrottleServiceImpl implements LoginThrottleService {
             }
             throttles.delete(row);
         });
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void clearAfterPasswordReset(String emailNormalized) {
+        throttles.clearByEmail(emailNormalized);
     }
 
     private static boolean isLocked(LoginThrottle row, Instant now) {

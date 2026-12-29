@@ -26,6 +26,8 @@ app:
   audit:
     retention: 90d
   auth:
+    email:
+      require-verification: false
     lockout:
       max-attempts: 5
       lock-duration: 15m

@@ -3,14 +3,10 @@ package ru.moscow.hotspot_tracker.auth;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
-import ru.moscow.hotspot_tracker.audit.AuditAction;
-import ru.moscow.hotspot_tracker.audit.AuditService;
 import ru.moscow.hotspot_tracker.auth.dto.AuthResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LoginRequest;
 import ru.moscow.hotspot_tracker.auth.dto.LoginResponse;
@@ -35,8 +31,6 @@ import ru.moscow.hotspot_tracker.user.Role;
 public class AuthServiceImpl implements AuthService {
 
     private static final int EMAIL_MAX_LENGTH = 254;
-    private static final int PASSWORD_MIN_LENGTH = 12;
-    private static final int PASSWORD_MAX_LENGTH = 128;
 
     private static final int LOCAL_MAX_LENGTH = 64;
     private static final int LABEL_MAX_LENGTH = 63;
@@ -44,39 +38,29 @@ public class AuthServiceImpl implements AuthService {
     /** Extra characters allowed in the local part, besides ASCII letters and digits. */
     private static final String LOCAL_EXTRA = ".!#$%&'*+/=?^_`{|}~-";
 
-    /**
-     * Name of the password field in a validation error.
-     * This is not a credential; Sonar treats the word itself as one (java:S2068).
-     */
-    @SuppressWarnings({"java:S2068", "squid:S2068"})
-    private static final String PASSWORD_FIELD = "password";
-
     private final AppUserRepository users;
     private final PasswordHasher passwordHasher;
     private final RefreshTokenService refreshTokens;
-    private final JwtService jwtService;
-    private final JwtProperties jwtProperties;
+    private final AccountSessionService sessions;
+    private final AccountRecoveryService recovery;
+    private final EmailConfirmationProperties emailConfirmation;
     private final LoginThrottleService loginThrottle;
-    private final AuditService audit;
-    private final TransactionTemplate transactions;
 
     public AuthServiceImpl(
             AppUserRepository users,
             PasswordHasher passwordHasher,
             RefreshTokenService refreshTokens,
-            JwtService jwtService,
-            JwtProperties jwtProperties,
-            LoginThrottleService loginThrottle,
-            AuditService audit,
-            TransactionTemplate transactions) {
+            AccountSessionService sessions,
+            AccountRecoveryService recovery,
+            EmailConfirmationProperties emailConfirmation,
+            LoginThrottleService loginThrottle) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.refreshTokens = refreshTokens;
-        this.jwtService = jwtService;
-        this.jwtProperties = jwtProperties;
+        this.sessions = sessions;
+        this.recovery = recovery;
+        this.emailConfirmation = emailConfirmation;
         this.loginThrottle = loginThrottle;
-        this.audit = audit;
-        this.transactions = transactions;
     }
 
     /**
@@ -89,7 +73,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     public AuthResponse register(RegisterRequest request) {
         String email = validatedEmail(request == null ? null : request.email());
-        String password = validatedPassword(request == null ? null : request.password());
+        String password = PasswordRules.require(request == null ? null : request.password());
         String normalized = email.toLowerCase(Locale.ROOT);
 
         if (users.existsByEmailNormalized(normalized)) {
@@ -102,9 +86,12 @@ public class AuthServiceImpl implements AuthService {
         user.setPasswordHash(passwordHasher.hash(password));
         user.setRole(Role.USER);
         user.setEnabled(true);
+        user.setEmailVerified(false);
 
         try {
-            return toResponse(users.saveAndFlush(user));
+            AppUser saved = users.saveAndFlush(user);
+            recovery.sendVerification(saved);
+            return toResponse(saved);
         } catch (DataIntegrityViolationException ex) {
             // Race between two registrations: the app_user_email_normalized_uq unique index.
             throw emailTaken(ex);
@@ -122,7 +109,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(propagation = Propagation.NEVER)
     public LoginResponse login(LoginRequest request) {
         String email = validatedEmail(request == null ? null : request.email());
-        String password = validatedPassword(request == null ? null : request.password());
+        String password = PasswordRules.require(request == null ? null : request.password());
         String normalized = email.toLowerCase(Locale.ROOT);
         loginThrottle.checkAllowed(normalized);
 
@@ -136,25 +123,10 @@ public class AuthServiceImpl implements AuthService {
         if (!user.isEnabled()) {
             throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
         }
-        return Objects.requireNonNull(transactions.execute(status -> completeLogin(user, normalized)));
-    }
-
-    private LoginResponse completeLogin(AppUser user, String normalized) {
-        loginThrottle.onSuccess(normalized);
-
-        String refreshToken = refreshTokens.issue(user.getId());
-        String accessToken = jwtService.issueAccessToken(principalOf(user));
-        audit.record(user.getId(), AuditAction.LOGIN, null, null, java.util.Map.of());
-
-        return new LoginResponse(
-                user.getId(),
-                user.getEmail(),
-                user.getRole(),
-                accessToken,
-                refreshToken,
-                "Bearer",
-                jwtProperties.getAccessTtl().toSeconds(),
-                jwtProperties.getRefreshTtl().toSeconds());
+        if (emailConfirmation.isRequireVerification() && !user.isEmailVerified()) {
+            throw new ApiException(403, ErrorCode.EMAIL_NOT_VERIFIED, "Email is not confirmed.");
+        }
+        return sessions.login(user.getId(), user.getTokenVersion());
     }
 
     /**
@@ -165,24 +137,7 @@ public class AuthServiceImpl implements AuthService {
      */
     @Override
     public TokenResponse refresh(RefreshRequest request) {
-        String rawRefreshToken = request == null ? null : request.refreshToken();
-        RefreshTokenService.RotatedToken rotated = refreshTokens.rotate(rawRefreshToken);
-
-        AppUser user = users.findById(rotated.userId())
-                .orElseThrow(() -> new ApiException(401, ErrorCode.INVALID_REFRESH_TOKEN, "Refresh token is invalid."));
-        if (!user.isEnabled()) {
-            throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
-        }
-
-        AuthenticatedUser principal = principalOf(user);
-        String accessToken = jwtService.issueAccessToken(principal);
-
-        return new TokenResponse(
-                accessToken,
-                rotated.rawToken(),
-                "Bearer",
-                jwtProperties.getAccessTtl().toSeconds(),
-                jwtProperties.getRefreshTtl().toSeconds());
+        return sessions.refresh(request == null ? null : request.refreshToken());
     }
 
     /**
@@ -205,18 +160,6 @@ public class AuthServiceImpl implements AuthService {
                     Map.of("email", "must be a valid address of at most 254 characters"));
         }
         return email;
-    }
-
-    /** Checks the password length: from 12 to 128 characters inclusive. */
-    private static String validatedPassword(String password) {
-        if (password == null || password.length() < PASSWORD_MIN_LENGTH || password.length() > PASSWORD_MAX_LENGTH) {
-            throw new ApiException(
-                    400,
-                    ErrorCode.VALIDATION_FAILED,
-                    "Password is invalid.",
-                    Map.of(PASSWORD_FIELD, "must be between 12 and 128 characters"));
-        }
-        return password;
     }
 
     /**
@@ -299,10 +242,5 @@ public class AuthServiceImpl implements AuthService {
     /** Converts the entity into a public profile without the password hash. */
     private static AuthResponse toResponse(AppUser user) {
         return new AuthResponse(user.getId(), user.getEmail(), user.getRole());
-    }
-
-    /** Principal for issuing an access token: role and token version from the database. */
-    private static AuthenticatedUser principalOf(AppUser user) {
-        return new AuthenticatedUser(user.getId(), user.getEmail(), user.getRole(), user.getTokenVersion());
     }
 }

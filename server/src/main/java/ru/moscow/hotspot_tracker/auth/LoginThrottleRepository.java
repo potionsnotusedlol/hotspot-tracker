@@ -32,6 +32,10 @@ public interface LoginThrottleRepository extends JpaRepository<LoginThrottle, St
     Optional<LoginThrottle> findForUpdate(@Param("email") String emailNormalized);
 
     @Modifying
+    @Query("delete from LoginThrottle t where t.emailNormalized = :email")
+    void clearByEmail(@Param("email") String emailNormalized);
+
+    @Modifying
     @Query("delete from LoginThrottle t where t.updatedAt <= :cutoff "
             + "and (t.lockedUntil is null or t.lockedUntil <= :now)")
     int deleteInactive(@Param("cutoff") Instant cutoff, @Param("now") Instant now);

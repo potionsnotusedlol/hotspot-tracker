@@ -81,6 +81,7 @@ public class OAuthSessionService {
         user.setPasswordHash(passwordHasher.hash(tokens.generate()));
         user.setRole(Role.USER);
         user.setEnabled(true);
+        user.setEmailVerified(identity.emailVerified());
         try {
             AppUser created = users.saveAndFlush(user);
             OAuthAccount link = new OAuthAccount();

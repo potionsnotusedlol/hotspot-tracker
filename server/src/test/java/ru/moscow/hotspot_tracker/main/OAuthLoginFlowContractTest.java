@@ -113,6 +113,8 @@ class OAuthLoginFlowContractTest extends AbstractIntegrationTest {
         assertThat(response.<String>read("$.refreshToken")).isNotBlank();
         assertThat(usersWithEmail(email)).isEqualTo(1);
         UUID userId = UUID.fromString(response.read("$.id"));
+        assertThat(jdbc.queryForObject("SELECT email_verified FROM app_user WHERE id = ?", Boolean.class, userId))
+                .isTrue();
         assertThat(jdbc.queryForList(
                         "SELECT target_type, target_id, details::text AS details FROM audit_log"
                                 + " WHERE action = 'LOGIN' AND actor_id = ?",

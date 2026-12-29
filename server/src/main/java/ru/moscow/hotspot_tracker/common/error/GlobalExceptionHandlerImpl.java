@@ -121,6 +121,8 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             case INVALID_CREDENTIALS -> "Invalid credentials";
             case EMAIL_TAKEN -> "Email is already registered";
             case USER_DISABLED -> "User is disabled";
+            case EMAIL_NOT_VERIFIED -> "Email is not confirmed";
+            case INVALID_EMAIL_TOKEN -> "Email token is invalid";
             case UNAUTHORIZED -> "Unauthorized";
             case FORBIDDEN -> "Forbidden";
             case NOT_FOUND -> "Not found";
@@ -132,7 +134,6 @@ public class GlobalExceptionHandlerImpl implements GlobalExceptionHandler {
             case OAUTH_DENIED -> "The provider has refused the login.";
             case OAUTH_ACCOUNT_LINK_REQUIRED -> "Account linking is required";
             case OAUTH_PROVIDER_ERROR -> "Identity provider rejected the request";
-            case EMAIL_NOT_VERIFIED -> "Email is not confirmed.";
             case VALIDATION_ERROR -> "Invalid request parameters.";
             case REFRESH_TOKEN_REUSED -> "Refresh token was already used";
             case INVALID_LINK_CODE -> "Telegram link code is invalid";

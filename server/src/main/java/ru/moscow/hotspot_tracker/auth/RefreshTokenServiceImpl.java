@@ -6,6 +6,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
+import ru.moscow.hotspot_tracker.user.AppUser;
+import ru.moscow.hotspot_tracker.user.AppUserRepository;
 
 /**
  * Refresh token rotation implementation (FR-AUTH-02).
@@ -20,11 +22,17 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
     private final RefreshTokenRepository tokens;
     private final TokenGenerator generator;
     private final JwtProperties properties;
+    private final AppUserRepository users;
 
-    public RefreshTokenServiceImpl(RefreshTokenRepository tokens, TokenGenerator generator, JwtProperties properties) {
+    public RefreshTokenServiceImpl(
+            RefreshTokenRepository tokens,
+            TokenGenerator generator,
+            JwtProperties properties,
+            AppUserRepository users) {
         this.tokens = tokens;
         this.generator = generator;
         this.properties = properties;
+        this.users = users;
     }
 
     /**
@@ -60,6 +68,9 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
         String rawToken = requireToken(rawRefreshToken);
         String tokenHash = generator.hash(rawToken);
 
+        AppUser user = tokens.findOwnerByHash(tokenHash)
+                .flatMap(users::findForUpdate)
+                .orElseThrow(RefreshTokenServiceImpl::invalidRefresh);
         RefreshToken current =
                 tokens.findByTokenHashForUpdate(tokenHash).orElseThrow(RefreshTokenServiceImpl::invalidRefresh);
         Instant now = Instant.now();
@@ -73,6 +84,9 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
                     401,
                     ErrorCode.REFRESH_TOKEN_REUSED,
                     "Refresh token has already been used. The token family was revoked.");
+        }
+        if (!user.isEnabled()) {
+            throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
         }
 
         current.setUsedAt(now);
