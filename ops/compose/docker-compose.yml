@@ -77,6 +77,14 @@ services:
       YANDEX_CLIENT_ID:
       YANDEX_CLIENT_SECRET:
       YANDEX_REDIRECT_URI:
+      SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-}
+      SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:-587}
+      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:-}
+      SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:-}
+      APP_AUTH_EMAIL_FROM: ${APP_AUTH_EMAIL_FROM:-}
+      SMTP_AUTH: ${SMTP_AUTH:-true}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      SMTP_SSL: ${SMTP_SSL:-false}
     depends_on:
       postgres:
         condition: service_healthy

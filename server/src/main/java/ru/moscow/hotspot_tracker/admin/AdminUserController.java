@@ -65,8 +65,8 @@ public class AdminUserController {
             @RequestBody RoleChangeRequest body,
             @AuthenticationPrincipal AuthenticatedUser actor) {
         Role role = parseRole(body == null ? null : body.role());
-        AppUser user =
-                users.findById(id).orElseThrow(() -> new ApiException(404, ErrorCode.NOT_FOUND, "User not found."));
+        AppUser user = users.findForUpdate(id)
+                .orElseThrow(() -> new ApiException(404, ErrorCode.NOT_FOUND, "User not found."));
         Role previous = user.getRole();
 
         user.setRole(role);

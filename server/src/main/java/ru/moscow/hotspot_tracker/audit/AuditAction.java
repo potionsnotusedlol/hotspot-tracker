@@ -5,6 +5,7 @@ package ru.moscow.hotspot_tracker.audit;
  */
 public enum AuditAction {
     LOGIN,
+    PASSWORD_RESET,
     ROLE_CHANGED,
     IMPORT,
     REPORT_GENERATED,

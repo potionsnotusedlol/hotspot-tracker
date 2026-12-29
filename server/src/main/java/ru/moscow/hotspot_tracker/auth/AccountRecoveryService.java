@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
 import ru.moscow.hotspot_tracker.user.AppUser;
@@ -27,34 +28,36 @@ public class AccountRecoveryService {
     private final AppUserRepository users;
     private final TokenGenerator generator;
     private final PasswordHasher passwordHasher;
-    private final EmailSender mail;
-    private final RefreshTokenService refreshTokens;
+    private final RecoveryMailQueue mail;
+    private final AccountRecoveryEffects effects;
+    private final TransactionTemplate transactions;
 
     public AccountRecoveryService(
             EmailTokenRepository tokens,
             AppUserRepository users,
             TokenGenerator generator,
             PasswordHasher passwordHasher,
-            EmailSender mail,
-            RefreshTokenService refreshTokens) {
+            RecoveryMailQueue mail,
+            AccountRecoveryEffects effects,
+            TransactionTemplate transactions) {
         this.tokens = tokens;
         this.users = users;
         this.generator = generator;
         this.passwordHasher = passwordHasher;
         this.mail = mail;
-        this.refreshTokens = refreshTokens;
+        this.effects = effects;
+        this.transactions = transactions;
     }
 
     @Transactional
     public void sendVerification(AppUser user) {
         String token = issue(user.getId(), EmailToken.Purpose.VERIFY, VERIFY_TTL);
-        mail.send(user.getEmail(), "confirm-email", token);
+        mail.afterCommit(user.getEmail(), RecoveryMailQueue.CONFIRM, token);
     }
 
     @Transactional
     public void confirmEmail(String rawToken) {
-        EmailToken token = consume(rawToken, EmailToken.Purpose.VERIFY);
-        AppUser user = enabledUser(token);
+        AppUser user = consume(rawToken, EmailToken.Purpose.VERIFY);
         user.setEmailVerified(true);
         users.save(user);
     }
@@ -62,13 +65,17 @@ public class AccountRecoveryService {
     /**
      * Completes for any supplied address within the length limit, without revealing whether it exists.
      */
-    @Transactional
     public void forgotPassword(String rawEmail) {
         if (rawEmail == null || rawEmail.length() > EMAIL_MAX_LENGTH) {
             throw new ApiException(
                     400, ErrorCode.VALIDATION_FAILED, "Email is required and must be at most 254 characters.");
         }
-        users.findByEmailNormalized(rawEmail.trim().toLowerCase(Locale.ROOT)).ifPresent(user -> {
+        String normalized = rawEmail.trim().toLowerCase(Locale.ROOT);
+        mail.submit(() -> transactions.executeWithoutResult(status -> prepareReset(normalized)));
+    }
+
+    private void prepareReset(String normalized) {
+        users.findByEmailForUpdate(normalized).ifPresent(user -> {
             if (!user.isEnabled()) {
                 return;
             }
@@ -78,26 +85,20 @@ public class AccountRecoveryService {
                 return;
             }
             String token = issue(user.getId(), EmailToken.Purpose.RESET, RESET_TTL);
-            mail.send(user.getEmail(), "reset-password", token);
+            mail.afterCommit(user.getEmail(), RecoveryMailQueue.RESET, token);
         });
     }
 
     @Transactional
     public void resetPassword(String rawToken, String password) {
         PasswordRules.require(password);
-        EmailToken token = consume(rawToken, EmailToken.Purpose.RESET);
-        AppUser user = enabledUser(token);
+        AppUser user = consume(rawToken, EmailToken.Purpose.RESET);
         user.setPasswordHash(passwordHasher.hash(password));
         user.setEmailVerified(true);
         user.setTokenVersion(user.getTokenVersion() + 1);
         users.save(user);
-        refreshTokens.revokeAllForUser(user.getId());
-    }
-
-    private AppUser enabledUser(EmailToken token) {
-        return users.findById(token.getUserId())
-                .filter(AppUser::isEnabled)
-                .orElseThrow(AccountRecoveryService::invalid);
+        effects.passwordReset(user.getId(), user.getEmailNormalized());
+        mail.afterCommit(user.getEmail(), RecoveryMailQueue.PASSWORD_CHANGED, "");
     }
 
     private String issue(UUID userId, EmailToken.Purpose purpose, Duration ttl) {
@@ -114,7 +115,7 @@ public class AccountRecoveryService {
         return raw;
     }
 
-    private EmailToken consume(String rawToken, EmailToken.Purpose purpose) {
+    private AppUser consume(String rawToken, EmailToken.Purpose purpose) {
         if (rawToken == null || rawToken.length() > TOKEN_MAX_LENGTH) {
             throw new ApiException(
                     400, ErrorCode.VALIDATION_FAILED, "Token is required and must be at most 128 characters.");
@@ -122,7 +123,12 @@ public class AccountRecoveryService {
         if (rawToken.isBlank()) {
             throw invalid();
         }
-        EmailToken token = tokens.findByTokenHashForUpdate(generator.hash(rawToken))
+        String hash = generator.hash(rawToken);
+        AppUser user = tokens.findOwnerByHashAndPurpose(hash, purpose)
+                .flatMap(users::findForUpdate)
+                .filter(AppUser::isEnabled)
+                .orElseThrow(AccountRecoveryService::invalid);
+        EmailToken token = tokens.findByTokenHashForUpdate(hash)
                 .filter(row -> row.getPurpose() == purpose)
                 .orElseThrow(AccountRecoveryService::invalid);
         Instant now = Instant.now();
@@ -130,7 +136,7 @@ public class AccountRecoveryService {
             throw invalid();
         }
         token.setUsedAt(now);
-        return tokens.save(token);
+        return user;
     }
 
     private static ApiException invalid() {

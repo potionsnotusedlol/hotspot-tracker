@@ -5,6 +5,22 @@ spring:
     open-in-view: false
   # Templates and static files from client/ are copied into the jar at build time
   # (build.gradle.kts, processResources), so they work from the jar and in the Docker image.
+  mail:
+    properties:
+      "[mail.smtp.auth]": ${SMTP_AUTH:true}
+      "[mail.smtp.starttls.enable]": ${SMTP_STARTTLS:true}
+      "[mail.smtp.starttls.required]": ${SMTP_STARTTLS:true}
+      "[mail.smtp.ssl.enable]": ${SMTP_SSL:false}
+      "[mail.smtp.ssl.checkserveridentity]": true
+      "[mail.smtp.connectiontimeout]": 5000
+      "[mail.smtp.timeout]": 5000
+      "[mail.smtp.writetimeout]": 5000
+
+# An unavailable optional mail relay must not take the API out of service.
+management:
+  health:
+    mail:
+      enabled: false
 
 hotspot:
   web:
