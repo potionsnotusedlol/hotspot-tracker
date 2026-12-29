@@ -173,3 +173,7 @@ The init script runs only on the first start with an empty data volume. After ch
 - **`address already in use` / a service stays in `Created`:** the host port is taken (often by a locally installed PostgreSQL or Redis). Change `POSTGRES_PORT`, `REDIS_PORT` or `MOCK_PORT` in `.env` and run `up -d` again.
 - **Mac with Apple Silicon:** the PostGIS image is published for amd64 only, so compose starts PostgreSQL with `platform: linux/x86_64` and Docker Desktop runs it under emulation. It works, just slower; keep "Use Rosetta for x86_64/amd64 emulation" enabled in Docker Desktop settings. The mock server and the server image are built for the host platform and need no emulation.
 - **Image pull fails or hangs:** Docker Hub may be slow or unreachable from some networks. Configure a registry mirror in the Docker daemon settings (`registry-mirrors` in `/etc/docker/daemon.json` or in Docker Desktop settings) and retry.
+
+### FR-DB-06 concurrent statistics refresh
+
+New clusters grant TEMPORARY to the migration role that owns the materialized views. On existing clusters the database owner must grant that role TEMPORARY on the application database before enabling refresh. The application role only needs execution of public.refresh_wifi_stats(). The default schedule is 03:00 Europe/Moscow. Configure hotspot.statistics.cron to override it.
