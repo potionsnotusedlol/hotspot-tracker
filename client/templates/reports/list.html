@@ -1,11 +1,13 @@
-<div th:fragment="list" id="report-list"
-     th:attr="hx-get=${hasActive} ? '/reports/list' : null,hx-trigger=${hasActive} ? 'every 5s' : null,hx-swap=${hasActive} ? 'outerHTML' : null">
+<div id="report-list"{% if list.active %} hx-get="/reports/list" hx-trigger="every 5s" hx-swap="outerHTML"{% endif %}>
 
-    <div th:if="${error != null}" class="alert alert-error" role="alert" th:text="${error}">Ошибка</div>
+    {%- if let Some(error) = list.error %}
+    <div class="alert alert-error" role="alert">{{ error }}</div>
+    {%- endif %}
 
-    <p th:if="${rows.empty}" class="empty-state">Отчётов пока нет. Создайте первый выше.</p>
-
-    <div th:unless="${rows.empty}" class="table-wrap">
+    {% if list.rows.is_empty() %}
+    <p class="empty-state">Отчётов пока нет. Создайте первый выше.</p>
+    {% else %}
+    <div class="table-wrap">
         <table>
             <caption class="visually-hidden">Ваши отчёты и их статус</caption>
             <thead>
@@ -17,19 +19,25 @@
             </tr>
             </thead>
             <tbody>
-            <tr th:each="r : ${rows}">
-                <td th:text="${r.type()}">Тип</td>
-                <td th:text="${r.created()}">01.01.2026 10:00</td>
+            {%- for row in list.rows %}
+            <tr>
+                <td>{{ row.kind }}</td>
+                <td>{{ row.created }}</td>
                 <td>
-                    <span th:text="${r.status()}">Статус</span>
-                    <span th:if="${r.failed()}" th:text="${r.error()}" class="note"></span>
+                    <span>{{ row.status }}</span>
+                    {%- if let Some(failure) = row.failure %}
+                    <span class="note">{{ failure }}</span>
+                    {%- endif %}
                 </td>
                 <td>
-                    <a th:if="${r.ready()}" class="btn btn-outline"
-                       th:href="@{/reports/{id}/file(id=${r.id()})}">Скачать Excel</a>
+                    {%- if row.ready %}
+                    <a class="btn btn-outline" href="/reports/{{ row.id }}/file">Скачать Excel</a>
+                    {%- endif %}
                 </td>
             </tr>
+            {%- endfor %}
             </tbody>
         </table>
     </div>
+    {% endif %}
 </div>

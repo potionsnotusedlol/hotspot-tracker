@@ -1,7 +1,10 @@
 //! Browser pages (FR-WEB-01..07): sessions, CSRF protection, access rules and error pages.
 
+mod account;
+mod admin;
 mod assets;
 mod pages;
+mod reports;
 pub mod session;
 
 use std::collections::HashMap;
@@ -36,7 +39,10 @@ const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; st
 pub fn router(state: &AppState) -> Router<AppState> {
     Router::new()
         .merge(pages::router())
+        .merge(account::router())
         .merge(assets::router())
+        .nest("/admin", admin::router())
+        .nest("/reports", reports::router())
         .fallback(not_found)
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
 }
