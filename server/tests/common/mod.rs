@@ -1,0 +1,166 @@
+//! A fresh database and an in-process application for every test.
+
+use std::str::FromStr as _;
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::{HeaderMap, Method, Request, StatusCode, header};
+use hotspot_server::auth::mail::Mailer;
+use hotspot_server::config::Config;
+use hotspot_server::state::AppState;
+use serde_json::{Value, json};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::{AssertSqlSafe, PgPool};
+use tower::ServiceExt as _;
+
+pub const PASSWORD: &str = "correct-horse-battery";
+
+/// Remembers the mail instead of sending it.
+#[derive(Default)]
+pub struct Outbox(Mutex<Vec<(String, String, String)>>);
+
+impl Outbox {
+    /// Tokens sent to the address with this subject, oldest first.
+    pub fn tokens(&self, email: &str, subject: &str) -> Vec<String> {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|mail| mail.0 == email && mail.1 == subject)
+            .map(|mail| mail.2.clone())
+            .collect()
+    }
+}
+
+impl Mailer for Outbox {
+    fn send(&self, email: &str, subject: &str, text: &str) {
+        self.0
+            .lock()
+            .unwrap()
+            .push((email.into(), subject.into(), text.into()));
+    }
+}
+
+pub struct TestApp {
+    pub router: Router,
+    pub pool: PgPool,
+    pub outbox: Arc<Outbox>,
+}
+
+pub struct Reply {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Value,
+}
+
+impl TestApp {
+    pub async fn start() -> Self {
+        Self::start_with(|_| {}).await
+    }
+
+    pub async fn start_with(configure: impl FnOnce(&mut Config)) -> Self {
+        let server = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL is not set");
+        let options = PgConnectOptions::from_str(&server).unwrap();
+        let name = format!("t_{}", uuid::Uuid::new_v4().simple());
+        let admin = PgPool::connect_with(options.clone()).await.unwrap();
+        sqlx::query(AssertSqlSafe(format!("CREATE DATABASE {name}")))
+            .execute(&admin)
+            .await
+            .unwrap();
+        admin.close().await;
+
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .connect_with(options.database(&name))
+            .await
+            .unwrap();
+        hotspot_server::MIGRATOR.run(&pool).await.unwrap();
+
+        let mut config = Config::with_database(server);
+        configure(&mut config);
+        let outbox = Arc::new(Outbox::default());
+        let state = AppState::new(pool.clone(), config, outbox.clone()).unwrap();
+        Self {
+            router: hotspot_server::app(state),
+            pool,
+            outbox,
+        }
+    }
+
+    pub async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        token: Option<&str>,
+        body: Option<String>,
+    ) -> Reply {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(token) = token {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let request = request
+            .body(body.map_or_else(Body::empty, Body::from))
+            .unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        Reply {
+            status,
+            headers,
+            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        }
+    }
+
+    pub async fn post(&self, path: &str, body: Value) -> Reply {
+        self.send(Method::POST, path, None, Some(body.to_string()))
+            .await
+    }
+
+    pub async fn get(&self, path: &str, token: Option<&str>) -> Reply {
+        self.send(Method::GET, path, token, None).await
+    }
+
+    pub async fn register(&self, email: &str) -> Reply {
+        self.post(
+            "/api/v1/auth/register",
+            json!({ "email": email, "password": PASSWORD }),
+        )
+        .await
+    }
+
+    pub async fn login(&self, email: &str, password: &str) -> Reply {
+        self.post(
+            "/api/v1/auth/login",
+            json!({ "email": email, "password": password }),
+        )
+        .await
+    }
+
+    /// Registers an administrator and returns an access token.
+    pub async fn admin_token(&self) -> String {
+        self.register("admin@example.com").await;
+        sqlx::query("UPDATE app_user SET role = 'ADMIN' WHERE email_normalized = 'admin@example.com'")
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        let reply = self.login("admin@example.com", PASSWORD).await;
+        reply.body["accessToken"].as_str().unwrap().to_owned()
+    }
+
+    pub async fn count(&self, query: &'static str) -> i64 {
+        sqlx::query_scalar(query).fetch_one(&self.pool).await.unwrap()
+    }
+}
+
+/// Checks the problem details of a failed request.
+pub fn assert_problem(reply: &Reply, status: u16, code: &str) {
+    assert_eq!(reply.status.as_u16(), status, "{}", reply.body);
+    assert_eq!(reply.headers[header::CONTENT_TYPE], "application/problem+json");
+    assert_eq!(reply.body["code"], code, "{}", reply.body);
+    assert_eq!(reply.body["status"], status);
+}
