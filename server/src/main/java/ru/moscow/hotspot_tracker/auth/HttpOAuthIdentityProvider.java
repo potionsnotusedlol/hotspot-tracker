@@ -113,10 +113,12 @@ public class HttpOAuthIdentityProvider implements OAuthIdentityProvider {
                     .body(String.class);
             return readIdentity(parseBody(info));
         } catch (RestClientException | tools.jackson.core.JacksonException ex) {
-            LOG.warn(
-                    "OAuth provider {} rejected the code exchange: {}",
-                    name,
-                    ex.getClass().getSimpleName());
+            if (LOG.isWarnEnabled()) {
+                LOG.warn(
+                        "OAuth provider {} rejected the code exchange: {}",
+                        name,
+                        ex.getClass().getSimpleName());
+            }
             throw providerError(ex);
         }
     }
