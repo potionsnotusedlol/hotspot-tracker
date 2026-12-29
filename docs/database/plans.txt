@@ -1,0 +1,137 @@
+                                                                  QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=23.33..23.34 rows=5 width=8) (actual time=0.515..0.517 rows=20.00 loops=1)
+   Buffers: shared hit=503
+   ->  Sort  (cost=23.33..23.34 rows=5 width=8) (actual time=0.514..0.515 rows=20.00 loops=1)
+         Sort Key: id
+         Sort Method: top-N heapsort  Memory: 25kB
+         Buffers: shared hit=503
+         ->  Bitmap Heap Scan on wifi_access_point  (cost=4.34..23.27 rows=5 width=8) (actual time=0.112..0.497 rows=500.00 loops=1)
+               Recheck Cond: ((adm_area_id = 1) AND (district_id = 1))
+               Heap Blocks: exact=500
+               Buffers: shared hit=503
+               ->  Bitmap Index Scan on wifi_area_district_id  (cost=0.00..4.34 rows=5 width=0) (actual time=0.061..0.061 rows=500.00 loops=1)
+                     Index Cond: ((adm_area_id = 1) AND (district_id = 1))
+                     Index Searches: 1
+                     Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=98
+ Planning Time: 0.270 ms
+ Execution Time: 0.535 ms
+(18 rows)
+
+                                                                          QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.41..65.51 rows=20 width=8) (actual time=0.026..0.048 rows=20.00 loops=1)
+   Buffers: shared hit=23
+   ->  Index Only Scan using wifi_district_status_id on wifi_access_point  (cost=0.41..1413.06 rows=434 width=8) (actual time=0.025..0.047 rows=20.00 loops=1)
+         Index Cond: ((district_id = 1) AND (status = 'ACTIVE'::text))
+         Heap Fetches: 20
+         Index Searches: 1
+         Buffers: shared hit=23
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.073 ms
+ Execution Time: 0.056 ms
+(11 rows)
+
+                                                                        QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..1.35 rows=20 width=8) (actual time=0.010..0.014 rows=20.00 loops=1)
+   Buffers: shared hit=3
+   ->  Index Scan using wifi_access_point_pkey on wifi_access_point  (cost=0.29..2288.29 rows=42998 width=8) (actual time=0.010..0.013 rows=20.00 loops=1)
+         Filter: (status = 'ACTIVE'::text)
+         Rows Removed by Filter: 4
+         Index Searches: 1
+         Buffers: shared hit=3
+ Planning Time: 0.043 ms
+ Execution Time: 0.020 ms
+(9 rows)
+
+                                                                  QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=2826.54..2826.59 rows=20 width=15) (actual time=12.583..12.586 rows=20.00 loops=1)
+   Buffers: shared hit=857
+   ->  Sort  (cost=2826.54..2951.54 rows=50000 width=15) (actual time=12.581..12.583 rows=20.00 loops=1)
+         Sort Key: d.name, w.id
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=857
+         ->  Hash Left Join  (cost=5.25..1496.06 rows=50000 width=15) (actual time=0.021..6.224 rows=50000.00 loops=1)
+               Hash Cond: (w.district_id = d.id)
+               Buffers: shared hit=857
+               ->  Seq Scan on wifi_access_point w  (cost=0.00..1354.00 rows=50000 width=12) (actual time=0.003..1.977 rows=50000.00 loops=1)
+                     Buffers: shared hit=854
+               ->  Hash  (cost=4.00..4.00 rows=100 width=11) (actual time=0.015..0.016 rows=100.00 loops=1)
+                     Buckets: 1024  Batches: 1  Memory Usage: 13kB
+                     Buffers: shared hit=3
+                     ->  Seq Scan on district d  (cost=0.00..4.00 rows=100 width=11) (actual time=0.002..0.008 rows=100.00 loops=1)
+                           Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=97
+ Planning Time: 0.227 ms
+ Execution Time: 12.602 ms
+(20 rows)
+
+                                                           QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------
+ Bitmap Heap Scan on wifi_access_point  (cost=238.94..257.87 rows=5 width=8) (actual time=0.326..0.473 rows=50.00 loops=1)
+   Recheck Cond: (lower(address) %> 'арбт'::text)
+   Heap Blocks: exact=50
+   Buffers: shared hit=101
+   ->  Bitmap Index Scan on wifi_address_trgm  (cost=0.00..238.94 rows=5 width=0) (actual time=0.313..0.313 rows=50.00 loops=1)
+         Index Cond: (lower(address) %> 'арбт'::text)
+         Index Searches: 1
+         Buffers: shared hit=51
+ Planning:
+   Buffers: shared hit=13
+ Planning Time: 0.400 ms
+ Execution Time: 0.495 ms
+(12 rows)
+
+                                                                 QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using wifi_geography_gist on wifi_access_point  (cost=0.40..20.92 rows=5 width=8) (actual time=29.291..29.307 rows=1.00 loops=1)
+   Index Cond: ((geom)::geography && _st_expand('0101000020E6100000CDCCCCCCCCCC42400000000000E04B40'::geography, '100'::double precision))
+   Filter: st_dwithin((geom)::geography, '0101000020E6100000CDCCCCCCCCCC42400000000000E04B40'::geography, '100'::double precision, true)
+   Index Searches: 1
+   Buffers: shared hit=350 read=13 dirtied=4
+ Planning:
+   Buffers: shared hit=80 read=2 dirtied=2
+ Planning Time: 0.445 ms
+ Execution Time: 29.339 ms
+(9 rows)
+
+                                                           QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using district_geom_gist on district  (cost=0.14..20.65 rows=1 width=4) (actual time=0.088..0.090 rows=2.00 loops=1)
+   Index Cond: (geom ~ '0101000020E6100000CDCCCCCCCCCC42400000000000E04B40'::geometry)
+   Filter: st_covers(geom, '0101000020E6100000CDCCCCCCCCCC42400000000000E04B40'::geometry)
+   Index Searches: 1
+   Buffers: shared hit=26
+ Planning:
+   Buffers: shared hit=15 read=1 dirtied=1
+ Planning Time: 0.256 ms
+ Execution Time: 0.145 ms
+(9 rows)
+
+                                                                  QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using wifi_area_stats_id on wifi_area_stats  (cost=0.15..73.65 rows=1700 width=20) (actual time=0.004..0.012 rows=100.00 loops=1)
+   Index Searches: 1
+   Buffers: shared hit=2
+ Planning:
+   Buffers: shared hit=25
+ Planning Time: 0.095 ms
+ Execution Time: 0.019 ms
+(7 rows)
+
+                                                                      QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using wifi_district_stats_id on wifi_district_stats  (cost=0.15..73.65 rows=1700 width=20) (actual time=0.006..0.018 rows=100.00 loops=1)
+   Index Searches: 1
+   Buffers: shared hit=2
+ Planning:
+   Buffers: shared hit=25
+ Planning Time: 0.093 ms
+ Execution Time: 0.025 ms
+(7 rows)
