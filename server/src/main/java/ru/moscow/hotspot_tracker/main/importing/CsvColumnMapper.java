@@ -154,9 +154,8 @@ public final class CsvColumnMapper {
         public MappedRecord {
             Objects.requireNonNull(values, "values");
             var snapshot = new LinkedHashMap<String, String>();
-            values.forEach((key, value) -> snapshot.put(
-                    Objects.requireNonNull(key, "targetField"),
-                    Objects.requireNonNull(value, "value")));
+            values.forEach((key, value) ->
+                    snapshot.put(Objects.requireNonNull(key, "targetField"), Objects.requireNonNull(value, "value")));
             requireMetadata(number, sourceLine);
             values = Collections.unmodifiableMap(snapshot);
         }
@@ -344,8 +343,7 @@ public final class CsvColumnMapper {
      * @throws RecordMappingException if the width differs from the header or the
      *         technical column is nonempty
      */
-    public MappedRecord map(ResolvedMapping mapping, CsvRecordReader.Record record)
-            throws RecordMappingException {
+    public MappedRecord map(ResolvedMapping mapping, CsvRecordReader.Record record) throws RecordMappingException {
         Objects.requireNonNull(mapping, "mapping");
         Objects.requireNonNull(record, "record");
         requireMetadata(record.number(), record.sourceLine());
@@ -355,16 +353,21 @@ public final class CsvColumnMapper {
         }
         List<String> fields = record.fields();
         if (fields.size() != mapping.header().size()) {
-            throw new RecordMappingException(options.datasetId(), record.number(), record.sourceLine(),
-                    RecordFailure.FIELD_COUNT_MISMATCH);
+            throw new RecordMappingException(
+                    options.datasetId(), record.number(), record.sourceLine(), RecordFailure.FIELD_COUNT_MISMATCH);
         }
         if (options.trailingTechnicalColumn() && !fields.get(fields.size() - 1).isEmpty()) {
-            throw new RecordMappingException(options.datasetId(), record.number(), record.sourceLine(),
+            throw new RecordMappingException(
+                    options.datasetId(),
+                    record.number(),
+                    record.sourceLine(),
                     RecordFailure.NON_EMPTY_TECHNICAL_COLUMN);
         }
         var values = new LinkedHashMap<String, String>();
         for (int i = 0; i < options.columns().size(); i++) {
-            values.put(options.columns().get(i).targetField(), fields.get(mapping.sourceIndexes().get(i)));
+            values.put(
+                    options.columns().get(i).targetField(),
+                    fields.get(mapping.sourceIndexes().get(i)));
         }
         return new MappedRecord(record.number(), record.sourceLine(), values);
     }
