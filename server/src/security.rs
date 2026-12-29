@@ -76,6 +76,25 @@ impl FromRequestParts<AppState> for CurrentUser {
     }
 }
 
+/// A [`CurrentUser`] with the ANALYST or ADMIN role.
+pub struct AnalystUser;
+
+impl FromRequestParts<AppState> for AnalystUser {
+    type Rejection = Rejection;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let CurrentUser(principal) = CurrentUser::from_request_parts(parts, state).await?;
+        if matches!(principal.role, Role::Analyst | Role::Admin) {
+            Ok(Self)
+        } else {
+            Err(Rejection::Forbidden)
+        }
+    }
+}
+
 /// A [`CurrentUser`] with the ADMIN role.
 pub struct AdminUser(pub Principal);
 
