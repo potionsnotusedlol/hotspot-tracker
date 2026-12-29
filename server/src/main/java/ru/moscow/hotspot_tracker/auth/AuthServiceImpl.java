@@ -1,10 +1,12 @@
 package ru.moscow.hotspot_tracker.auth;
 
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import ru.moscow.hotspot_tracker.auth.dto.AuthResponse;
 import ru.moscow.hotspot_tracker.auth.dto.LoginRequest;
@@ -15,6 +17,7 @@ import ru.moscow.hotspot_tracker.auth.dto.RegisterRequest;
 import ru.moscow.hotspot_tracker.auth.dto.TokenResponse;
 import ru.moscow.hotspot_tracker.common.error.ApiException;
 import ru.moscow.hotspot_tracker.common.error.ErrorCode;
+import ru.moscow.hotspot_tracker.common.error.LoginLockedException;
 import ru.moscow.hotspot_tracker.user.AppUser;
 import ru.moscow.hotspot_tracker.user.AppUserRepository;
 import ru.moscow.hotspot_tracker.user.Role;
@@ -41,26 +44,26 @@ public class AuthServiceImpl implements AuthService {
     private final AppUserRepository users;
     private final PasswordHasher passwordHasher;
     private final RefreshTokenService refreshTokens;
-    private final JwtService jwtService;
-    private final JwtProperties jwtProperties;
+    private final AccountSessionService sessions;
     private final AccountRecoveryService recovery;
     private final EmailConfirmationProperties emailConfirmation;
+    private final LoginThrottleService loginThrottle;
 
     public AuthServiceImpl(
             AppUserRepository users,
             PasswordHasher passwordHasher,
             RefreshTokenService refreshTokens,
-            JwtService jwtService,
-            JwtProperties jwtProperties,
+            AccountSessionService sessions,
             AccountRecoveryService recovery,
-            EmailConfirmationProperties emailConfirmation) {
+            EmailConfirmationProperties emailConfirmation,
+            LoginThrottleService loginThrottle) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.refreshTokens = refreshTokens;
-        this.jwtService = jwtService;
-        this.jwtProperties = jwtProperties;
+        this.sessions = sessions;
         this.recovery = recovery;
         this.emailConfirmation = emailConfirmation;
+        this.loginThrottle = loginThrottle;
     }
 
     /**
@@ -103,16 +106,21 @@ public class AuthServiceImpl implements AuthService {
      *
      * <p>An unknown email and a wrong password produce the same response
      * so that brute force cannot reveal whether an address is registered.
+     * The account lookup, counter update and token issuance must not share an outer transaction.
      */
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public LoginResponse login(LoginRequest request) {
         String email = validatedEmail(request == null ? null : request.email());
         String password = PasswordRules.require(request == null ? null : request.password());
         String normalized = email.toLowerCase(Locale.ROOT);
+        loginThrottle.checkAllowed(normalized);
 
         AppUser user = users.findByEmailNormalized(normalized).orElse(null);
         if (user == null || !passwordHasher.matches(password, user.getPasswordHash())) {
+            loginThrottle.onFailure(normalized).ifPresent(lockedUntil -> {
+                throw new LoginLockedException(lockedUntil, Instant.now());
+            });
             throw new ApiException(401, ErrorCode.INVALID_CREDENTIALS, "Invalid email or password.");
         }
         if (!user.isEnabled()) {
@@ -121,19 +129,7 @@ public class AuthServiceImpl implements AuthService {
         if (emailConfirmation.isRequireVerification() && !user.isEmailVerified()) {
             throw new ApiException(403, ErrorCode.EMAIL_NOT_VERIFIED, "Email is not confirmed.");
         }
-
-        String refreshToken = refreshTokens.issue(user.getId());
-        String accessToken = jwtService.issueAccessToken(principalOf(user));
-
-        return new LoginResponse(
-                user.getId(),
-                user.getEmail(),
-                user.getRole(),
-                accessToken,
-                refreshToken,
-                "Bearer",
-                jwtProperties.getAccessTtl().toSeconds(),
-                jwtProperties.getRefreshTtl().toSeconds());
+        return sessions.login(user.getId(), user.getTokenVersion());
     }
 
     /**
@@ -144,24 +140,7 @@ public class AuthServiceImpl implements AuthService {
      */
     @Override
     public TokenResponse refresh(RefreshRequest request) {
-        String rawRefreshToken = request == null ? null : request.refreshToken();
-        RefreshTokenService.RotatedToken rotated = refreshTokens.rotate(rawRefreshToken);
-
-        AppUser user = users.findById(rotated.userId())
-                .orElseThrow(() -> new ApiException(401, ErrorCode.INVALID_REFRESH_TOKEN, "Refresh token is invalid."));
-        if (!user.isEnabled()) {
-            throw new ApiException(403, ErrorCode.USER_DISABLED, "User is disabled.");
-        }
-
-        AuthenticatedUser principal = principalOf(user);
-        String accessToken = jwtService.issueAccessToken(principal);
-
-        return new TokenResponse(
-                accessToken,
-                rotated.rawToken(),
-                "Bearer",
-                jwtProperties.getAccessTtl().toSeconds(),
-                jwtProperties.getRefreshTtl().toSeconds());
+        return sessions.refresh(request == null ? null : request.refreshToken());
     }
 
     /**
@@ -206,10 +185,5 @@ public class AuthServiceImpl implements AuthService {
     /** Converts the entity into a public profile without the password hash. */
     private static AuthResponse toResponse(AppUser user) {
         return new AuthResponse(user.getId(), user.getEmail(), user.getRole());
-    }
-
-    /** Principal for issuing an access token: role and token version from the database. */
-    private static AuthenticatedUser principalOf(AppUser user) {
-        return new AuthenticatedUser(user.getId(), user.getEmail(), user.getRole(), user.getTokenVersion());
     }
 }
