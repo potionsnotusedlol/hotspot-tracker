@@ -9,6 +9,7 @@ import java.util.UUID;
  * The caller resolves the header, validates, normalizes and enriches rows before delivery.
  * This boundary does not parse CSV, choose duplicate winners, schedule jobs or recalculate statistics.
  */
+@FunctionalInterface
 public interface WifiImportLoader {
     /**
      * Counts for this merge only. An existing external ID counts as updated even if values were unchanged.
@@ -21,6 +22,8 @@ public interface WifiImportLoader {
     @FunctionalInterface
     interface Source {
         /**
+         * Read one prepared row.
+         *
          * @return the next prepared row in file order with original number and sourceLine, or null at EOF
          * @throws IOException if the input cannot be read
          */
@@ -37,7 +40,9 @@ public interface WifiImportLoader {
      * CSV fields, use unquoted empty fields for NULL and escape quotes, commas and newlines in UTF-8.
      *
      * <p>Merge only this job's rows in one INSERT ... SELECT ... ON CONFLICT (external_id) DO UPDATE.
-     * Use WGS84 longitude then latitude. Keep internal IDs and absent locations. Clean only this job's
+     * Use WGS84 longitude then latitude. Preserve internal IDs. The caller handles missing keys
+     * only for a verified full snapshot, in the merge transaction, outside the input counters.
+     * Partial uploads leave all absent locations unchanged. Clean only this job's
      * staging rows. COPY, merge, cleanup and recording merge counts share the caller's transaction.
      * The caller must roll back on failure and publish counts only after commit.
      *
