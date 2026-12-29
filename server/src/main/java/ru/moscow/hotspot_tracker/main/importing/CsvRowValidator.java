@@ -8,6 +8,7 @@ import java.util.UUID;
  * The proposed field constraints and rejection storage follow FR-DB-02 (PR #97).
  * The caller retains the original row and its sourceLine for FR-IMP-08.
  */
+@FunctionalInterface
 public interface CsvRowValidator {
     /** Exactly one outcome contributes to the final accounting for each data row. */
     enum Outcome {
@@ -17,6 +18,8 @@ public interface CsvRowValidator {
     }
 
     /**
+     * Result of validating one input row.
+     *
      * @param outcome disposition of this row
      * @param field original CSV column for a field error, null for a whole-row error or no error
      * @param message safe diagnostic without raw data for REJECT, otherwise null
@@ -31,7 +34,7 @@ public interface CsvRowValidator {
      * if normalization can turn it into blank text.
      *
      * <p>Reject later occurrences of a file key. A matching key in the target database is an update,
-     * not a duplicate. Keep duplicate state isolated per job without retaining the file in memory.
+     * not a duplicate. Scope duplicate state to the current job and replay attempt. Use bounded memory.
      * Valid locations outside Moscow are counted separately and excluded from the rejection file.
      * Review boundary points and precedence for multiple violations with the schema owner.
      *
