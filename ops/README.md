@@ -4,6 +4,35 @@ Infrastructure for local development, CI and testing.
 
 Synthetic CSV files for import and load tests: see [testdata-generator](testdata-generator/README.md).
 
+## Git hooks
+
+Fast local checks that catch problems before they reach GitHub. Enable them once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+- `pre-commit`: the repository rules from CI (`ops/ci/check-repo-rules.sh --staged`) and a secret scan. The scan uses [gitleaks](https://github.com/gitleaks/gitleaks) when it is installed, otherwise it matches common token formats.
+- `commit-msg`: the first line follows the commit rules below.
+
+They work in Git Bash on Windows and in the terminal on Linux and macOS, and also apply to commits made from an IDE. CI runs the same repository rules and checks the message of every commit in a pull request (merge commits excepted), and `security.yml` scans for secrets, so `git commit --no-verify` only postpones the failure.
+
+## Branches and commits
+
+Branches: `feature/<requirement ID>-<short name>` from the spec, e.g. `feature/FR-IMP-01-csv-reader` or `feature/NFR-PERF-04-testdata-generator`. Without a requirement ID, name the branch by its purpose: `fix/<short name>`, `chore/<short name>`, `feature/ops-<short name>`.
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org) and are in English:
+
+```text
+<type>(<scope>): <what the commit does>
+```
+
+- Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`. `!` after the type or scope marks a breaking change: `feat(server)!: rename the search parameters`.
+- The scope is optional: a lowercase name of the module or area (`server`, `import`, `ops`), or a requirement ID (`FR-IMP-01`, `NFR-PERF-04`). Examples: `feat(import): stream large CSV files`, `test(FR-IMP-01): cover the record reader`, `docs: describe the stand`.
+- A requirement ID is never required. If the scope is a module name, the ID can go at the end of the subject: `feat(import): stream large CSV files (FR-IMP-01)`.
+- `[CONTRACT]` and other labels belong in the pull request title, not in commit messages: `[CONTRACT] Define CSV column mapping API (FR-IMP-03)`.
+- Merge, revert and `fixup!`/`squash!` commits keep the messages git generates.
+
 ## Local environment: PostgreSQL + PostGIS and Redis
 
 | Service | Image | Host address |
