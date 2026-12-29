@@ -147,7 +147,9 @@ public class HttpOAuthIdentityProvider implements OAuthIdentityProvider {
             return new OAuthIdentity(text(info.path("id")), email, verified);
         }
         return new OAuthIdentity(
-                text(info.path("sub")), text(info.path("email")), info.path("email_verified").asBoolean(false));
+                text(info.path("sub")),
+                text(info.path("email")),
+                info.path("email_verified").asBoolean(false));
     }
 
     private static String text(JsonNode node) {

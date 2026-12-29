@@ -50,10 +50,7 @@ public class OAuthLoginService {
         }
         if (code == null || code.isBlank()) {
             throw new ApiException(
-                    400,
-                    ErrorCode.VALIDATION_ERROR,
-                    "Invalid request parameters.",
-                    Map.of("code", "is required"));
+                    400, ErrorCode.VALIDATION_ERROR, "Invalid request parameters.", Map.of("code", "is required"));
         }
         OAuthIdentity identity = provider.exchange(code, verifier);
         if (identity.subject() == null
