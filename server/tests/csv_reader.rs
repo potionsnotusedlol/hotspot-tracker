@@ -212,7 +212,7 @@ fn only_a_leading_byte_order_mark_is_skipped() {
 
 #[test]
 fn windows_1251_is_decoded() {
-    // "Имя,ё" in Windows-1251.
+    // Two Russian fields encoded in Windows-1251.
     let read = read_bytes(b"\xc8\xec\xff,\xb8\n", Charset::Windows1251, ',', (10, 10));
     assert_eq!(read.events, [record(1, 1, &["Имя", "ё"])]);
 }

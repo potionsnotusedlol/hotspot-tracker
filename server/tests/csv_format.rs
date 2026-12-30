@@ -10,7 +10,7 @@ use Source::{Bom, Explicit, Sample};
 
 const PROBE: usize = 64 * 1024;
 const BOM: &[u8] = b"\xef\xbb\xbf";
-/// "Имя" in both encodings.
+/// The Russian word for "name" in both encodings.
 const UTF_8_NAME: &[u8] = "Имя".as_bytes();
 const CP1251_NAME: &[u8] = b"\xc8\xec\xff";
 
