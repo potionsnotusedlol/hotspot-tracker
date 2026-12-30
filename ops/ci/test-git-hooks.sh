@@ -19,9 +19,9 @@ cp "$src/ops/ci/check-repo-rules.sh" ops/ci/
 cp "$src/.githooks/pre-commit" "$src/.githooks/commit-msg" .githooks/
 chmod +x .githooks/*
 
-migrations=server/src/main/resources/db/migration
+migrations=server/migrations
 mkdir -p "$migrations"
-echo 'create table a(id int);' > "$migrations/V202611011200__a.sql"
+echo 'create table a(id int);' > "$migrations/202611011200_a.sql"
 git add -A
 if ! git commit -qm "chore: base"; then
   echo "FAIL: the base commit was rejected"
@@ -67,13 +67,15 @@ stage server/.gradle/cache bin; expect rejected "tracked .gradle" "chore: add fi
 stage tgbot/target/app.jar bin; expect rejected "tracked target" "chore: add files"
 stage ops/.env 'A=1'; expect rejected "tracked .env" "chore: add files"
 stage ops/compose/.env.example 'A=1'; expect ok ".env.example" "chore: add files"
-stage "$migrations/V1__auth.sql" 'select 1;'; expect rejected "migration without timestamp" "feat: add migration"
-stage "$migrations/V202611021200__b.sql" 'select 1;'; expect ok "timestamped migration" "feat: add migration"
-printf -- '-- changed\n' >> "$migrations/V202611011200__a.sql"; git add -A
+stage "$migrations/1_auth.sql" 'select 1;'; expect rejected "migration without timestamp" "feat: add migration"
+stage "$migrations/202611021200_b.sql" 'select 1;'; expect ok "timestamped migration" "feat: add migration"
+printf -- '-- changed\n' >> "$migrations/202611011200_a.sql"; git add -A
 expect rejected "changed migration" "fix: change migration"
 stage ops/compose.yml 'image: postgres:latest'; expect rejected "latest image tag" "chore: add image"
 stage ops/compose.yml 'image: postgres:18.1'; expect ok "pinned image tag" "chore: add image"
-stage Config.java 'String password = "correct-horse-battery";'; expect ok "ordinary test password" "test: add config"
+stage config.rs 'let password = "correct-horse-battery";'; expect ok "ordinary test password" "test: add config"
+stage lib.rs "$(printf '// \320\277\321\200')"; expect rejected "comment in Russian" "docs: add a comment"
+stage lib.rs "$(printf 'let city = "\320\234";')"; expect ok "Russian string literal" "feat: add a name"
 
 # CI mode: the rules run over the commits of the branch, so a message that skipped the hook is still caught.
 # Usage: expect_branch ok|rejected "description" "commit message"

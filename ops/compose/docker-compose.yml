@@ -50,7 +50,7 @@ services:
       retries: 10
 
   # The API server, built from server/Dockerfile. It connects as the application role
-  # (no DDL) and runs Flyway migrations as the migration role.
+  # (no DDL) and runs the migrations as the migration role.
   app:
     profiles: [app]
     build:
@@ -60,20 +60,46 @@ services:
     image: hotspot-server:local
     restart: unless-stopped
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-hotspot}
-      SPRING_DATASOURCE_USERNAME: ${DB_APP_USER:-hotspot_app}
-      SPRING_DATASOURCE_PASSWORD: ${DB_APP_PASSWORD:?Set DB_APP_PASSWORD in ops/compose/.env}
-      SPRING_FLYWAY_USER: ${DB_MIGRATION_USER:-hotspot_migrator}
-      SPRING_FLYWAY_PASSWORD: ${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD in ops/compose/.env}
-      SPRING_DATA_REDIS_HOST: redis
-      SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-}
-      SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:-587}
-      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:-}
-      SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:-}
-      APP_AUTH_EMAIL_FROM: ${APP_AUTH_EMAIL_FROM:-}
-      SMTP_AUTH: ${SMTP_AUTH:-true}
-      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
-      SMTP_SSL: ${SMTP_SSL:-false}
+      # The credentials are apart from the address, so a password needs no URL escaping
+      DATABASE_URL: postgres://postgres:5432/${POSTGRES_DB:-hotspot}
+      DATABASE_USER: ${DB_APP_USER:-hotspot_app}
+      DATABASE_PASSWORD: ${DB_APP_PASSWORD:?Set DB_APP_PASSWORD in ops/compose/.env}
+      DATABASE_MIGRATION_USER: ${DB_MIGRATION_USER:-hotspot_migrator}
+      DATABASE_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD in ops/compose/.env}
+      REDIS_URL: redis://redis:6379
+      # No value: the variable reaches the container only if it is set in .env or in the shell.
+      # An empty string would override the defaults of the application.
+      JWT_PRIVATE_KEY:
+      JWT_PUBLIC_KEY:
+      TELEGRAM_BOT_ENABLED:
+      TELEGRAM_BOT_TOKEN:
+      TELEGRAM_BOT_RATE_LIMIT:
+      TRUSTED_PROXIES:
+      AUDIT_RETENTION_DAYS:
+      LOAD_MODEL_DEFAULTS:
+      IMPORT_FILE:
+      IMPORT_DATASET:
+      IMPORT_CRON:
+      STATISTICS_CRON:
+      GOOGLE_CLIENT_ID:
+      GOOGLE_CLIENT_SECRET:
+      GOOGLE_REDIRECT_URI:
+      YANDEX_CLIENT_ID:
+      YANDEX_CLIENT_SECRET:
+      YANDEX_REDIRECT_URI:
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_AUTH: ${MAIL_AUTH:-true}
+      MAIL_STARTTLS: ${MAIL_STARTTLS:-true}
+      MAIL_SSL: ${MAIL_SSL:-false}
+    volumes:
+      # Generated Excel files survive a new container
+      - reports-data:/app/var/reports
+      # Accepted CSV files and the rejected rows of an import
+      - imports-data:/app/var/imports
     depends_on:
       postgres:
         condition: service_healthy
@@ -174,6 +200,8 @@ services:
 
 volumes:
   postgres-data:
+  reports-data:
+  imports-data:
   redis-data:
   prometheus-data:
   grafana-data:

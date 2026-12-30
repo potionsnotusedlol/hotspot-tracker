@@ -1,6 +1,6 @@
 #!/bin/sh
 # Creates two database roles (NFR-SEC-05):
-#   - migration role: owns the schema and runs Flyway migrations (DDL allowed);
+#   - migration role: owns the schema and runs the migrations (DDL allowed);
 #   - application role: data access only (DML), no DDL.
 # Runs once, on the first start with an empty data volume, after the image's 10_postgis.sh.
 #
@@ -26,6 +26,8 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 REVOKE ALL ON DATABASE :"db_name" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"db_name" TO :"migration_user", :"app_user";
+-- Concurrent refresh builds a temporary relation as the materialized view owner.
+GRANT TEMPORARY ON DATABASE :"db_name" TO :"migration_user";
 
 ALTER SCHEMA public OWNER TO :"migration_user";
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;

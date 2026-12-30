@@ -6,7 +6,7 @@
 # Rules that compare changes are skipped when the base commit is missing or unknown.
 set -euo pipefail
 
-migrations="server/src/main/resources/db/migration"
+migrations="server/migrations"
 failed=0
 
 if [ "${1:-}" = "--staged" ]; then
@@ -42,10 +42,23 @@ done < <(git ls-files -s | awk '$1 == "160000" { print $4 }')
 # Timestamped names keep migrations from different branches from colliding
 while IFS= read -r file; do
   name="${file##*/}"
-  if ! grep -qE '^V[0-9]{12}__[a-z0-9_]+\.sql$' <<< "$name"; then
-    fail "Migration name must look like V202610061530__create_table.sql: $file"
+  if ! grep -qE '^[0-9]{12}_[a-z0-9_]+\.sql$' <<< "$name"; then
+    fail "Migration name must look like 202610061530_create_table.sql: $file"
   fi
 done < <(git ls-files "$migrations/*")
+
+# Comments are in English; Cyrillic is fine in string literals. The bytes 0xD0 and 0xD1 start
+# every Cyrillic letter in UTF-8; matching bytes works with both GNU and BSD grep.
+cyrillic=$(printf '^[[:space:]]*//.*[\320\321]')
+while IFS= read -r match; do
+  fail "Comment must be in English: $match"
+done < <(git ls-files '*.rs' | while IFS= read -r file; do
+  if [ -f "$file" ]; then
+    LC_ALL=C grep -nE "$cyrillic" "$file" | cut -d: -f1 | while IFS= read -r line; do
+      echo "$file:$line"
+    done || true
+  fi
+done)
 
 if [ ${#diff_range[@]} -gt 0 ]; then
   # Applied migrations are immutable: a change must be a new migration
@@ -56,7 +69,7 @@ if [ ${#diff_range[@]} -gt 0 ]; then
   # Images are pinned to an exact version. No \b here: BSD grep on macOS doesn't support it.
   while IFS= read -r line; do
     fail "Pin an exact image version instead of latest: ${line#+}"
-  done < <(git diff -U0 "${diff_range[@]}" -- '*.yml' '*.yaml' '*.java' '*.kts' '*Dockerfile*' \
+  done < <(git diff -U0 "${diff_range[@]}" -- '*.yml' '*.yaml' '*.rs' '*.kts' '*Dockerfile*' \
     | grep -E '^\+[^+].*[a-z0-9._/-]+:latest([^A-Za-z0-9._-]|$)' || true)
 fi
 

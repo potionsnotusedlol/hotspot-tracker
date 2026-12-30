@@ -1,0 +1,224 @@
+//! Contract of the column mapping (FR-IMP-03).
+
+use hotspot_server::importing::mapper::{
+    ColumnMapping, ConfigurationFailure, Options, OptionsError, RecordFailure,
+};
+use hotspot_server::importing::reader::{self, Charset, Limits, ReadError, Record};
+
+/// The records of a text within the default delimiter of the data sources.
+fn read(input: &str) -> Vec<Record> {
+    let mut records = Vec::new();
+    reader::read(
+        input.as_bytes(),
+        Charset::Utf8,
+        ';',
+        Limits {
+            max_field: 1000,
+            max_record: 10_000,
+        },
+        |record| {
+            records.push(record);
+            Ok::<_, ReadError>(())
+        },
+        |rejection, _| panic!("{rejection:?}"),
+    )
+    .unwrap();
+    records
+}
+
+fn record(number: u64, fields: &[&str]) -> Record {
+    Record {
+        number,
+        source_line: number,
+        fields: fields.iter().map(|f| (*f).to_owned()).collect(),
+    }
+}
+
+fn options(technical: bool) -> Options {
+    let columns = [("Name", "name"), ("Id", "id"), ("Name", "title")]
+        .map(|(source, target)| ColumnMapping {
+            source_column: source.into(),
+            target_field: target.into(),
+        })
+        .to_vec();
+    Options::new("wifi", columns, 2, technical).unwrap()
+}
+
+#[test]
+fn columns_are_mapped_by_name_in_configuration_order() {
+    let mapping = options(true)
+        .resolve(&record(1, &["Id", "Other", "Name", ""]))
+        .unwrap();
+    let mapped = mapping.map(&record(3, &["7", "x", " a ", ""])).unwrap();
+    let values: Vec<_> = mapped
+        .values
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(values, [("name", " a "), ("id", "7"), ("title", " a ")]);
+
+    let short = mapping.map(&record(4, &["7"])).unwrap_err();
+    assert_eq!(short.reason, RecordFailure::FieldCountMismatch);
+    let dirty = mapping.map(&record(5, &["7", "x", "a", " "])).unwrap_err();
+    assert_eq!(dirty.reason, RecordFailure::NonEmptyTechnicalColumn);
+}
+
+#[test]
+fn header_problems_are_reported_in_order_of_precedence() {
+    use ConfigurationFailure::*;
+    let cases: [(&[&str], ConfigurationFailure); 5] = [
+        (&[""], InvalidHeader),
+        (&[" ", "Id", "Id"], InvalidHeader),
+        (&["Id", "Id", "Name", "x"], InvalidTechnicalColumn),
+        (&["Id", "Id", ""], DuplicateHeader),
+        (&["id", "Name", ""], MissingSourceColumn),
+    ];
+    for (header, expected) in cases {
+        let error = options(true).resolve(&record(1, header)).unwrap_err();
+        assert_eq!(error.reason, expected, "{header:?}");
+    }
+}
+
+#[test]
+fn inconsistent_options_are_refused() {
+    let column = |target: &str| ColumnMapping {
+        source_column: "a".into(),
+        target_field: target.into(),
+    };
+    let new = |columns, headers| Options::new("d", columns, headers, false).unwrap_err();
+    assert_eq!(new(vec![], 1), OptionsError::NoColumns);
+    assert_eq!(new(vec![column(" ")], 1), OptionsError::BlankName);
+    assert_eq!(
+        new(vec![column("x"), column("x")], 1),
+        OptionsError::DuplicateTarget
+    );
+    assert_eq!(new(vec![column("x")], 3), OptionsError::HeaderRecords);
+}
+
+fn column(source: &str, target: &str) -> ColumnMapping {
+    ColumnMapping {
+        source_column: source.into(),
+        target_field: target.into(),
+    }
+}
+
+/// Options of one column `a` with one header record.
+fn single(technical: bool) -> Options {
+    Options::new("wifi", vec![column("a", "x")], 1, technical).unwrap()
+}
+
+fn resolution(options: Options, header: &[&str]) -> Option<ConfigurationFailure> {
+    options
+        .resolve(&record(1, header))
+        .err()
+        .map(|error| error.reason)
+}
+
+#[test]
+fn blank_names_are_refused_and_one_or_two_header_records_are_accepted() {
+    let new = |dataset: &str, source: &str, headers| {
+        Options::new(dataset, vec![column(source, "x")], headers, false).map(|_| ())
+    };
+    assert_eq!(new("  ", "a", 1), Err(OptionsError::BlankName));
+    assert_eq!(new("wifi", "\t ", 1), Err(OptionsError::BlankName));
+    assert_eq!(new("wifi", "a", 0), Err(OptionsError::HeaderRecords));
+    assert_eq!(new("wifi", "a", 1), Ok(()));
+    assert_eq!(new("wifi", "a", 2), Ok(()));
+}
+
+#[test]
+fn header_names_are_matched_exactly() {
+    use ConfigurationFailure::*;
+    assert_eq!(resolution(single(false), &["a", "b", "c"]), None);
+    assert_eq!(resolution(single(false), &["A"]), Some(MissingSourceColumn));
+    assert_eq!(
+        resolution(single(false), &[" a "]),
+        Some(MissingSourceColumn)
+    );
+    assert_eq!(resolution(single(false), &["a", "A", " a"]), None);
+    assert_eq!(resolution(single(false), &[]), Some(InvalidHeader));
+    assert_eq!(resolution(single(false), &["a", " "]), Some(InvalidHeader));
+    assert_eq!(
+        resolution(single(false), &["a", "b", "b"]),
+        Some(DuplicateHeader)
+    );
+    assert_eq!(
+        resolution(single(true), &["a", "", ""]),
+        Some(InvalidHeader)
+    );
+    assert_eq!(
+        resolution(single(true), &["a", "b"]),
+        Some(InvalidTechnicalColumn)
+    );
+    assert_eq!(
+        resolution(single(true), &["a", " "]),
+        Some(InvalidTechnicalColumn)
+    );
+}
+
+#[test]
+fn values_and_positions_are_kept_and_the_width_is_checked_first() {
+    let mapping = single(true).resolve(&record(1, &["a", "b", ""])).unwrap();
+    let mut data = record(2, &["  Ёлка 😀  ", "secret", ""]);
+    data.source_line = 9;
+    let mapped = mapping.map(&data).unwrap();
+    assert_eq!((mapped.number, mapped.source_line), (2, 9));
+    assert_eq!(mapped.values, [("x".to_owned(), "  Ёлка 😀  ".to_owned())]);
+
+    for width in [1, 2, 4] {
+        let error = mapping.map(&record(3, &vec!["secret"; width])).unwrap_err();
+        assert_eq!(error.reason, RecordFailure::FieldCountMismatch, "{width}");
+        assert!(!error.to_string().contains("secret"));
+    }
+    let dirty = mapping.map(&record(4, &["1", "2", "value"])).unwrap_err();
+    assert_eq!(dirty.reason, RecordFailure::NonEmptyTechnicalColumn);
+    assert!(mapping.map(&record(5, &["1", "2", ""])).is_ok());
+
+    // Without a technical column the last value is an ordinary one.
+    let plain = single(false).resolve(&record(1, &["a", "b"])).unwrap();
+    assert!(plain.map(&record(2, &["1", "value"])).is_ok());
+}
+
+#[test]
+#[should_panic(expected = "header records are not mapped")]
+fn a_header_record_is_not_mapped() {
+    let mapping = options(false).resolve(&record(1, &["Id", "Name"])).unwrap();
+    let _ = mapping.map(&record(2, &["Код", "Имя"]));
+}
+
+#[test]
+#[should_panic(expected = "the header is the first record")]
+fn only_the_first_record_is_a_header() {
+    let _ = single(false).resolve(&record(2, &["a"]));
+}
+
+#[test]
+fn a_file_read_by_the_reader_is_mapped() {
+    let input = "\"id\";\"Name\";\"Skip\";\r\n\"Код\";\"Имя\";\"-\";\r\n\
+                 \"1\";\"Point; A\";\"z\";\r\n\r\n\"2\";\"\";\"z\";\r\n";
+    let records = read(input);
+    let options = Options::new(
+        "wifi",
+        vec![column("Name", "name"), column("id", "externalId")],
+        2,
+        true,
+    )
+    .unwrap();
+    let mapping = options.resolve(&records[0]).unwrap();
+    let mapped: Vec<_> = records[2..]
+        .iter()
+        .map(|record| mapping.map(record).unwrap())
+        .collect();
+    let row = |number, line, name: &str, id: &str| {
+        let values = vec![
+            ("name".to_owned(), name.to_owned()),
+            ("externalId".to_owned(), id.to_owned()),
+        ];
+        (number, line, values)
+    };
+    let found: Vec<_> = mapped
+        .into_iter()
+        .map(|m| (m.number, m.source_line, m.values))
+        .collect();
+    assert_eq!(found, [row(3, 3, "Point; A", "1"), row(4, 5, "", "2")]);
+}

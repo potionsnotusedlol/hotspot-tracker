@@ -13,8 +13,8 @@ three reset emails per account per hour is separate. If Redis cannot be reached,
 rather than accepting unmetered requests. This is an intentional exception to NFR-REL-02: that requirement asks the
 API to degrade instead of failing, but an unmetered fallback here would allow mail flooding and token guessing.
 
-The limiter reads the client address resolved by the servlet container, not the `X-Forwarded-For` header directly.
-On the stand, restrict direct access to the application, have the ingress replace forwarded headers supplied by clients,
-and configure Tomcat to accept them only from the actual ingress (`server.forward-headers-strategy=native`,
-`server.tomcat.remoteip.internal-proxies`). Do not enable forwarded headers from arbitrary peers. Without trusted
-proxy configuration, requests forwarded through the same proxy share its limit.
+The limiter counts requests against the address of the connected peer and ignores `X-Forwarded-For`, because a client
+could set it to get a fresh window. Behind a reverse proxy, restrict direct access to the application, have the proxy
+append the client address to the header and list the proxy in `TRUSTED_PROXIES` (addresses or CIDR blocks, comma
+separated). The client is then the rightmost address of the header that is not a trusted proxy. Do not list arbitrary
+peers. Without the setting, requests forwarded through the same proxy share its limit.

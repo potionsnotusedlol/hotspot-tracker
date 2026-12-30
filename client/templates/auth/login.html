@@ -1,20 +1,24 @@
-<!DOCTYPE html>
-<html lang="ru" xmlns:th="http://www.thymeleaf.org"
-      th:replace="~{layout/base :: layout('Вход', ~{::main})}">
-<head>
-    <title>Вход</title>
-</head>
-<body>
+{% extends "layout/base.html" %}
+{% block title %}Вход{% endblock %}
+{% block content %}
 <main id="main" class="main-content" tabindex="-1">
     <div class="container page-narrow">
         <h1>Вход</h1>
 
-        <div th:if="${param.error != null}" class="alert alert-error" role="alert">
+        {%- if failed %}
+        <div class="alert alert-error" role="alert">
             Неверный email или пароль.
         </div>
-        <div th:if="${param.logout != null}" class="alert alert-success" role="status">Вы вышли из системы.</div>
+        {%- endif %}
+        {%- if signed_out %}
+        <div class="alert alert-success" role="status">Вы вышли из системы.</div>
+        {%- endif %}
+        {%- if let Some(message) = message %}
+        <div class="alert alert-success" role="status">{{ message }}</div>
+        {%- endif %}
 
-        <form th:action="@{/login}" method="post">
+        <form action="/login" method="post">
+            <input type="hidden" name="_csrf" value="{{ chrome.csrf_value() }}">
             <div class="form-group">
                 <label for="login-email">Email</label>
                 <input id="login-email" type="email" name="username" autocomplete="username" required>
@@ -30,5 +34,4 @@
         </form>
     </div>
 </main>
-</body>
-</html>
+{% endblock %}

@@ -9,17 +9,17 @@ The files have no personal data: names, addresses and coordinates are made up fr
 From `ops/testdata-generator`:
 
 ```sh
-./gradlew run --args="--dataset wifi --rows 1000000 --output build/data/wifi.csv"
+cargo run --release -- --dataset wifi --rows 1000000 --output target/data/wifi.csv
 ```
 
-A relative `--output` is resolved from `ops/testdata-generator`. To run it many times without Gradle:
+A relative `--output` is resolved from the current directory. To run it many times, build it once:
 
 ```sh
-./gradlew installDist
-build/install/testdata-generator/bin/testdata-generator --dataset houses --rows 10000000 --output /tmp/houses.csv
+cargo build --release
+target/release/testdata-generator --dataset houses --rows 10000000 --output /tmp/houses.csv
 ```
 
-On Windows use `gradlew.bat` and `build\install\testdata-generator\bin\testdata-generator.bat`.
+On Windows the program is `target\release\testdata-generator.exe`. Without Rust on the machine, run it in the Rust image from the repository root: `bash ops/dev/cargo.sh ops/testdata-generator run --release -- <options>`.
 
 `--help` lists all options.
 
@@ -73,19 +73,19 @@ With `--dirty-rate R`, each row is broken with probability `R` in one of the cho
 Other encodings, delimiters, BOM and line endings come from the format options. Example of a dirty file in Windows-1251:
 
 ```sh
-./gradlew run --args="--dataset stops --rows 100000 --output build/data/stops-dirty.csv --charset windows-1251 --dirty-rate 0.05"
+cargo run --release -- --dataset stops --rows 100000 --output target/data/stops-dirty.csv --charset windows-1251 --dirty-rate 0.05
 ```
 
 ## Size and speed
 
-One million rows take 2–3 seconds and about 400–500 MiB on disk; ten million rows about 4–5 GiB. Rows are written one by one, so memory does not depend on the size (64 MiB of heap is enough). Generated files are not committed: keep them in `build/` or outside the repository.
+One million rows take 1–2 seconds and about 400–500 MiB on disk; ten million rows about 4–5 GiB. Rows are written one by one, so memory does not depend on the size. Generated files are not committed: keep them in `target/` or outside the repository.
 
 ## Dictionaries
 
-`Dictionaries.java` holds the headers and the values taken from the real files: districts with the centres of their stops, metro and MCD stations, streets, stop names and regions of `houses.csv`. After updating the archives in `data/`, rebuild it from the repository root:
+`src/dictionaries.rs` holds the headers and the values taken from the real files: districts with the centres of their stops, metro and MCD stations, streets, stop names and regions of `houses.csv`. After updating the archives in `data/`, rebuild it from the repository root:
 
 ```sh
 python ops/testdata-generator/tools/build_dictionaries.py
 ```
 
-Strings in the Java sources and in the tool keep their Cyrillic text as is; comments are in English.
+Strings in the sources and in the tool keep their Cyrillic text as is; comments are in English.

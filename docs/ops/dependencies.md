@@ -1,37 +1,20 @@
-# Server dependencies
+# Dependencies
 
-The server build (`server/`) accepts only the dependency versions and the files recorded in the repository:
+Every Rust crate (`server/`, `tgbot/`, `ops/testdata-generator/`) is a separate build with its own `Cargo.toml` and `Cargo.lock`. The lock file records the exact version and the SHA-256 of every dependency, transitive ones included; cargo refuses a download that does not match. CI builds with `--locked`, so a change of `Cargo.toml` without the lock file fails.
 
-| File | What it records | What fails without a matching entry |
-|---|---|---|
-| `server/gradle.lockfile` | Resolved versions of every configuration, transitive ones included | A dependency that resolves to another version, or a new one |
-| `server/buildscript-gradle.lockfile` | Resolved versions of the build plugins | The same, for plugins |
-| `server/gradle/verification-metadata.xml` | SHA-256 of every downloaded artifact: the jars of dependencies, plugins and tools | An artifact whose checksum differs, or one that is not listed |
-| `server/gradle/wrapper/gradle-wrapper.properties` | SHA-256 of the Gradle distribution (`distributionSha256Sum`) | A different Gradle archive |
+## Adding or updating a dependency
 
-The build stops with `failed verification` or `not part of the dependency lock state`. Don't edit these files by hand, and don't add `trust` entries to get past the error: regenerate them as described below and review the diff.
+1. Change the version in `Cargo.toml` of the crate. Write the full version, not a range such as `1`.
+2. Update the lock file: `cargo update -p <name>` (or `bash ops/dev/cargo.sh <crate> update -p <name>`).
+3. Check the diff of `Cargo.lock`: only the dependencies you meant to change, and their transitive dependencies, should change.
+4. Commit `Cargo.toml` and `Cargo.lock` together.
 
-Metadata files (`.pom`, `.module`) are not verified: which of them Gradle reads depends on the state of its cache, so their checksums would fail the build at random. They can't bring in other code anyway: versions are locked, and every artifact they point to has to match its checksum. Gradle still writes their checksums into the file; leave them. A few POM files are downloaded as artifacts by the tools (PMD, SpotBugs) and are verified; if the build fails on such a `.pom`, run the command from step 2 below: it adds the missing entry. Sources and Javadoc jars are not verified either: only IDEs download them. The other Gradle builds (`client/`, `tgbot/`, `android/`, `ops/testdata-generator/`) don't use these checks yet.
+Merging `master` into a branch with its own dependency changes can conflict in the lock file. Take the lock file from `master`, then run `cargo build` to add your dependencies again.
 
-## Adding or updating a dependency or plugin
+Known vulnerabilities in the lock files are reported by the Trivy job of the Security workflow.
 
-1. Change the version in `server/build.gradle.kts`.
-2. From `server/`, regenerate the files in one run:
+## Updating Rust
 
-   ```bash
-   ./gradlew --write-verification-metadata sha256 --write-locks dependencies buildEnvironment build
-   ```
+The version is written in `server/Dockerfile` (with the digest of the image), `.github/workflows/rust-crate.yml`, `.github/workflows/build.yml` and `ops/dev/cargo.sh`. Change them together.
 
-   `dependencies` and `buildEnvironment` resolve every configuration and the plugins; `build` resolves the tools that download their own files (Spotless, Error Prone, PMD, SpotBugs, JaCoCo). `build` needs Docker for the tests.
-3. Check the diff: only the dependencies you meant to change, and their transitive dependencies, should change. Gradle keeps old checksums in `verification-metadata.xml`; entries of versions no longer used can be removed in the same change.
-4. Commit the three files together with `build.gradle.kts`.
-
-Merging `master` into a branch with its own dependency changes can conflict in these files. Take the version from `master`, then repeat step 2.
-
-## Updating Gradle
-
-```bash
-./gradlew wrapper --gradle-version <VERSION> --gradle-distribution-sha256-sum <SHA-256>
-```
-
-Take the checksum of the `-bin.zip` distribution from <https://gradle.org/release-checksums/>. Run the command twice: the second run updates the wrapper files with the new Gradle.
+The Android client is a Gradle build and is described in `android/README.md`.

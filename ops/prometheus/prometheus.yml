@@ -9,13 +9,7 @@ scrape_configs:
     static_configs:
       - targets: ["localhost:9090"]
 
-  # The API server (profile "app"). Needs micrometer-registry-prometheus and
-  # the "prometheus" endpoint exposed; until then this target is reported as down.
-  - job_name: app
-    metrics_path: /actuator/prometheus
-    static_configs:
-      - targets: ["app:8080"]
-
+  # The API server exports no metrics yet: add its job here when it does.
   - job_name: postgres
     static_configs:
       - targets: ["postgres-exporter:9187"]

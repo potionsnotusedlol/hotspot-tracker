@@ -16,39 +16,53 @@ concurrency:
 jobs:
   build:
     name: Build and analyze
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: server
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # Shallow clones should be disabled for a better relevancy of analysis
-      - name: Set up JDK 25
-        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
-        with:
-          java-version: 25
-          distribution: 'temurin'
+
+      # The analyzer runs clippy itself
+      - name: Set up Rust
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal --component clippy,llvm-tools-preview
+          rustup default 1.101.0
+
       - name: Cache SonarQube packages
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.1
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.sonar/cache
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
-      - name: Cache Gradle packages
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('server/**/*.gradle*', 'server/**/gradle-wrapper.properties', 'server/gradle/libs.versions.toml') }}
-          restore-keys: ${{ runner.os }}-gradle-
-      - name: Build and analyze
+
+      - name: Install the coverage tool
+        run: cargo install cargo-llvm-cov --version 0.9.4 --locked
+
+      # The server tests use a real PostGIS and Redis, started as in rust-crate.yml
+      - name: Start the database and Redis
+        run: |
+          cp ops/compose/.env.example ops/compose/.env
+          docker compose -f ops/compose/docker-compose.yml up -d --wait --wait-timeout 180 postgres redis
+          {
+            echo "TEST_DATABASE_URL=postgres://postgres:change-me@localhost:5433/postgres"
+            echo "TEST_APP_DATABASE_URL=postgres://hotspot_app:change-me@localhost:5433/hotspot"
+            echo "TEST_MIGRATION_DATABASE_URL=postgres://hotspot_migrator:change-me@localhost:5433/hotspot"
+            echo "TEST_REDIS_URL=redis://localhost:6379"
+          } >> "$GITHUB_ENV"
+
+      # SonarCloud counts the code as not covered without these reports
+      - name: Measure coverage
+        run: |
+          for crate in server tgbot ops/testdata-generator; do
+            (cd "$crate" && cargo llvm-cov --locked --lcov --output-path target/lcov.info)
+          done
+
+      - name: Analyze
         if: github.event.pull_request.head.repo.fork != true # skip job if repo is forked (no secret inheritance)
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: >
-          ./gradlew build sonar
-          -Dsonar.qualitygate.wait=true
-          --stacktrace
+        with:
+          args: -Dsonar.qualitygate.wait=true

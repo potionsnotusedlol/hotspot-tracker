@@ -1,39 +1,40 @@
-<!DOCTYPE html>
-<html lang="ru" xmlns:th="http://www.thymeleaf.org"
-      xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
-      th:replace="~{layout/base :: layout('Статистика', ~{::main})}">
-<head>
-    <title>Статистика</title>
-</head>
-<body>
+{% extends "layout/base.html" %}
+{% block title %}Статистика{% endblock %}
+{% block content %}
 <main id="main" class="main-content" tabindex="-1">
     <div class="container">
         <h1>Статистика</h1>
-        <p class="result-count">Всего точек: <strong th:text="${total}">0</strong></p>
+        <p class="result-count">Всего точек: <strong>{{ total }}</strong></p>
 
         <div class="toolbar">
-            <form sec:authorize="isAuthenticated()" th:action="@{/reports}" method="post">
+            {% if chrome.signed_in() %}
+            <form action="/reports" method="post">
+                <input type="hidden" name="_csrf" value="{{ chrome.csrf_value() }}">
                 <input type="hidden" name="type" value="MOSCOW">
                 <button type="submit" class="btn btn-outline">Сформировать сводный Excel</button>
             </form>
-            <p sec:authorize="!isAuthenticated()"><a href="/login">Войдите</a>, чтобы скачать сводный Excel-отчёт.</p>
+            {% else %}
+            <p><a href="/login">Войдите</a>, чтобы скачать сводный Excel-отчёт.</p>
+            {% endif %}
         </div>
 
-        <form class="filters" th:action="@{/stats}" method="get">
+        <form class="filters" action="/stats" method="get">
             <div class="filter-field">
                 <label for="s-adm-area">Округ (для районов)</label>
                 <select id="s-adm-area" name="admArea">
                     <option value="">Все округа</option>
-                    <option th:each="o : ${admAreas}" th:value="${o.admArea()}" th:text="${o.admArea()}"
-                            th:selected="${o.admArea() == selectedAdmArea}"></option>
+                    {%- for choice in area_choices %}
+                    <option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>
+                    {%- endfor %}
                 </select>
             </div>
             <div class="filter-field">
                 <label for="s-transport">Вид транспорта (для расстояний)</label>
                 <select id="s-transport" name="transportType">
                     <option value="">Все виды</option>
-                    <option th:each="t : ${transportTypes}" th:value="${t}" th:text="${t.label()}"
-                            th:selected="${t == selectedTransport}"></option>
+                    {%- for choice in transports %}
+                    <option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>
+                    {%- endfor %}
                 </select>
             </div>
             <div class="filter-actions">
@@ -48,41 +49,52 @@
                     <table>
                         <thead><tr><th scope="col">Округ</th><th scope="col">Точек</th></tr></thead>
                         <tbody>
-                        <tr th:each="o : ${admAreas}">
-                            <td th:text="${o.admArea()}">Округ</td>
-                            <td th:text="${o.count()}">0</td>
+                        {%- for area in areas %}
+                        <tr>
+                            <td>{{ area.name }}</td>
+                            <td>{{ area.count }}</td>
                         </tr>
+                        {%- endfor %}
                         </tbody>
                     </table>
                 </div>
                 <div class="chart-box">
                     <canvas data-chart="bar" data-label="Точек по округам" role="img"
-                            th:attr="data-labels=${admAreaLabels},data-values=${admAreaValues},aria-label='Диаграмма: точек по округам'"></canvas>
+                            data-labels="{{ area_chart.labels }}" data-values="{{ area_chart.values }}"
+                            aria-label="Диаграмма: точек по округам"></canvas>
                 </div>
             </div>
         </section>
 
-        <section th:if="${selectedAdmArea != null}" aria-labelledby="district-title">
-            <h2 id="district-title" class="section-title">Районы округа «<span th:text="${selectedAdmArea}">округ</span>»</h2>
-            <p th:if="${districts.empty}">В этом округе районов не нашлось.</p>
-            <div class="card-grid" th:unless="${districts.empty}">
+        {%- if let Some(selected) = selected_area %}
+        <section aria-labelledby="district-title">
+            <h2 id="district-title" class="section-title">Районы округа «<span>{{ selected }}</span>»</h2>
+            {% if districts.is_empty() %}
+            <p>В этом округе районов не нашлось.</p>
+            {% else %}
+            <div class="card-grid">
                 <div class="table-wrap">
                     <table>
                         <thead><tr><th scope="col">Район</th><th scope="col">Точек</th></tr></thead>
                         <tbody>
-                        <tr th:each="d : ${districts}">
-                            <td th:text="${d.district()}">Район</td>
-                            <td th:text="${d.count()}">0</td>
+                        {%- for district in districts %}
+                        <tr>
+                            <td>{{ district.name }}</td>
+                            <td>{{ district.count }}</td>
                         </tr>
+                        {%- endfor %}
                         </tbody>
                     </table>
                 </div>
                 <div class="chart-box">
                     <canvas data-chart="bar" data-label="Точек по районам" role="img"
-                            th:attr="data-labels=${districtLabels},data-values=${districtValues},aria-label='Диаграмма: точек по районам'"></canvas>
+                            data-labels="{{ district_chart.labels }}" data-values="{{ district_chart.values }}"
+                            aria-label="Диаграмма: точек по районам"></canvas>
                 </div>
             </div>
+            {% endif %}
         </section>
+        {%- endif %}
 
         <section aria-labelledby="distance-title">
             <h2 id="distance-title" class="section-title">По расстоянию до остановки</h2>
@@ -91,16 +103,19 @@
                     <table>
                         <thead><tr><th scope="col">Расстояние</th><th scope="col">Точек</th></tr></thead>
                         <tbody>
-                        <tr th:each="b : ${buckets}">
-                            <td th:text="${b.label()}">0–100 м</td>
-                            <td th:text="${b.count()}">0</td>
+                        {%- for bucket in buckets %}
+                        <tr>
+                            <td>{{ bucket.name }}</td>
+                            <td>{{ bucket.count }}</td>
                         </tr>
+                        {%- endfor %}
                         </tbody>
                     </table>
                 </div>
                 <div class="chart-box">
                     <canvas data-chart="bar" data-label="Точек по расстоянию" role="img"
-                            th:attr="data-labels=${bucketLabels},data-values=${bucketValues},aria-label='Диаграмма: точек по расстоянию до остановки'"></canvas>
+                            data-labels="{{ bucket_chart.labels }}" data-values="{{ bucket_chart.values }}"
+                            aria-label="Диаграмма: точек по расстоянию до остановки"></canvas>
                 </div>
             </div>
         </section>
@@ -117,11 +132,13 @@
                     </tr>
                     </thead>
                     <tbody>
-                    <tr th:each="p : ${top}">
-                        <td><a th:href="@{/access-points/{id}(id=${p.id()})}" th:text="${p.name()}">Точка</a></td>
-                        <td th:text="${p.admArea()}">Округ</td>
-                        <td th:text="${#numbers.formatDecimal(p.estimatedLoad(), 1, 0)}">0</td>
+                    {%- for point in top %}
+                    <tr>
+                        <td><a href="/access-points/{{ point.id }}">{{ point.name }}</a></td>
+                        <td>{{ point.adm_area }}</td>
+                        <td>{{ point.load }}</td>
                     </tr>
+                    {%- endfor %}
                     </tbody>
                 </table>
             </div>
@@ -140,22 +157,24 @@
                     </tr>
                     </thead>
                     <tbody>
-                    <tr th:each="d : ${topDistricts}">
-                        <td th:text="${d.district()}">Район</td>
-                        <td th:text="${d.admArea()}">Округ</td>
-                        <td th:text="${d.count()}">0</td>
-                        <td th:text="${#numbers.formatDecimal(d.averageLoad(), 1, 1)}">0</td>
+                    {%- for district in top_districts %}
+                    <tr>
+                        <td>{{ district.district }}</td>
+                        <td>{{ district.adm_area }}</td>
+                        <td>{{ district.count }}</td>
+                        <td>{{ district.average }}</td>
                     </tr>
+                    {%- endfor %}
                     </tbody>
                 </table>
             </div>
             <div class="chart-box">
                 <canvas data-chart="bar" data-label="Средняя нагрузка по районам" role="img"
-                        th:attr="data-labels=${topDistrictLabels},data-values=${topDistrictValues},aria-label='Диаграмма: средняя расчётная нагрузка по районам'"></canvas>
+                        data-labels="{{ top_district_chart.labels }}" data-values="{{ top_district_chart.values }}"
+                        aria-label="Диаграмма: средняя расчётная нагрузка по районам"></canvas>
             </div>
             <p class="note">Нагрузка указана как расчётная оценка, а не измеренный трафик.</p>
         </section>
     </div>
 </main>
-</body>
-</html>
+{% endblock %}

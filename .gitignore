@@ -30,6 +30,7 @@ out/
 .gradle/
 .kotlin/
 build/
+*.jar
 !gradle/wrapper/gradle-wrapper.jar
 *.class
 *.hprof
@@ -37,6 +38,9 @@ build/
 hs_err_pid*.log
 replay_pid*.log
 local.properties
+
+# Rust
+target/
 
 # Secrets
 .env

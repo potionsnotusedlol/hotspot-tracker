@@ -4,6 +4,18 @@ Infrastructure for local development, CI and testing.
 
 Synthetic CSV files for import and load tests: see [testdata-generator](testdata-generator/README.md).
 
+## Rust without installing it
+
+`ops/dev/cargo.sh` runs cargo for one crate in the official Rust image, with PostGIS and Redis for the tests (Docker is all it needs):
+
+```sh
+bash ops/dev/cargo.sh server test
+bash ops/dev/cargo.sh server clippy --all-targets -- -D warnings
+bash ops/dev/cargo.sh tgbot test
+```
+
+The containers `hotspot-rust-db` and `hotspot-rust-redis` stay running between the calls; remove them with `docker rm -f hotspot-rust-db hotspot-rust-redis`.
+
 ## Git hooks
 
 Fast local checks that catch problems before they reach GitHub. Enable them once per clone:
@@ -97,8 +109,8 @@ docker compose -f ops/compose/docker-compose.yml exec redis redis-cli ping
 
 ### Connect
 
-- JDBC URL: `jdbc:postgresql://localhost:5433/hotspot`
-- Flyway migrations: `DB_MIGRATION_USER` / `DB_MIGRATION_PASSWORD`. This role owns the `public` schema and may run DDL.
+- Address: `postgres://localhost:5433/hotspot`
+- Database migrations: `DB_MIGRATION_USER` / `DB_MIGRATION_PASSWORD`. This role owns the `public` schema and may run DDL.
 - Application at runtime: `DB_APP_USER` / `DB_APP_PASSWORD`. This role can only read and modify data (no DDL); it gets access to every table the migration role creates.
 - Redis: `localhost:6379`, no password (local development only).
 
@@ -122,7 +134,7 @@ docker compose -f ops/compose/docker-compose.yml --profile mock rm -sf mock
 
 ### API server
 
-The `app` profile builds the server image from `server/Dockerfile` and starts it next to PostgreSQL and Redis. The build context is the repository root, because the image also needs `client/` (web templates and static files); `server/Dockerfile.dockerignore` limits what is sent to the build. The image uses Eclipse Temurin 25 (JRE only, layered jar), runs as a non-root user and has a healthcheck on `/actuator/health`. It needs the same `.env` file.
+The `app` profile builds the server image from `server/Dockerfile` and starts it next to PostgreSQL and Redis. The build context is the repository root, because the image also needs `client/` (web templates and static files); `server/Dockerfile.dockerignore` limits what is sent to the build. The image is Alpine with the static server binary, about 35 MB, runs as a non-root user and has a healthcheck on `/actuator/health`. It needs the same `.env` file.
 
 ```sh
 docker compose -f ops/compose/docker-compose.yml --profile app up -d --build app
@@ -130,13 +142,15 @@ docker compose -f ops/compose/docker-compose.yml --profile app ps    # app must 
 curl http://localhost:8080/actuator/health
 ```
 
-- The application connects as `DB_APP_USER` (no DDL); Flyway migrations run as `DB_MIGRATION_USER`.
-- After code changes run `up -d --build app` again. The first build downloads Gradle and the dependencies and takes a few minutes; later builds reuse the Docker cache.
+- The application connects as `DB_APP_USER` (no DDL); the migrations run as `DB_MIGRATION_USER`.
+- After code changes run `up -d --build app` again. The first build compiles all the dependencies and takes a few minutes; later builds reuse the Docker cache.
 - The host port is `APP_PORT` (default 8080).
+- Generated reports are kept in the `reports-data` volume, accepted import files in `imports-data`.
+- A file is queued for import from the command line with `--import-csv=PATH`; the path is inside the container. Imports need the calculations of derived data, which no module provides yet, so they answer 503 until then.
+- The Telegram bot starts with `TELEGRAM_BOT_ENABLED=true` and `TELEGRAM_BOT_TOKEN` in `.env`, see [ADR 0001](../docs/adr/0001-telegram-bot-library.md).
 - Without compose: `docker build -f server/Dockerfile -t hotspot-server .` from the repository root.
-- If the build cannot download Gradle on a network without IPv6, pass `--build-arg GRADLE_OPTS=-Djava.net.preferIPv4Stack=true` to `docker build` (or set it under `build.args` in the compose file for a local run).
 - On `master` the image is published to GitHub Container Registry as `ghcr.io/potionsnotusedlol/hotspot-tracker/server`, tagged `sha-<commit>` and `master`.
-- The build can read the dependencies from an existing Gradle cache instead of downloading them: `--build-context gradle-ro-cache=<dir>`, where `<dir>` contains `modules-2` from a Gradle home without the `*.lock` files. CI does this with the cache of the runner, because Maven Central often answers 429 Too Many Requests to GitHub runners. Without the option the build downloads everything as before.
+- A database created by the former Flyway migrations of the Java server cannot be reused: recreate it with `down -v`.
 
 ### Monitoring
 
@@ -151,9 +165,9 @@ docker compose -f ops/compose/docker-compose.yml --profile monitoring up -d
 | Grafana | `http://localhost:3000` | login `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` from `.env` (default `admin` / `admin`) |
 | Prometheus | `http://localhost:9090` | `Status > Targets` shows what is scraped |
 
-- The dashboard **Hotspot / Infrastructure overview** is provisioned from `ops/grafana/dashboards`. It shows the targets, the JVM and HikariCP of the server, PostgreSQL and Redis. Add or change dashboards as JSON files there, not in the Grafana interface: provisioned dashboards are read-only.
+- The dashboard **Hotspot / Infrastructure overview** is provisioned from `ops/grafana/dashboards`. It shows the targets, PostgreSQL and Redis. Add or change dashboards as JSON files there, not in the Grafana interface: provisioned dashboards are read-only.
 - Prometheus is configured in `ops/prometheus/prometheus.yml` and keeps the data for 7 days.
-- The server is scraped at `app:8080/actuator/prometheus` when it runs with the `app` profile. For now the target `app` is down and the JVM and HikariCP panels are empty: the server has no Prometheus registry yet, and Spring Security answers 401 on the endpoint. The server needs `micrometer-registry-prometheus`, the `prometheus` endpoint exposed, and access for the scraper without a user login (for example a management port that is not published). The rest of the dashboard works without it.
+- The server exports no metrics yet, so Prometheus does not scrape it.
 - The exporters connect to PostgreSQL as the application role.
 - Ports are bound to `127.0.0.1`; change `GRAFANA_PORT` and `PROMETHEUS_PORT` in `.env` if they are taken.
 
@@ -173,3 +187,7 @@ The init script runs only on the first start with an empty data volume. After ch
 - **`address already in use` / a service stays in `Created`:** the host port is taken (often by a locally installed PostgreSQL or Redis). Change `POSTGRES_PORT`, `REDIS_PORT` or `MOCK_PORT` in `.env` and run `up -d` again.
 - **Mac with Apple Silicon:** the PostGIS image is published for amd64 only, so compose starts PostgreSQL with `platform: linux/x86_64` and Docker Desktop runs it under emulation. It works, just slower; keep "Use Rosetta for x86_64/amd64 emulation" enabled in Docker Desktop settings. The mock server and the server image are built for the host platform and need no emulation.
 - **Image pull fails or hangs:** Docker Hub may be slow or unreachable from some networks. Configure a registry mirror in the Docker daemon settings (`registry-mirrors` in `/etc/docker/daemon.json` or in Docker Desktop settings) and retry.
+
+### FR-DB-06 concurrent statistics refresh
+
+New clusters grant TEMPORARY to the migration role that owns the materialized views. On existing clusters the database owner must grant that role TEMPORARY on the application database before enabling refresh. The application role only needs execution of public.refresh_wifi_stats(). The default schedule is 03:00 Europe/Moscow. Set STATISTICS_CRON to override it.
