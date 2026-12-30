@@ -2,7 +2,6 @@
 //! enrichment and progress. A replay after an interruption verifies what was already recorded and
 //! adds nothing twice (FR-IMP-09).
 
-use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 
@@ -114,7 +113,11 @@ impl<'a> WifiAttempt<'a> {
         delimiter: char,
     ) -> Result<(), AttemptError> {
         self.delimiter = delimiter;
-        let file = File::open(path).map_err(|error| AttemptError::Input(error.into()))?;
+        let file = tokio::fs::File::open(path)
+            .await
+            .map_err(|error| AttemptError::Input(error.into()))?
+            .into_std()
+            .await;
         let (sender, mut receiver) = mpsc::channel(BATCH_RECORDS);
         let reading = tokio::task::spawn_blocking(move || {
             let send = |item| sender.blocking_send(item).map_err(|_| Stop::Closed);
