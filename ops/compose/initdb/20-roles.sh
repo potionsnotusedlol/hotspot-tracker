@@ -1,6 +1,6 @@
 #!/bin/sh
 # Creates two database roles (NFR-SEC-05):
-#   - migration role: owns the schema and runs Flyway migrations (DDL allowed);
+#   - migration role: owns the schema and runs the migrations (DDL allowed);
 #   - application role: data access only (DML), no DDL.
 # Runs once, on the first start with an empty data volume, after the image's 10_postgis.sh.
 #

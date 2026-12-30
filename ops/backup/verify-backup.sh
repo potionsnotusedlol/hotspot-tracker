@@ -13,7 +13,7 @@ pg_dump --format=custom --file="$archive"
 pg_restore --list "$archive" > "$work/contents"
 inventory() {
     psql -X -v ON_ERROR_STOP=1 -At -d "$1" <<'SQL'
-SELECT version, checksum, success FROM public.flyway_schema_history ORDER BY installed_rank;
+SELECT version, encode(checksum, 'hex'), success FROM public._sqlx_migrations ORDER BY version;
 SELECT format('SELECT %L, count(*) FROM public.%I;', tablename, tablename)
 FROM pg_tables WHERE schemaname='public' ORDER BY tablename
 \gexec
