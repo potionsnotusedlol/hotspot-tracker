@@ -145,7 +145,9 @@ curl http://localhost:8080/actuator/health
 - The application connects as `DB_APP_USER` (no DDL); the migrations run as `DB_MIGRATION_USER`.
 - After code changes run `up -d --build app` again. The first build compiles all the dependencies and takes a few minutes; later builds reuse the Docker cache.
 - The host port is `APP_PORT` (default 8080).
-- Generated reports are kept in the `reports-data` volume.
+- Generated reports are kept in the `reports-data` volume, accepted import files in `imports-data`.
+- A file is queued for import from the command line with `--import-csv=PATH`; the path is inside the container. Imports need the calculations of derived data, which no module provides yet, so they answer 503 until then.
+- The Telegram bot starts with `TELEGRAM_BOT_ENABLED=true` and `TELEGRAM_BOT_TOKEN` in `.env`, see [ADR 0001](../docs/adr/0001-telegram-bot-library.md).
 - Without compose: `docker build -f server/Dockerfile -t hotspot-server .` from the repository root.
 - On `master` the image is published to GitHub Container Registry as `ghcr.io/potionsnotusedlol/hotspot-tracker/server`, tagged `sha-<commit>` and `master`.
 - A database created by the former Flyway migrations of the Java server cannot be reused: recreate it with `down -v`.
@@ -188,4 +190,4 @@ The init script runs only on the first start with an empty data volume. After ch
 
 ### FR-DB-06 concurrent statistics refresh
 
-New clusters grant TEMPORARY to the migration role that owns the materialized views. On existing clusters the database owner must grant that role TEMPORARY on the application database before enabling refresh. The application role only needs execution of public.refresh_wifi_stats(). The default schedule is 03:00 Europe/Moscow. Configure hotspot.statistics.cron to override it.
+New clusters grant TEMPORARY to the migration role that owns the materialized views. On existing clusters the database owner must grant that role TEMPORARY on the application database before enabling refresh. The application role only needs execution of public.refresh_wifi_stats(). The default schedule is 03:00 Europe/Moscow. Set STATISTICS_CRON to override it.

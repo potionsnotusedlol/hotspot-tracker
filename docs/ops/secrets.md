@@ -16,7 +16,8 @@ Secrets never go into git, logs, issues, PR comments or AI assistants (NFR-SEC-0
 |---|---|---|---|---|
 | PostgreSQL passwords (superuser, migration role, application role) | Database, server | yes | no: the placeholders of `.env.example` for a throwaway database | yes |
 | JWT signing keys | Server | yes | no | yes |
-| `BOT_TOKEN` | Telegram bot | test bot only | no | yes |
+| `TELEGRAM_BOT_TOKEN` | Telegram bot of the server | test bot only | no: tests use a local stand-in | yes |
+| `BOT_TOKEN` | Demo bot in `tgbot/` | test bot only | no | no |
 | LLM provider API key | Chat bot | own key if needed | no: tests use a fake model | yes |
 | OAuth client secret | Server | if needed | no | yes |
 | `MAIL_PASSWORD` | Server, SMTP relay | only for a test relay | no: tests use a local SMTP server | when SMTP is enabled |

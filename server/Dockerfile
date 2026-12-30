@@ -31,7 +31,7 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 # image scan reports only issues without a fix
 RUN apk upgrade --no-cache \
     && addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app -h /app app \
-    && mkdir -p /app/var/reports && chown -R app:app /app/var
+    && mkdir -p /app/var/reports /app/var/imports && chown -R app:app /app/var
 WORKDIR /app
 COPY --from=build /workspace/server/target/release/hotspot-server ./
 
@@ -40,7 +40,7 @@ LABEL org.opencontainers.image.source="https://github.com/potionsnotusedlol/hots
 
 USER 10001:10001
 EXPOSE 8080
-ENV REPORTS_DIR=/app/var/reports
+ENV REPORTS_DIR=/app/var/reports IMPORTS_DIR=/app/var/imports
 
 # Healthy only when the health check reports UP (the database and Redis are included)
 HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=5 \

@@ -71,8 +71,16 @@ services:
       # An empty string would override the defaults of the application.
       JWT_PRIVATE_KEY:
       JWT_PUBLIC_KEY:
+      TELEGRAM_BOT_ENABLED:
       TELEGRAM_BOT_TOKEN:
+      TELEGRAM_BOT_RATE_LIMIT:
       TRUSTED_PROXIES:
+      AUDIT_RETENTION_DAYS:
+      LOAD_MODEL_DEFAULTS:
+      IMPORT_FILE:
+      IMPORT_DATASET:
+      IMPORT_CRON:
+      STATISTICS_CRON:
       GOOGLE_CLIENT_ID:
       GOOGLE_CLIENT_SECRET:
       GOOGLE_REDIRECT_URI:
@@ -90,6 +98,8 @@ services:
     volumes:
       # Generated Excel files survive a new container
       - reports-data:/app/var/reports
+      # Accepted CSV files and the rejected rows of an import
+      - imports-data:/app/var/imports
     depends_on:
       postgres:
         condition: service_healthy
@@ -191,6 +201,7 @@ services:
 volumes:
   postgres-data:
   reports-data:
+  imports-data:
   redis-data:
   prometheus-data:
   grafana-data:
