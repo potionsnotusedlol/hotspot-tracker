@@ -3,6 +3,7 @@
 pub mod admin;
 pub mod audit;
 pub mod auth;
+pub mod bot;
 pub mod config;
 pub mod domain;
 pub mod error;

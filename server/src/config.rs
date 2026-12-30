@@ -172,6 +172,37 @@ impl Default for ImportConfig {
     }
 }
 
+/// The Telegram bot of the server (FR-TG-01).
+#[derive(Clone)]
+pub struct BotConfig {
+    pub token: String,
+    /// Messages of one chat answered within a minute (FR-TG-09).
+    pub rate_limit: u32,
+    /// Address of the Bot API; tests put their own here.
+    pub api_url: String,
+}
+
+impl BotConfig {
+    pub fn new(token: impl Into<String>) -> Self {
+        Self {
+            token: token.into(),
+            rate_limit: 20,
+            api_url: "https://api.telegram.org".into(),
+        }
+    }
+}
+
+/// Leaves the token out.
+impl std::fmt::Debug for BotConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("BotConfig")
+            .field("rate_limit", &self.rate_limit)
+            .field("api_url", &self.api_url)
+            .finish_non_exhaustive()
+    }
+}
+
 /// All server settings.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -203,6 +234,9 @@ pub struct Config {
     pub imports: ImportConfig,
     /// When the Wi-Fi statistics of the administrative areas are refreshed, Moscow time.
     pub statistics_cron: Schedule,
+    /// Absent switches the Telegram bot off. Only one running instance may have it: Telegram gives
+    /// the updates of one token to one consumer.
+    pub bot: Option<BotConfig>,
 }
 
 impl Config {
@@ -228,6 +262,7 @@ impl Config {
             audit_retention: Duration::from_secs(90 * DAY),
             imports: ImportConfig::default(),
             statistics_cron: parse_cron(STATISTICS_CRON).expect("the default schedule is valid"),
+            bot: None,
         }
     }
 
@@ -270,6 +305,7 @@ impl Config {
             config.statistics_cron =
                 parse_cron(&expression).context("STATISTICS_CRON has an invalid value")?;
         }
+        config.bot = bot_from_env()?;
         config.jwt.private_key = var("JWT_PRIVATE_KEY");
         config.jwt.public_key = var("JWT_PUBLIC_KEY");
         if let Some(value) = parsed("REQUIRE_EMAIL_VERIFICATION")? {
@@ -333,6 +369,19 @@ fn imports_from_env() -> anyhow::Result<ImportConfig> {
         imports.cron = Some(parse_cron(&expression).context("IMPORT_CRON has an invalid value")?);
     }
     Ok(imports)
+}
+
+fn bot_from_env() -> anyhow::Result<Option<BotConfig>> {
+    if !parsed("TELEGRAM_BOT_ENABLED")?.unwrap_or(false) {
+        return Ok(None);
+    }
+    let token = var("TELEGRAM_BOT_TOKEN").context("set TELEGRAM_BOT_TOKEN to run the bot")?;
+    let mut bot = BotConfig::new(token.trim());
+    if let Some(limit) = parsed("TELEGRAM_BOT_RATE_LIMIT")? {
+        anyhow::ensure!(limit >= 1, "TELEGRAM_BOT_RATE_LIMIT must be at least 1");
+        bot.rate_limit = limit;
+    }
+    Ok(Some(bot))
 }
 
 fn mail_from_env() -> anyhow::Result<MailConfig> {

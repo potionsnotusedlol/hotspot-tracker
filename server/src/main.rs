@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use hotspot_server::auth::mail::{LoggingMailer, Mailer, SmtpMailer};
+use hotspot_server::bot::polling::Bot;
 use hotspot_server::config::Config;
 use hotspot_server::importing::schedule;
 use hotspot_server::importing::worker::ImportWorker;
@@ -65,6 +66,9 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(maintenance::run_forever(pool, retention));
     state.reports.requeue_unfinished().await?;
     tokio::spawn(run_retention_forever(state.reports.clone()));
+    if let Some(config) = &state.config.bot {
+        tokio::spawn(Bot::start(config).await?.run());
+    }
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     tracing::info!(port, "server started");
